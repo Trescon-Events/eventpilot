@@ -1,6 +1,6 @@
 import { AwsClient } from 'aws4fetch'
-import { createReadStream, createWriteStream, mkdirSync, statSync, copyFileSync, rmSync, existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { createReadStream, createWriteStream, mkdirSync, statSync, copyFileSync, rmSync, existsSync, readdirSync, type Dirent } from 'node:fs'
+import { dirname, join, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -35,6 +35,14 @@ export const clipKeyFor = (eventId: string, videoId: string, voiceId: string) =>
   const base = `session-videos/${eventId}/${videoId}/clips`
   return { clip: `${base}/${safe}.mp4`, frame: `${base}/${safe}.jpg` }
 }
+/** Folder holding EVERYTHING stored for one session video (original, proxy, audio, prep, preview, render, voice clips). */
+export const videoPrefix = (eventId: string, videoId: string) => `session-videos/${eventId}/${videoId}/`
+const xmlText = (s: string) => s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+/** ListObjectsV2 → the keys, plus the token for the next page when the listing is truncated. */
+export const listFromXml = (xml: string): { keys: string[]; next: string | null } => ({
+  keys: [...xml.matchAll(/<Contents>[\s\S]*?<Key>([^<]+)<\/Key>[\s\S]*?<\/Contents>/g)].map(m => xmlText(m[1])),
+  next: /<IsTruncated>true<\/IsTruncated>/.test(xml) ? (xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? null) : null,
+})
 export const uploadIdFromXml = (xml: string): string | null => xml.match(/<UploadId>([^<]+)<\/UploadId>/)?.[1] ?? null
 export const partsFromXml = (xml: string): Array<{ PartNumber: number; ETag: string; Size: number }> =>
   [...xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map(m => ({ PartNumber: Number(m[1].match(/<PartNumber>(\d+)<\/PartNumber>/)?.[1]), ETag: (m[1].match(/<ETag>([^<]+)<\/ETag>/)?.[1] ?? '').replace(/&quot;/g, '"'), Size: Number(m[1].match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0) })).filter(p => p.PartNumber > 0 && p.ETag)
@@ -135,5 +143,27 @@ export async function uploadFile(key: string, path: string, contentType: string)
 export async function deleteObject(key: string): Promise<void> {
   if (localDir()) { rmSync(join(localDir()!, key), { force: true }); return }
   const { aws, endpoint } = r2(); await aws.fetch(objectUrl(endpoint, key), { method: 'DELETE' }).catch(() => undefined)
+}
+/** Every object key under a prefix. */
+export async function listKeys(prefix: string): Promise<string[]> {
+  if (localDir()) {
+    const root = join(localDir()!, prefix); if (!existsSync(root)) return []
+    return (readdirSync(root, { recursive: true, withFileTypes: true }) as Dirent[]).filter(d => d.isFile()).map(d => relative(localDir()!, join(d.parentPath, d.name)).split(sep).join('/'))
+  }
+  const { aws, endpoint } = r2(); const out: string[] = []; let token: string | null = null
+  for (let i = 0; i < 100; i++) {
+    const url = new URL(`${endpoint}/`); url.searchParams.set('list-type', '2'); url.searchParams.set('prefix', prefix); if (token) url.searchParams.set('continuation-token', token)
+    const res = await aws.fetch(url.toString()); if (!res.ok) throw new Error(`Could not list the stored files (${res.status}).`)
+    const page = listFromXml(await res.text()); out.push(...page.keys); token = page.next
+    if (!token) break
+  }
+  return out
+}
+/** Deletes every object under a prefix (a video's whole folder). Refuses anything that is not a single video's folder. Returns how many were removed. */
+export async function deletePrefix(prefix: string): Promise<number> {
+  if (!/^session-videos\/[^/]+\/[^/]+\/$/.test(prefix)) throw new Error(`Refusing to delete outside one video's folder: ${prefix}`)
+  const keys = await listKeys(prefix)
+  for (const k of keys) await deleteObject(k)
+  return keys.length
 }
 export const localObjectExists = (key: string): boolean => !!localDir() && existsSync(join(localDir()!, key))

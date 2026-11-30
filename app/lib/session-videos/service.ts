@@ -8,7 +8,7 @@ import { validateText } from '@/app/lib/content/validate'
 import { enqueueJob } from './jobs'
 import { checkChapters, cleanTags, eventFigureHits, titleProblems, unresolvedPlaceholders, voiceSummaries, suggestSessions, type Chapter, type Segment, type VoiceRow } from './logic'
 import { sessionSpeakers } from './speakers'
-import { abortMultipart, completeMultipart, deleteObject, keysFor, listParts, presignGet, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
+import { abortMultipart, completeMultipart, deleteObject, deletePrefix, keysFor, videoPrefix, listParts, presignGet, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
 import { loadCues } from './cues'
 import { getKit } from './kit'
 import { randomBytes } from 'node:crypto'
@@ -154,7 +154,9 @@ export async function createVideoFromDrive(eventId: string, b: { drive_file_id?:
 export async function removeVideo(eventId: string, id: string) {
   const v = await videoOf(id, eventId)
   if (v.upload_id && v.original_path) await abortMultipart(v.original_path, v.upload_id)
-  for (const k of [v.original_path, v.proxy_path as string | null, v.audio_path as string | null]) if (k) await deleteObject(k)
+  // The whole folder: original, proxy, audio, clean-up (prep) files, preview, final render, voice clips — not just the first three (fixed 30 Nov 2026).
+  await deletePrefix(videoPrefix(eventId, id))
+  for (const k of [v.original_path, v.proxy_path as string | null, v.audio_path as string | null]) if (k && !k.startsWith(videoPrefix(eventId, id))) await deleteObject(k)
   await supabaseAdmin.from('session_videos').delete().eq('id', id)
 }
 
