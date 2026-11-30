@@ -1,5 +1,5 @@
 import { runYoutubeUpload } from './youtube-upload'
-import { claimNextJob, failJob, finishJob, logJob, requeueStale } from '@/app/lib/session-videos/jobs'
+import { claimNextJob, failJob, finishJob, heartbeat, logJob, requeueStale } from '@/app/lib/session-videos/jobs'
 import { claimNextCreativeJob, failCreativeJob, finishCreativeJob, requeueStaleCreativeJobs } from '@/app/lib/lower-thirds/jobs'
 import { asJob } from './ffmpeg-utils'
 import { runDriveImport } from './drive-import'
@@ -38,7 +38,7 @@ async function loop(slot: number) {
   let lastSweep = slot === 0 ? 0 : Infinity   // only one loop sweeps stale jobs
   for (;;) {
     try {
-      if (Date.now() - lastSweep > 10 * 60_000) {
+      if (Date.now() - lastSweep > 2 * 60_000) {
         lastSweep = Date.now()
         const n = await requeueStale(); if (n) console.log(`[video-worker] requeued ${n} stale video job(s)`)
         const m = await requeueStaleCreativeJobs(); if (m) console.log(`[video-worker] requeued ${m} stale creative job(s)`)
@@ -47,6 +47,8 @@ async function loop(slot: number) {
       const job = await claimNextJob()
       if (job) {
         console.log(`[video-worker] #${slot} ${job.kind} ${job.session_video_id} (attempt ${job.attempts})`)
+        // "Still alive" every minute: a job without a heartbeat for 5 minutes is treated as lost (deploy, crash) and queued again.
+        const beat = setInterval(() => { heartbeat(job.id).catch(() => undefined) }, 60_000)
         try {
           await asJob(async () => {
           if (job.kind === 'drive_import') await runDriveImport(job)
@@ -67,7 +69,7 @@ async function loop(slot: number) {
           console.error(`[video-worker] ${job.kind} failed:`, msg)
           await logJob(job.id, `Failed: ${msg}`).catch(() => undefined)
           console.log(`[video-worker] ${await failJob(job, msg)}`)
-        }
+        } finally { clearInterval(beat) }
         continue
       }
       const creative = await claimNextCreativeJob()

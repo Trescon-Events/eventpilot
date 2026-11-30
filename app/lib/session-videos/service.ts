@@ -5,12 +5,13 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { recordUsage } from '@/app/lib/content/copy-library'
 import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
 import { validateText } from '@/app/lib/content/validate'
-import { enqueueJob } from './jobs'
+import { enqueueJob, PIPELINE_KINDS, type JobKind } from './jobs'
 import { checkChapters, cleanTags, eventFigureHits, titleProblems, unresolvedPlaceholders, voiceSummaries, suggestSessions, type Chapter, type Segment, type VoiceRow } from './logic'
 import { sessionSpeakers } from './speakers'
 import { abortMultipart, completeMultipart, deleteObject, deletePrefix, keysFor, videoPrefix, listParts, presignGet, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
-import { loadCues } from './cues'
+import { cuesFingerprint, loadCues } from './cues'
 import { getKit } from './kit'
+import { deleteVideo, eventChannel, tokenFor } from './youtube'
 import { randomBytes } from 'node:crypto'
 
 /* Session videos — access and every action. Nothing here publishes or sends anything. The original is only ever read (removing a video deletes OUR uploaded copy and its derived files). */
@@ -44,6 +45,11 @@ export async function matchSessions(eventId: string) {
 
 // ── upload ───────────────────────────────────────────────────────────────────
 
+/** A session id from the browser must be one of THIS event's speaker sessions (never another event's: its speakers and thumbnail would follow). */
+function checkSession(sessionId: string | null, sessions: Array<{ id: string }>) {
+  if (sessionId && !sessions.some(s => s.id === sessionId)) throw new VideoError('That is not a speaker session of this event.')
+}
+
 export async function createVideo(eventId: string, b: { file_name?: unknown; size?: unknown; content_type?: unknown; agenda_session_id?: unknown }, by: string | null) {
   if (!videoStorageConfigured()) throw new VideoError('Video storage is not set up yet (VIDEO_R2_* on Railway).', 503)
   const name = typeof b.file_name === 'string' ? b.file_name.trim() : ''
@@ -54,6 +60,7 @@ export async function createVideo(eventId: string, b: { file_name?: unknown; siz
   if (!/\.(mp4|mov|m4v)$/i.test(name)) throw new VideoError('Upload an MP4 (or MOV) file.')
   if (size > 30 * 1024 ** 3) throw new VideoError('That file is over 30 GB.')
   const sessions = await matchSessions(eventId)
+  checkSession(sessionId, sessions)
   const suggestions = suggestSessions(name, sessions.map(s => ({ id: s.id, title: s.title, speakers: s.speakers })))
   const { data, error } = await supabaseAdmin.from('session_videos').insert({ event_id: eventId, source_ref: name, content_type: type, size_bytes: size, status: 'uploading', match_suggestions: suggestions, created_by: actor(by), ...(sessionId ? { agenda_session_id: sessionId } : {}) }).select('id').single()
   if (error) throw new VideoError(error.message, 500)
@@ -92,7 +99,8 @@ export async function completeUpload(eventId: string, id: string) {
 }
 
 /** Import a publicly-shared Drive file without OAuth — uses just the API key, so the file must be shared "Anyone with the link". */
-export async function createVideoFromDriveLink(eventId: string, b: { url?: unknown }, by: string | null) {
+export async function createVideoFromDriveLink(eventId: string, b: { url?: unknown; agenda_session_id?: unknown }, by: string | null) {
+  const sessionId = typeof b.agenda_session_id === 'string' ? b.agenda_session_id : null
   if (!videoStorageConfigured()) throw new VideoError('Video storage is not set up yet (VIDEO_R2_* on Railway).', 503)
   const url = typeof b.url === 'string' ? b.url.trim() : ''
   const idMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ?? url.match(/[?&]id=([a-zA-Z0-9_-]+)/)
@@ -115,8 +123,9 @@ export async function createVideoFromDriveLink(eventId: string, b: { url?: unkno
   const name = meta.name
   if (!/\.(mp4|mov|m4v)$/i.test(name) && !/^video\//.test(meta.mimeType ?? '')) throw new VideoError('That Drive file does not appear to be a video.', 400)
   const sessions = await matchSessions(eventId)
+  checkSession(sessionId, sessions)
   const suggestions = suggestSessions(name, sessions.map(s => ({ id: s.id, title: s.title, speakers: s.speakers })))
-  const { data, error } = await supabaseAdmin.from('session_videos').insert({ event_id: eventId, source_ref: name, drive_file_id: fileId, content_type: type, size_bytes: size, status: 'uploading', match_suggestions: suggestions, created_by: actor(by) }).select('id').single()
+  const { data, error } = await supabaseAdmin.from('session_videos').insert({ event_id: eventId, source_ref: name, drive_file_id: fileId, content_type: type, size_bytes: size, status: 'uploading', match_suggestions: suggestions, created_by: actor(by), ...(sessionId ? { agenda_session_id: sessionId } : {}) }).select('id').single()
   if (error) throw new VideoError(error.message, 500)
   const key = keysFor(eventId, data.id as string, name).original
   try {
@@ -139,6 +148,7 @@ export async function createVideoFromDrive(eventId: string, b: { drive_file_id?:
   if (!/\.(mp4|mov|m4v)$/i.test(name)) throw new VideoError('Only MP4 (or MOV) files are supported.')
   if (size > 30 * 1024 ** 3) throw new VideoError('That file is over 30 GB.')
   const sessions = await matchSessions(eventId)
+  checkSession(sessionId, sessions)
   const suggestions = suggestSessions(name, sessions.map(s => ({ id: s.id, title: s.title, speakers: s.speakers })))
   const { data, error } = await supabaseAdmin.from('session_videos').insert({ event_id: eventId, source_ref: name, drive_file_id: fileId, drive_access_token: token, content_type: type, size_bytes: size, status: 'uploading', match_suggestions: suggestions, created_by: actor(by), ...(sessionId ? { agenda_session_id: sessionId } : {}) }).select('id').single()
   if (error) throw new VideoError(error.message, 500)
@@ -153,6 +163,19 @@ export async function createVideoFromDrive(eventId: string, b: { drive_file_id?:
 
 export async function removeVideo(eventId: string, id: string) {
   const v = await videoOf(id, eventId)
+  // Never remove under a running job: it would keep writing files (or a YouTube upload) for a video that no longer exists.
+  const { data: busy } = await supabaseAdmin.from('video_jobs').select('kind').eq('session_video_id', id).eq('status', 'running').limit(1).maybeSingle()
+  if (busy) throw new VideoError(`Wait for the current step (${String(busy.kind).replace(/_/g, ' ')}) to finish, then remove it.`, 409)
+  const ys = String(v.youtube_status ?? '')
+  if (v.youtube_video_id && ['published', 'scheduled', 'publishing'].includes(ys)) throw new VideoError('This video is live (or scheduled) on YouTube. Take it down in YouTube Studio first if you really want to replace it.', 409)
+  await supabaseAdmin.from('video_jobs').delete().eq('session_video_id', id).eq('status', 'queued')
+  // The unlisted approval copy on YouTube goes too (otherwise it stays on the channel with nothing pointing at it).
+  if (v.youtube_video_id) {
+    try {
+      const ch = await eventChannel(eventId)
+      await deleteVideo(await tokenFor((v.youtube_connection_id as string | null) ?? ch.connectionId), v.youtube_video_id as string)
+    } catch (e) { if ((e as { status?: number }).status === 404 || /not ?found/i.test(e instanceof Error ? e.message : '')) { /* already gone */ } else throw new VideoError(`Could not remove the unlisted copy from YouTube (${e instanceof Error ? e.message : String(e)}). Try again, or delete it in YouTube Studio.`, 502) }
+  }
   if (v.upload_id && v.original_path) await abortMultipart(v.original_path, v.upload_id)
   // The whole folder: original, proxy, audio, clean-up (prep) files, preview, final render, voice clips — not just the first three (fixed 30 Nov 2026).
   await deletePrefix(videoPrefix(eventId, id))
@@ -163,7 +186,13 @@ export async function removeVideo(eventId: string, id: string) {
 // ── session, voices, text ────────────────────────────────────────────────────
 
 export async function setSession(eventId: string, id: string, sessionId: unknown) {
-  await videoOf(id, eventId)
+  const v = await videoOf(id, eventId)
+  // Voices, text and lower thirds are made for one session's speakers: once voices are named, moving the video to another session would leave
+  // them pointing at the wrong people. Remove the video and upload it on the right session instead.
+  if (v.agenda_session_id && v.agenda_session_id !== sessionId) {
+    const { data: tr } = await supabaseAdmin.from('session_video_transcripts').select('voices_named_at').eq('session_video_id', id).maybeSingle()
+    if (tr?.voices_named_at) throw new VideoError('The voices are already named for this session — remove the video and upload it on the right session instead.', 409)
+  }
   if (sessionId !== null && (typeof sessionId !== 'string' || !(await matchSessions(eventId)).some(s => s.id === sessionId))) throw new VideoError('That is not a speaker session of this event.')
   await supabaseAdmin.from('session_videos').update({ agenda_session_id: sessionId, updated_at: new Date().toISOString() }).eq('id', id)
 }
@@ -227,6 +256,15 @@ export async function approveText(eventId: string, id: string, by: string | null
   const errs = [...f.titles.flat(), ...f.description].filter(x => x.severity === 'error')
   if (errs.length) throw new VideoError(`${errs.length} rule error${errs.length === 1 ? '' : 's'} must be fixed first: ${errs[0].message}`, 409)
   if (f.event_figures.length) throw new VideoError(`Session videos carry no event figures. Remove: ${f.event_figures.join('; ')}`, 409)
+  // What YouTube would otherwise cut silently: the chosen title over 100 characters, a description over 5,000 bytes (the footer and chapters at
+  // the end were lost). {playlist_link} is filled in at upload; any other {placeholder} must be replaced by the producer.
+  const sel = String(t.selected_title).trim()
+  if (sel.length > 100) throw new VideoError(`The chosen title is ${sel.length} characters — YouTube allows 100. Shorten it.`, 409)
+  const desc = String(t.description_working)
+  const bytes = Buffer.byteLength(desc, 'utf8')
+  if (bytes > 4800) throw new VideoError(`The description is too long for YouTube (${bytes} of about 4,800 bytes, room is kept for the playlist link and intro chapter). Shorten the summary.`, 409)
+  const other = unresolvedPlaceholders(desc + '\n' + sel).filter(p => p !== '{playlist_link}')
+  if (other.length) throw new VideoError(`Replace ${other.join(', ')} before approving.`, 409)
   const now = new Date().toISOString()
   await supabaseAdmin.from('session_video_text').update({ description_approved: t.description_working, approved_by: actor(by), approved_at: now, updated_at: now }).eq('session_video_id', id)
   await supabaseAdmin.from('session_videos').update({ status: 'approved', updated_at: now }).eq('id', id)
@@ -251,6 +289,7 @@ export async function requestRenderPreview(eventId: string, id: string, _by: str
   if (!text?.description_approved) throw new VideoError('Approve the video text first.', 409)
   const cues = await loadCues(id)
   if (!cues.length) throw new VideoError('Generate cues first.', 409)
+  if ((v.cues_confirmed_fingerprint as string | null) !== cuesFingerprint(cues)) throw new VideoError('The lower thirds changed — confirm them again (Step 5) before the preview.', 409)
   const kit = await getKit(eventId)
   if (!kit.intro_path) throw new VideoError('Upload the intro/outro clip in the Video kit first.', 409)
   const { data: th } = await supabaseAdmin.from('session_thumbnails').select('status').eq('agenda_session_id', v.agenda_session_id ?? '').maybeSingle()
@@ -261,22 +300,24 @@ export async function requestRenderPreview(eventId: string, id: string, _by: str
 
 export async function requestRender(eventId: string, id: string, _by: string | null): Promise<void> {
   const v = await videoOf(id, eventId)
-  if ((v.render_status as string | null) !== 'preview_done') throw new VideoError('Preview must be done and approved before the final render.')
+  const rs = v.render_status as string | null
+  // A failed final keeps its preview: retrying the final must not need a new preview (30 Nov 2026).
+  const lastRenderKind = rs === 'failed' ? (await supabaseAdmin.from('video_jobs').select('kind').eq('session_video_id', id).in('kind', ['render_preview', 'render']).order('created_at', { ascending: false }).limit(1).maybeSingle()).data?.kind : null
+  if (!(rs === 'preview_done' || (rs === 'failed' && lastRenderKind === 'render' && v.preview_path))) throw new VideoError('Preview must be done and approved before the final render.')
+  if ((v.cues_confirmed_fingerprint as string | null) !== cuesFingerprint(await loadCues(id))) throw new VideoError('The lower thirds changed since the preview — confirm them and make a new preview first.', 409)
   await supabaseAdmin.from('session_videos').update({ render_status: 'rendering', render_error: null, updated_at: new Date().toISOString() }).eq('id', id)
   await enqueueJob(id, 'render')
 }
 
+/** Retry after a failure. Only the jobs that move the video through its stages can fail the whole video (jobs.ts PIPELINE_KINDS); a failed
+    preview, final, cue scan or YouTube upload keeps the video where it was and is retried from its own step. */
 export async function retryVideo(eventId: string, id: string) {
   const v = await videoOf(id, eventId)
-  const { data: last } = await supabaseAdmin.from('video_jobs').select('kind').eq('session_video_id', id).eq('status', 'failed').order('created_at', { ascending: false }).limit(1).maybeSingle()
-  const kind = (last?.kind as 'drive_import' | 'ingest' | 'transcribe' | 'identify' | 'text_pack' | 'render_preview' | 'render' | undefined) ?? (v.status === 'uploaded' ? 'ingest' : null)
+  const { data: last } = await supabaseAdmin.from('video_jobs').select('kind').eq('session_video_id', id).eq('status', 'failed').in('kind', [...PIPELINE_KINDS]).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  const kind = (last?.kind as JobKind | undefined) ?? (v.status === 'uploaded' ? 'ingest' : null)
   if (!kind) throw new VideoError('Nothing to retry.', 409)
-  const nextStatus = kind === 'drive_import' ? 'uploading' : kind === 'ingest' ? 'uploaded' : kind === 'transcribe' ? 'ingested' : kind === 'render_preview' || kind === 'render' ? undefined : 'transcribed'
-  const patch: Record<string, unknown> = { error: null, updated_at: new Date().toISOString() }
-  if (kind === 'render_preview') patch.render_status = 'preview_rendering'
-  else if (kind === 'render') patch.render_status = 'rendering'
-  else patch.status = nextStatus
-  await supabaseAdmin.from('session_videos').update(patch).eq('id', id)
+  const nextStatus = kind === 'drive_import' ? 'uploading' : kind === 'ingest' ? 'uploaded' : kind === 'transcribe' ? 'ingested' : 'text_pending'
+  await supabaseAdmin.from('session_videos').update({ status: nextStatus, error: null, updated_at: new Date().toISOString() }).eq('id', id)
   await enqueueJob(id, kind)
 }
 
@@ -328,7 +369,7 @@ export async function sharedPreview(token: string) {
 // ── reading ──────────────────────────────────────────────────────────────────
 
 export async function listVideos(eventId: string) {
-  const { data } = await supabaseAdmin.from('session_videos').select('id, source_ref, status, error, duration_s, size_bytes, bytes_transferred, drive_file_id, agenda_session_id, render_status, render_error, preview_path, render_path, cues_fingerprint, created_at, updated_at').eq('event_id', eventId).order('created_at', { ascending: false })
+  const { data } = await supabaseAdmin.from('session_videos').select('id, source_ref, status, error, duration_s, size_bytes, bytes_transferred, drive_file_id, agenda_session_id, render_status, render_error, preview_path, render_path, cues_fingerprint, youtube_status, created_at, updated_at').eq('event_id', eventId).order('created_at', { ascending: false })
   return data ?? []
 }
 
@@ -353,7 +394,7 @@ export async function videoDetail(eventId: string, id: string) {
     }))
   }
   return {
-    video: { ...v, upload_id: undefined }, jobs: jobs ?? [], session: ses, speakers,
+    video: { ...v, upload_id: undefined, drive_access_token: undefined }, jobs: jobs ?? [], session: ses, speakers,
     proxy_url: v.proxy_path ? await presignGet(v.proxy_path as string, 3600).catch(() => null) : null,
     preview_url: v.preview_path ? await presignGet(v.preview_path as string, 3600).catch(() => null) : null,
     preview_download_url: v.preview_path ? await presignGet(v.preview_path as string, 3600, previewFileName(ses?.title as string | undefined)).catch(() => null) : null,

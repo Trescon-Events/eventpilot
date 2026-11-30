@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Button } from '@/app/components/ui'
 import { LT_TOTAL_DEFAULT } from '@/app/lib/lower-thirds/config'
 
-/* Step 7 — review the lower-third cues before any render starts.
+/* Step 5 — review the lower-third cues before any render starts.
    For every cue the producer sees a snapshot of the actual video at that moment with the speaker's lower third drawn over it,
    the exact time, and can nudge or delete it. When every cue looks right they confirm once; any later change to the cues
    makes the confirmation stale automatically (the server compares fingerprints), so a changed cue can never slip into a render. */
@@ -140,7 +140,7 @@ export default function CueReview({ eventId, videoId, proxyUrl, durationS, speak
         <Button variant={scanned ? 'ghost' : 'teal'} disabled={busy || !canGenerate || scanning} onClick={() => { preparedFor.current = ''; setPage({}); void run('generate') }}>
           {scanning ? 'Looking through the video…' : scanned ? 'Look through the video again' : 'Find moments for the lower thirds'}
         </Button>
-        {!canGenerate && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Name the voices first (Step 4).</span>}
+        {!canGenerate && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Name the voices first (Step 3).</span>}
         {scanned && !scanning && <span style={{ fontSize: 12.5, color: 'var(--ink3)' }}>{decided} of {rows.length} speakers chosen</span>}
       </div>
       {scanning && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Checking who is on screen at each possible moment — about a minute. This page updates by itself.</div>}
@@ -199,7 +199,7 @@ export default function CueReview({ eventId, videoId, proxyUrl, durationS, speak
       {scanned && !scanning && rows.length > 0 && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 }}>
           {data.confirmed && allDecided ? (
-            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--success)' }}>✓ Lower thirds confirmed. Continue to Step 8.</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--success)' }}>✓ Lower thirds confirmed. Continue to Step 6 (preview).</div>
           ) : (
             <>
               <Button variant="teal" disabled={busy || !allDecided || !allReady || !chosenSpeakers.length || data.setupMissing.length > 0} onClick={() => void run('confirm')}>Confirm lower thirds</Button>

@@ -60,3 +60,11 @@ test('speakerLine and buildDescription: speakers from records, chapters, footer 
   assert.ok(!buildDescription({ opening: 'O', summary: [], speakers: [], chapters: [], footer: null }).includes('Speakers'))
   assert.deepEqual(unresolvedPlaceholders(d), ['{playlist_link}'])
 })
+
+test('fillPlaylistLink: the playlist URL replaces the placeholder; with no playlist the line goes', async () => {
+  const { fillPlaylistLink } = await import('./logic')
+  const d = 'Intro.\n\nAbout the event\nWatch all sessions: {playlist_link}\nWebsite: https://x.com'
+  assert.equal(fillPlaylistLink(d, 'PL123'), 'Intro.\n\nAbout the event\nWatch all sessions: https://www.youtube.com/playlist?list=PL123\nWebsite: https://x.com')
+  assert.equal(fillPlaylistLink(d, null), 'Intro.\n\nAbout the event\nWebsite: https://x.com')
+  assert.equal(fillPlaylistLink('No placeholder.', null), 'No placeholder.')
+})

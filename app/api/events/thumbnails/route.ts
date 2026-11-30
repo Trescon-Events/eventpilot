@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireScreens } from '@/app/lib/screens/service'
+import { requireScreensOrVideos } from '@/app/lib/session-videos/kit-access'
 import { loadThumbnailSessions, type ThumbSession } from '@/app/lib/thumbnails/data'
 import { MAX_PER_CALL, MAX_SPEAKERS } from '@/app/lib/thumbnails/geometry'
 import { ThumbError, approveThumbnail, generateThumbnails, generateTitleCards, approveAll, unapproveAll, saveOverrides, saveSettings, saveTitleCardSettings, unapproveThumbnail } from '@/app/lib/thumbnails/service'
@@ -24,14 +24,14 @@ const brief = (s: ThumbSession) => ({
 export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get('event_id') ?? ''
   if (!UUID.test(eventId)) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
-  const a = await requireScreens(req, eventId, 'view'); if ('error' in a) return a.error
+  const a = await requireScreensOrVideos(req, eventId, 'view'); if ('error' in a) return a.error
   try {
     const [{ setup, sessions, timezone }, tcData, ltData] = await Promise.all([
       loadThumbnailSessions(eventId),
       loadTitleCardSessions(eventId),
       loadLowerThirdSessions(eventId),
     ])
-    const edit = await requireScreens(req, eventId, 'edit')
+    const edit = await requireScreensOrVideos(req, eventId, 'edit')
     return NextResponse.json({
       timezone, max_speakers: MAX_SPEAKERS, can_edit: !('error' in edit),
       settings: { card_variant_id: setup.settings.cardVariantId, layout_variant_ids: setup.settings.layoutVariantIds, card_text: setup.settings.cardText },
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null) as Record<string, unknown> | null
   const eventId = typeof body?.event_id === 'string' ? body.event_id : ''
   if (!body || typeof body.action !== 'string' || !UUID.test(eventId)) return NextResponse.json({ error: 'action and event_id required' }, { status: 400 })
-  const a = await requireScreens(req, eventId, 'edit'); if ('error' in a) return a.error
+  const a = await requireScreensOrVideos(req, eventId, 'edit'); if ('error' in a) return a.error
   const by = a.session.sid
   const sid = typeof body.session_id === 'string' && UUID.test(body.session_id) ? body.session_id : null
   const spid = typeof body.speaker_id === 'string' && UUID.test(body.speaker_id) ? body.speaker_id : null

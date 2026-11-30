@@ -10,7 +10,7 @@ import YouTubeSettingsTab from '@/app/components/session-videos/YouTubeSettingsT
    thumbnail, title card and lower thirds: generate, review, approve) and YouTube (the channel + which playlist each day/stage goes into).
    Templates are set up in the Admin Console. */
 
-type Video = { id: string; source_ref: string | null; status: string; agenda_session_id: string | null; size_bytes: number | null; bytes_transferred: number | null; drive_file_id: string | null; duration_s: number | null }
+type Video = { id: string; source_ref: string | null; status: string; agenda_session_id: string | null; size_bytes: number | null; bytes_transferred: number | null; drive_file_id: string | null; duration_s: number | null; render_status?: string | null; youtube_status?: string | null }
 type Sess = { id: string; title: string; content_type: string | null; starts: string | null; speakers: string[] }
 type Tab = 'videos' | 'kit' | 'youtube'
 
@@ -22,6 +22,23 @@ const VIDEO_STATUS: Record<string, { label: string; color: string }> = {
   approved: { label: 'Approved', color: 'var(--success)' }, failed: { label: 'Failed', color: 'var(--red)' },
 }
 const BUSY = new Set(['uploaded', 'ingesting', 'ingested', 'transcribing', 'text_pending'])
+/** Where the video really is: once the text is approved the render and YouTube steps follow, so "Approved" alone was misleading. */
+function stageOf(v: Video): { label: string; color: string } {
+  if (v.status === 'uploading' && !v.drive_file_id) return { label: 'Upload stopped', color: 'var(--red)' }
+  if (v.status !== 'approved') return VIDEO_STATUS[v.status] ?? { label: v.status, color: 'var(--ink3)' }
+  const yt = v.youtube_status, rs = v.render_status
+  if (yt === 'published') return { label: 'Published', color: 'var(--success)' }
+  if (yt === 'scheduled') return { label: 'Scheduled', color: 'var(--success)' }
+  if (yt === 'uploading') return { label: 'Uploading to YouTube', color: 'var(--amber)' }
+  if (yt === 'failed') return { label: 'YouTube failed', color: 'var(--red)' }
+  if (rs === 'done') return { label: yt === 'uploaded' ? 'In approval' : 'Final ready', color: 'var(--teal-mid)' }
+  if (rs === 'rendering') return { label: 'Rendering final', color: 'var(--amber)' }
+  if (rs === 'preview_rendering') return { label: 'Rendering preview', color: 'var(--amber)' }
+  if (rs === 'preview_done') return { label: 'Preview ready', color: 'var(--teal-mid)' }
+  if (rs === 'failed') return { label: 'Render failed', color: 'var(--red)' }
+  return { label: 'Lower thirds & preview', color: 'var(--teal-mid)' }
+}
+const stillWorking = (v: Video) => BUSY.has(v.status) || (v.status === 'uploading' && !!v.drive_file_id) || ['rendering', 'preview_rendering'].includes(v.render_status ?? '') || v.youtube_status === 'uploading'
 
 export default function SessionVideosPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: eventId } = use(params)
@@ -42,7 +59,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadVideos() }, [loadVideos])
   useEffect(() => {
-    if (!videoData?.videos?.some(v => BUSY.has(v.status) || v.status === 'uploading')) return
+    if (!videoData?.videos?.some(stillWorking)) return
     const t = setInterval(() => { void loadVideos() }, 6000); return () => clearInterval(t)
   }, [videoData, loadVideos])
 
@@ -61,7 +78,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
       const onYt = !!videoData?.on_youtube?.[s.id]
       if (vidStatus === 'on_youtube') return onYt
       if (vidStatus === 'none' && (v || onYt)) return false
-      if (vidStatus !== 'none' && (!v || (VIDEO_STATUS[v.status]?.label ?? v.status) !== vidStatus)) return false
+      if (vidStatus !== 'none' && (!v || stageOf(v).label !== vidStatus)) return false
     }
     return true
   }), [videoData, videoBySession, vidType, vidStatus])
@@ -69,7 +86,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
   function videoCTA(s: Sess): { label: string; variant: 'teal' | 'ghost' } {
     const v = videoBySession.get(s.id)
     if (!v) return videoData?.on_youtube?.[s.id] ? { label: 'Open →', variant: 'ghost' } : { label: 'Start →', variant: 'teal' }
-    if (v.status === 'approved') return { label: 'Open →', variant: 'ghost' }
+    if (['Published', 'Scheduled'].includes(stageOf(v).label)) return { label: 'Open →', variant: 'ghost' }
     return { label: 'Continue →', variant: 'teal' }
   }
 
@@ -114,7 +131,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
 
           {/* Status filter chips */}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {(['all', 'none', 'on_youtube', 'Uploading', 'Transcribing', 'Name voices', 'Review text', 'Approved', 'Failed'] as const).map(s => (
+            {['all', 'none', 'on_youtube', ...[...new Set((videoData?.videos ?? []).filter(v => v.agenda_session_id).map(v => stageOf(v).label))].sort()].map(s => (
               <button key={s} type="button" style={chip(vidStatus === s)} onClick={() => setVidStatus(s)}>
                 {s === 'all' ? 'All' : s === 'none' ? 'No video yet' : s === 'on_youtube' ? `Already on YouTube${videoData?.on_youtube ? ` (${Object.keys(videoData.on_youtube).length})` : ''}` : s}
               </button>
@@ -131,7 +148,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
             <div style={{ display: 'grid', gap: 0 }}>
               {filteredVideoSessions.map((session, idx) => {
                 const video = videoBySession.get(session.id) ?? null
-                const st = video ? VIDEO_STATUS[video.status] : null
+                const st = video ? stageOf(video) : null
                 const driveProgress = video?.drive_file_id && video.status === 'uploading' && video.bytes_transferred != null && video.size_bytes
                   ? Math.round(video.bytes_transferred / video.size_bytes * 100) : null
                 const cta = videoCTA(session)

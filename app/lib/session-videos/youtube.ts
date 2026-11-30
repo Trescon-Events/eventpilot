@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { open, stat } from 'node:fs/promises'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getYoutubeAccessToken } from '@/app/lib/youtube/oauth'
+import { fillPlaylistLink } from './logic'
 
 /* YouTube Data API v3 calls for session videos (Steps 7 + 8). Used by the web app (metadata, privacy, playlists) and the video worker (the upload).
    Every call runs as the event's connected channel (event_youtube_channel → youtube_connections). Nothing here sends anything to people. */
@@ -87,15 +88,18 @@ export function shiftChapters(description: string, offsetS: number): string {
 
 /** Everything the YouTube copy is made from, read fresh. Throws if something required is missing. */
 export async function videoMeta(videoId: string, categoryId = '28'): Promise<VideoMeta> {
-  const { data: v } = await supabaseAdmin.from('session_videos').select('id, agenda_session_id, render_path, render_status, session_offset_s').eq('id', videoId).single()
+  const { data: v } = await supabaseAdmin.from('session_videos').select('id, event_id, agenda_session_id, render_path, render_status, session_offset_s').eq('id', videoId).single()
   const [{ data: t }, { data: th }, { data: rj }] = await Promise.all([
     supabaseAdmin.from('session_video_text').select('selected_title, description_approved, tags').eq('session_video_id', videoId).maybeSingle(),
     v?.agenda_session_id ? supabaseAdmin.from('session_thumbnails').select('image_jpg_path').eq('agenda_session_id', v.agenda_session_id).maybeSingle() : Promise.resolve({ data: null }),
     supabaseAdmin.from('video_jobs').select('id').eq('session_video_id', videoId).eq('kind', 'render').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle(),
   ])
   if (!t?.selected_title || !t.description_approved) throw new YoutubeError('Approve the title and description (Step 4) first.', 409)
+  const { resolvePlaylist } = await import('./playlists')   // (playlists.ts imports this file)
+  const playlist = v?.agenda_session_id && v.event_id ? await resolvePlaylist(v.event_id as string, v.agenda_session_id as string).catch(() => null) : null
+  const desc = fillPlaylistLink(shiftChapters(t.description_approved as string, Number(v?.session_offset_s ?? 0)), playlist?.id ?? null)
   return {
-    title: ytTitle(t.selected_title as string), description: ytDescription(shiftChapters(t.description_approved as string, Number(v?.session_offset_s ?? 0))), tags: ytTags((t.tags as string[] | null) ?? []), categoryId,
+    title: ytTitle(t.selected_title as string), description: ytDescription(desc), tags: ytTags((t.tags as string[] | null) ?? []), categoryId,
     thumbnailUrl: (th?.image_jpg_path as string | null) ?? null, renderJobId: (rj?.id as string | null) ?? null, renderPath: v?.render_status === 'done' ? (v.render_path as string | null) : null,
   }
 }

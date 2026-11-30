@@ -10,6 +10,7 @@ import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { addToPlaylist, eventChannel, metaFingerprint, setPrivacy, setThumbnail, tokenFor, updateSnippet, videoMeta, videoStatus, youtubeStudioUrl, youtubeWatchUrl, YoutubeError } from './youtube'
 import { resolvePlaylist } from './playlists'
+import { localToUtc } from '@/app/lib/emails/schedule'
 
 /* Session videos Step 7 (YouTube upload + approval) and Step 8 (publish).
    7a  Upload the final to the event's channel as UNLISTED, fully dressed (title, description, tags, thumbnail, playlist).
@@ -72,20 +73,22 @@ export async function publishState(eventId: string, id: string) {
   } catch (e) { metaError = e instanceof Error ? e.message : String(e) }
   const ytFp = (v.youtube_fingerprint as string | null) ?? null
   const uploaded = !!v.youtube_video_id && ['uploaded', 'published', 'scheduled'].includes(String(v.youtube_status))
-  const upToDate = uploaded && !!wantFp && ytFp === wantFp
+  // render_status must be 'done': after a lower-third change it goes back to 'pending', and the old final on YouTube must not stay approvable.
+  const upToDate = uploaded && !!wantFp && ytFp === wantFp && v.render_status === 'done'
   const [ir, cr, playlist] = await Promise.all([latestRound(id, 'internal', ytFp), latestRound(id, 'client', ytFp), resolvePlaylist(eventId, v.agenda_session_id)])
   const internal = layerState(v, 'internal', ir, upToDate), client = layerState(v, 'client', cr, upToDate)
 
-  const [staff, { data: contacts }, { data: settings }, { data: tj }] = await Promise.all([
+  const [staff, { data: contacts }, { data: settings }, { data: tj }, { data: ev }] = await Promise.all([
     eventStaffChoices(eventId),
     supabaseAdmin.from('event_client_approval_contacts').select('id, name, email, is_primary').eq('event_id', eventId).order('is_primary', { ascending: false }).order('name'),
     supabaseAdmin.from('session_video_settings').select('default_reviewer_ids').eq('event_id', eventId).maybeSingle(),
     supabaseAdmin.from('video_jobs').select('id, kind, status, started_at, finished_at, created_at, log').eq('session_video_id', id).eq('kind', 'youtube_upload').order('created_at', { ascending: false }).limit(3),
+    supabaseAdmin.from('events').select('timezone').eq('id', eventId).maybeSingle(),
   ])
   const ytId = (v.youtube_video_id as string | null) ?? null
   const status = String(v.youtube_status ?? '')
   return {
-    channel, channelError, metaError, playlist,
+    channel, channelError, metaError, playlist, timezone: (ev?.timezone as string | null) ?? null,
     playlistMismatch: ['published', 'scheduled'].includes(String(v.youtube_status)) && !!playlist && playlist.id !== (v.youtube_playlist_id as string | null),
     youtube: {
       status: status || null, videoId: ytId, watchUrl: ytId ? youtubeWatchUrl(ytId) : null, studioUrl: ytId ? youtubeStudioUrl(ytId) : null,
@@ -122,7 +125,11 @@ export async function syncYoutube(eventId: string, id: string, playlistId?: stri
     // Same video file: update the details in place.
     const token = await tokenFor((v.youtube_connection_id as string | null) ?? ch.connectionId)
     await updateSnippet(token, ytId, m)
-    if (m.thumbnailUrl) { const r = await fetch(m.thumbnailUrl, { signal: AbortSignal.timeout(60_000) }); if (r.ok) await setThumbnail(token, ytId, Buffer.from(await r.arrayBuffer())) }
+    if (m.thumbnailUrl) {
+      const r = await fetch(m.thumbnailUrl, { signal: AbortSignal.timeout(60_000) })
+      if (!r.ok) throw new PublishError(`The details were updated, but the thumbnail could not be fetched (${r.status}). Try again.`, 502)
+      await setThumbnail(token, ytId, Buffer.from(await r.arrayBuffer()))
+    }
     await supabaseAdmin.from('session_videos').update({ youtube_fingerprint: metaFingerprint(m), youtube_error: null, updated_at: now() }).eq('id', id)
     return { queued: false }
   } catch (e) { throw err(e) }
@@ -179,6 +186,7 @@ export async function sendRound(eventId: string, id: string, layer: Layer, opts:
     session_video_id: id, layer, fingerprint: v.youtube_fingerprint, message: opts.message?.trim() || null,
     sent_by: actor(sender.staffId ?? sid), sent_by_name: sender.name, sent_by_email: sender.email,
   }).select('id').single()
+  if (error && /duplicate key|session_video_approval_rounds_one_pending/.test(error.message)) throw new PublishError('Someone sent this review at the same moment — refresh to see it.', 409)
   if (error || !round) throw new PublishError(error?.message ?? 'Could not create the round.', 500)
   const rows = people.map(p => ({ round_id: round.id, staff_id: p.staff_id, name: p.name, email: p.email, token: randomBytes(24).toString('hex'), token_expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString() }))
   await supabaseAdmin.from('session_video_approval_recipients').insert(rows)
@@ -220,11 +228,16 @@ export async function publishVideo(eventId: string, id: string, opts: { publishA
   if (!st.client.satisfied) throw new PublishError('Client approval is still needed (or mark it Not required).', 409)
   let publishAt: string | null = null
   if (opts.publishAt) {
-    const t = Date.parse(opts.publishAt)
+    // "2026-12-02T14:30" from the form = the EVENT's clock (not the producer's browser — a Bangalore producer scheduling a Dubai session was 1.5 h off).
+    const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(opts.publishAt) ? localToUtc(opts.publishAt, st.timezone)?.getTime() ?? NaN : Date.parse(opts.publishAt)
     if (!isFinite(t) || t < Date.now() + 5 * 60_000) throw new PublishError('Pick a time at least 5 minutes from now.')
     publishAt = new Date(t).toISOString()
   }
   const v = await video(eventId, id)
+  // Claim the publish (two clicks, or two producers, must not both run it — the second would add the video to the playlist twice).
+  const { data: claimed } = await supabaseAdmin.from('session_videos').update({ youtube_status: 'publishing', updated_at: now() }).eq('id', id).eq('youtube_status', 'uploaded').select('id').maybeSingle()
+  if (!claimed) throw new PublishError('This video is already being published (or was just published) — refresh the page.', 409)
+  let done = false
   try {
     const ch = await eventChannel(eventId)
     const token = await tokenFor((v.youtube_connection_id as string | null) ?? ch.connectionId)
@@ -233,6 +246,7 @@ export async function publishVideo(eventId: string, id: string, opts: { publishA
     // YouTube can report the old privacy for a few seconds (especially while a fresh upload is still processing): read back a few times.
     let after = await videoStatus(token, ytId)
     for (let i = 0; i < 5 && !publishAt && after?.privacy !== 'public'; i++) { await new Promise(r => setTimeout(r, 3000)); after = await videoStatus(token, ytId) }
+    if (publishAt && after?.publishAt == null) throw new PublishError('YouTube did not accept the scheduled time (it keeps API uploads private until Google approves EventPilot’s app) — schedule it in YouTube Studio for now.', 409)
     if (!publishAt && after?.privacy !== 'public') throw new PublishError('YouTube kept the video private. That happens until Google approves EventPilot’s YouTube app (the API audit) — publish it by hand in YouTube Studio for now.', 409)
     // Only now into its playlist (an unlisted video in a public playlist would be visible before approval). A scheduled video stays private until
     // its time, and private videos in a playlist are hidden from viewers, so adding it now is safe too.
@@ -246,8 +260,10 @@ export async function publishVideo(eventId: string, id: string, opts: { publishA
     await supabaseAdmin.from('session_videos').update(publishAt
       ? { youtube_status: 'scheduled', youtube_publish_at: publishAt, youtube_privacy: after?.privacy ?? 'private', updated_at: now() }
       : { youtube_status: 'published', youtube_published_at: now(), youtube_publish_at: null, youtube_privacy: 'public', updated_at: now() }).eq('id', id)
+    done = true
     return { status: publishAt ? 'scheduled' : 'published' }
   } catch (e) { throw err(e) }
+  finally { if (!done) await supabaseAdmin.from('session_videos').update({ youtube_status: 'uploaded' }).eq('id', id).eq('youtube_status', 'publishing') }
 }
 
 /** Undo a schedule (back to unlisted) — only before it goes live. */
@@ -256,7 +272,14 @@ export async function unschedule(eventId: string, id: string): Promise<void> {
   if (v.youtube_status !== 'scheduled') return
   try {
     const ch = await eventChannel(eventId)
-    await setPrivacy(await tokenFor((v.youtube_connection_id as string | null) ?? ch.connectionId), v.youtube_video_id as string, { privacy: 'unlisted' })
+    const token = await tokenFor((v.youtube_connection_id as string | null) ?? ch.connectionId)
+    // Ask YouTube first: once the scheduled time has passed the video is live, and "unschedule" must not pull a public video back.
+    const cur = await videoStatus(token, v.youtube_video_id as string)
+    if (cur?.privacy === 'public' || (cur?.publishAt && Date.parse(cur.publishAt) <= Date.now())) {
+      await supabaseAdmin.from('session_videos').update({ youtube_status: 'published', youtube_privacy: 'public', youtube_published_at: cur?.publishAt ?? now(), youtube_publish_at: null, updated_at: now() }).eq('id', id)
+      throw new PublishError('It is already live on YouTube — change it in YouTube Studio if needed.', 409)
+    }
+    await setPrivacy(token, v.youtube_video_id as string, { privacy: 'unlisted' })
     await supabaseAdmin.from('session_videos').update({ youtube_status: 'uploaded', youtube_publish_at: null, youtube_privacy: 'unlisted', updated_at: now() }).eq('id', id)
   } catch (e) { throw err(e) }
 }
@@ -294,8 +317,9 @@ export async function reviewView(token: string) {
   return {
     layer: round.layer as Layer, event_name: ctx.eventName, session_title: ctx.sessionTitle, recipient_name: rec.name as string,
     title: (text?.selected_title as string | null) ?? ctx.sessionTitle, description: (text?.description_approved as string | null) ?? '', thumbnail_url: (th?.image_jpg_path as string | null) ?? null,
-    youtube_id: embeddable ? ytId : null, watch_url: embeddable && ytId ? youtubeWatchUrl(ytId) : null,
-    video_url: !embeddable && v.render_path ? await presignGet(v.render_path as string, 6 * 3600) : null,
+    // A replaced or withdrawn round no longer shows the video: the link holder may have been taken off the review (e.g. a removed client contact).
+    youtube_id: embeddable && !replaced ? ytId : null, watch_url: embeddable && !replaced && ytId ? youtubeWatchUrl(ytId) : null,
+    video_url: !embeddable && !replaced && v.render_path ? await presignGet(v.render_path as string, 6 * 3600) : null,
     round_status: round.status as string, replaced, resolved_by_name: (round.resolved_by_name as string | null) ?? null,
     my_status: rec.status as string, my_comment: (rec.comment as string | null) ?? null, others, sent_by_name: (round.sent_by_name as string | null) ?? null,
     rule: round.layer === 'internal' ? 'Everyone asked needs to approve.' : 'Only one of you needs to answer; the first answer settles it.',
@@ -326,6 +350,12 @@ export async function respond(token: string, decision: 'approved' | 'approved_wi
   if (outcome) {
     const { data: settled } = await supabaseAdmin.from('session_video_approval_rounds').update({ status: outcome, resolved_at: now(), resolved_by_name: round.layer === 'client' ? rec.name : null }).eq('id', round.id).eq('status', 'pending').select('id')
     if (settled?.length) await notifyProducer(v, round, outcome, rec.name as string, c)
+    else if (round.layer === 'client') {
+      // Another client contact answered a moment earlier and settled it: this answer is recorded but did not decide — say so, and still tell the
+      // producer when it asked for changes (it must not vanish).
+      if (decision === 'changes_requested') await notifyProducer(v, round, decision, rec.name as string, c)
+      return { error: 'A colleague answered for your team a moment before you. Your comment was passed on to the producer.', status: 409 }
+    }
   }
   return { ok: true }
 }

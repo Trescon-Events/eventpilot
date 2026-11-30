@@ -63,6 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const a = await requireVideos(req, eventId); if ('error' in a) return a.error
   const by = actorOf(req)
   try {
+    await videoOf(id, eventId)   // the video must belong to THIS event before any cue is touched (move/delete/add never checked it)
     switch (b.action) {
       case 'generate':
         await generateCuesForVideo(eventId, id, by)

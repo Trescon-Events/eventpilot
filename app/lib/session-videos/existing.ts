@@ -142,6 +142,8 @@ export async function existingState(eventId: string) {
 
 export async function linkManual(eventId: string, sessionId: string, videoId: string, by: string | null): Promise<void> {
   if (!UUID.test(sessionId)) throw new YoutubeError('Bad session.')
+  const { data: ses } = await supabaseAdmin.from('event_agenda_sessions').select('event_id').eq('id', sessionId).maybeSingle()
+  if (ses?.event_id !== eventId) throw new YoutubeError('That session is not part of this event.', 404)   // the upsert below is keyed on the session alone
   const { data: st } = await supabaseAdmin.from('session_video_settings').select('youtube_scan').eq('event_id', eventId).maybeSingle()
   const v = ((st?.youtube_scan as { videos?: ScannedVideo[] } | null)?.videos ?? []).find(x => x.id === videoId)
   if (!v) throw new YoutubeError('That video was not in the last scan — scan again.', 404)

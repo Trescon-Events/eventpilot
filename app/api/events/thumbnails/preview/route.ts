@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireScreens } from '@/app/lib/screens/service'
+import { requireScreensOrVideos } from '@/app/lib/session-videos/kit-access'
 import { loadThumbnailSessions } from '@/app/lib/thumbnails/data'
 import { renderThumbnail } from '@/app/lib/thumbnails/render'
 
@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get('event_id') ?? '', sid = req.nextUrl.searchParams.get('session_id') ?? ''
   if (!UUID.test(eventId) || !UUID.test(sid)) return NextResponse.json({ error: 'event_id and session_id required' }, { status: 400 })
-  const a = await requireScreens(req, eventId, 'view'); if ('error' in a) return a.error
+  const a = await requireScreensOrVideos(req, eventId, 'view'); if ('error' in a) return a.error
   try {
     const { setup, sessions } = await loadThumbnailSessions(eventId, { sessionIds: [sid] })
     const s = sessions[0]

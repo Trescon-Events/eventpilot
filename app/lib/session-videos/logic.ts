@@ -131,5 +131,13 @@ export function buildDescription(p: { opening: string; summary: string[]; speake
   return parts.filter(Boolean).join('\n\n')
 }
 
+/** {playlist_link} in the event footer becomes the video's YouTube playlist link; with no playlist yet, the line carrying it is dropped (never the
+    raw placeholder — it went out to YouTube verbatim until 30 Nov 2026). */
+export function fillPlaylistLink(description: string, playlistId: string | null): string {
+  if (!description.includes('{playlist_link}')) return description
+  if (playlistId) return description.split('{playlist_link}').join(`https://www.youtube.com/playlist?list=${playlistId}`)
+  return description.split('\n').filter(l => !l.includes('{playlist_link}')).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
 /** Anything still in curly braces ({playlist_link}) that the producer has to fill before this is published. */
 export const unresolvedPlaceholders = (text: string): string[] => [...new Set(text.match(/\{[a-z_]+\}/g) ?? [])]

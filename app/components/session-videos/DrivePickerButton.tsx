@@ -36,7 +36,7 @@ declare global {
     google?: {
       accounts: {
         oauth2: {
-          initTokenClient: (cfg: { client_id: string; scope: string; callback: (r: { access_token?: string; error?: string }) => void }) => { requestAccessToken: () => void }
+          initTokenClient: (cfg: { client_id: string; scope: string; callback: (r: { access_token?: string; error?: string }) => void; error_callback?: (e: { type?: string; message?: string }) => void }) => { requestAccessToken: () => void }
         }
       }
       picker?: {
@@ -70,6 +70,8 @@ export async function requestDriveToken(clientId: string): Promise<string> {
         if (res.error || !res.access_token) { reject(new Error(res.error ?? 'No access token returned')); return }
         resolve(res.access_token)
       },
+      // Closing the Google sign-in popup never calls `callback`: without this the button stayed on "Opening Drive…" until a page reload.
+      error_callback: e => reject(new Error(e?.type === 'popup_closed' ? 'Google sign-in was closed.' : e?.message || 'Google sign-in did not complete.')),
     })
     client.requestAccessToken()
   })

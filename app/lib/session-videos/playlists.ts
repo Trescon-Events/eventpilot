@@ -132,7 +132,10 @@ export async function createAndAssign(eventId: string, title: string, target: Ta
   if (!t) throw new YoutubeError('Give the playlist a name.')
   const { data: sel } = await supabaseAdmin.from('event_youtube_channel').select('connection_id').eq('event_id', eventId).maybeSingle()
   if (!sel?.connection_id) throw new YoutubeError('Choose the event’s channel first.', 409)
-  const p = await createPlaylist(await tokenFor(sel.connection_id as string), t, 'public')
+  const token = await tokenFor(sel.connection_id as string)
+  // A double click (or two producers) must not make two identical playlists: reuse one with the same name.
+  const same = (await listPlaylists(token).catch(() => [])).find(x => x.title.trim().toLowerCase() === t.toLowerCase())
+  const p = same ? { id: same.id, title: same.title } : await createPlaylist(token, t, 'public')
   await assignPlaylist(eventId, target, { id: p.id, title: p.title }, by)
   return { id: p.id, title: p.title }
 }

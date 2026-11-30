@@ -11,6 +11,7 @@ type Round = { id: string; status: string; sent_at: string; sent_by_name: string
 type LayerState = { exempt: { at: string; by: string | null } | null; round: Round | null; satisfied: boolean }
 type JobLite = { id: string; status: string; started_at: string | null; log: Array<{ at: string; line: string }> | null }
 export type PublishState = {
+  timezone: string | null
   channel: { title: string; playlistId: string | null; playlistTitle: string | null } | null; channelError: string | null; metaError: string | null
   playlist: { id: string; title: string | null; source: 'session' | 'stage' | 'event' } | null; playlistMismatch: boolean
   youtube: { status: string | null; videoId: string | null; watchUrl: string | null; studioUrl: string | null; privacy: string | null; lockedPrivate: boolean; error: string | null
@@ -261,14 +262,14 @@ export function PublishStep({ st, act }: { st: PublishState; act: (b: Record<str
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="radio" checked={mode === 'now'} onChange={() => setMode('now')} />Publish now (public)</label>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="radio" checked={mode === 'schedule'} onChange={() => setMode('schedule')} />Schedule</label>
-            {mode === 'schedule' && <input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--surface)', color: 'var(--ink1)', fontFamily: 'inherit' }} />}
+            {mode === 'schedule' && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--surface)', color: 'var(--ink1)', fontFamily: 'inherit' }} /><span style={{ fontSize: 12, color: 'var(--ink3)' }}>event time{st.timezone ? ` (${st.timezone})` : ''}</span></span>}
           </div>
           {!confirm ? (
             <div><Button variant="lime" disabled={busy || (mode === 'schedule' && !at)} onClick={() => setConfirm(true)}>{mode === 'now' ? 'Publish on YouTube…' : 'Schedule on YouTube…'}</Button></div>
           ) : (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span style={{ fontSize: 13 }}>{mode === 'now' ? 'Make this video public on YouTube now? Subscribers may be notified.' : `Schedule it to go public ${at ? new Date(at).toLocaleString() : ''}?`}</span>
-              <Button variant="lime" disabled={busy} onClick={() => void run({ action: 'publish', publish_at: mode === 'schedule' ? new Date(at).toISOString() : null }, mode === 'now' ? 'Published.' : 'Scheduled.')}>{busy ? 'Working…' : 'Yes, go ahead'}</Button>
+              <span style={{ fontSize: 13 }}>{mode === 'now' ? 'Make this video public on YouTube now? Subscribers may be notified.' : `Schedule it to go public ${at ? at.replace('T', ' at ') : ''}${st.timezone ? ` (${st.timezone})` : ''}?`}</span>
+              <Button variant="lime" disabled={busy} onClick={() => void run({ action: 'publish', publish_at: mode === 'schedule' ? at : null }, mode === 'now' ? 'Published.' : 'Scheduled.')}>{busy ? 'Working…' : 'Yes, go ahead'}</Button>
               <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
             </div>
           )}

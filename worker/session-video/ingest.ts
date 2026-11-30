@@ -1,23 +1,14 @@
-import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { downloadToFile, keysFor, uploadFile } from '@/app/lib/session-videos/storage'
 import { enqueueJob, logJob, type Job } from '@/app/lib/session-videos/jobs'
+// Shared runner: thread cap for the 1000-thread container, a stall timeout, and a retry on thread shortages (it used its own spawn before 30 Nov 2026).
+import { run } from './ffmpeg-utils'
 
 /* Ingest (spec 7.2): probe the duration and make the 720p proxy (about 2 Mbps) and the mono 64 kbps audio. The original object is only READ (downloaded to scratch, never written back).
    Scratch files are always deleted. Candidate frames are not made in Phase 1: thumbnails are built from the agenda and speaker records now (spec 7.6), and Phase 2 samples its own frames. */
-
-function run(cmd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = '', err = ''
-    p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { err = (err + d).slice(-4000) })
-    p.on('error', e => reject(new Error(`${cmd} could not start: ${e.message}`)))
-    p.on('close', code => (code === 0 ? resolve(out) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-600)}`))))
-  })
-}
 
 export const probeDuration = async (file: string): Promise<number> => {
   const out = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file])
@@ -29,6 +20,9 @@ export const probeDuration = async (file: string): Promise<number> => {
 export async function makeCopies(src: string, dir: string): Promise<{ audio: string; proxy: string; duration: number }> {
   const audio = join(dir, 'audio.m4a'), proxy = join(dir, 'proxy.mp4')
   const duration = await probeDuration(src)
+  const streams = await run('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', src])
+  if (!/\baudio\b/.test(streams)) throw new Error('This video has no sound track. Export it again with the audio and upload that file.')
+  if (!/\bvideo\b/.test(streams)) throw new Error('This file has no picture. Upload the video file, not an audio-only export.')
   await run('ffmpeg', ['-y', '-v', 'error', '-i', src, '-vn', '-ac', '1', '-c:a', 'aac', '-b:a', '64k', audio])
   await run('ffmpeg', ['-y', '-v', 'error', '-i', src, '-vf', "scale=-2:'min(720,ih)'", '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '2M', '-maxrate', '2.5M', '-bufsize', '5M', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', proxy])
   return { audio, proxy, duration }

@@ -97,25 +97,33 @@ export async function loadCues(videoId: string): Promise<Cue[]> {
   return (data ?? []).map(r => ({ id: r.id as string, session_video_id: r.session_video_id as string, speaker_id: r.speaker_id as string, start_s: Number(r.start_s) }))
 }
 
+/** Any cue change: the cached fingerprint is cleared and a preview / final made with the old cues no longer counts — the producer confirms
+    the cues again and makes a new preview (30 Nov 2026: moving / adding / deleting a cue used to leave the old preview approvable). */
+async function cuesChanged(videoId: string) {
+  const now = new Date().toISOString()
+  await supabaseAdmin.from('session_videos').update({ cues_fingerprint: null, updated_at: now }).eq('id', videoId)
+  await supabaseAdmin.from('session_videos').update({ render_status: 'pending', updated_at: now }).eq('id', videoId).in('render_status', ['preview_done', 'done', 'failed'])
+}
+
 export async function moveCue(videoId: string, cueId: string, deltaSec: number, _by: string | null): Promise<void> {
   const { data: cue, error: le } = await supabaseAdmin.from('session_video_cues').select('start_s').eq('id', cueId).eq('session_video_id', videoId).maybeSingle()
   if (le || !cue) throw new Error('Cue not found.')
   const newStart = Math.max(0, Number(cue.start_s) + deltaSec)
   const { error } = await supabaseAdmin.from('session_video_cues').update({ start_s: newStart, updated_at: new Date().toISOString() }).eq('id', cueId)
   if (error) throw new Error(error.message)
-  await supabaseAdmin.from('session_videos').update({ cues_fingerprint: null, updated_at: new Date().toISOString() }).eq('id', videoId)
+  await cuesChanged(videoId)
 }
 
 export async function deleteCue(videoId: string, cueId: string): Promise<void> {
   await supabaseAdmin.from('session_video_cues').delete().eq('id', cueId).eq('session_video_id', videoId)
-  await supabaseAdmin.from('session_videos').update({ cues_fingerprint: null, updated_at: new Date().toISOString() }).eq('id', videoId)
+  await cuesChanged(videoId)
 }
 
 export async function addCue(videoId: string, speakerId: string, startS: number, by: string | null): Promise<void> {
   const now = new Date().toISOString()
   const { error } = await supabaseAdmin.from('session_video_cues').insert({ session_video_id: videoId, speaker_id: speakerId, start_s: Math.max(0, startS), created_at: now, updated_at: now, ...(by ? { created_by: by } : {}) })
   if (error) throw new Error(error.message)
-  await supabaseAdmin.from('session_videos').update({ cues_fingerprint: null, updated_at: new Date().toISOString() }).eq('id', videoId)
+  await cuesChanged(videoId)
 }
 
 export function cuesFingerprint(cues: Cue[]): string {

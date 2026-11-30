@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireScreens } from '@/app/lib/screens/service'
+import { requireScreensOrVideos } from '@/app/lib/session-videos/kit-access'
 import { ThumbError, fileFor, zipApproved } from '@/app/lib/thumbnails/service'
 
 /* Session thumbnails — downloads. GET ?event_id&session_id&format=jpg|png (one thumbnail, named like the samples) or ?event_id&zip=1 (every APPROVED thumbnail). Needs the Stage Screens view permission. */
@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams
   const eventId = q.get('event_id') ?? ''
   if (!UUID.test(eventId)) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
-  const a = await requireScreens(req, eventId, 'view'); if ('error' in a) return a.error
+  const a = await requireScreensOrVideos(req, eventId, 'view'); if ('error' in a) return a.error
   try {
     if (q.get('zip') === '1') {
       const { buffer, count } = await zipApproved(eventId)

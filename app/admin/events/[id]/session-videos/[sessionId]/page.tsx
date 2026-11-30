@@ -69,6 +69,8 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const [driveLink, setDriveLink] = useState('')
   const [dragOn, setDragOn] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const resumeRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)   // import / retry / remove in flight: no double clicks
 
   const [thumbBusy, setThumbBusy] = useState(false)
   const [thumbMsg, setThumbMsg] = useState<string | null>(null)
@@ -134,7 +136,11 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
     }
   }, [eventId, sessionId])
 
-  const reload = useCallback(async () => {
+  const reloading = useRef(false)
+  const reload = useCallback(async (opts?: { thumb?: boolean }) => {
+    if (reloading.current) return   // a slow tick must not overlap the next one (an older answer could overwrite a newer one)
+    reloading.current = true
+    try {
     const j = await loadList()
     if (!j) return
     const v = j.videos.find(v => v.agenda_session_id === sessionId) ?? null
@@ -143,10 +149,18 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
       // Step 7 only mounts when open, so read its summary here too — Step 8 stays unlocked after a past confirmation.
       fetch(`/api/events/session-videos/${v.id}/cues?event_id=${eventId}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((j: { cues?: unknown[]; confirmed?: boolean } | null) => { if (j?.cues) setCueSummary({ count: j.cues.length, confirmed: !!j.confirmed }) }).catch(() => undefined)
     }
-    await loadThumb()
+    if (opts?.thumb !== false) await loadThumb()
+    } finally { reloading.current = false }
   }, [loadList, loadDetail, loadThumb, sessionId, eventId])
 
   useEffect(() => { void reload() }, [reload])
+
+  // Play / download links are signed for an hour: coming back to the tab fetches fresh ones (and any news — another producer's change).
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === 'visible') void reload({ thumb: false }) }
+    document.addEventListener('visibilitychange', onFocus); window.addEventListener('focus', onFocus)
+    return () => { document.removeEventListener('visibilitychange', onFocus); window.removeEventListener('focus', onFocus) }
+  }, [reload])
 
   // Merge AI face-detection suggestions into initial voices state
   useEffect(() => {
@@ -178,9 +192,18 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   useEffect(() => {
     const v = list?.videos?.find(v => v.agenda_session_id === sessionId)
     if (!v || (!BUSY.has(v.status) && v.status !== 'uploading')) return
-    const t = setInterval(() => { void reload() }, 5000)
+    const t = setInterval(() => { void reload({ thumb: false }) }, 5000)
     return () => clearInterval(t)
   }, [list, sessionId, reload])
+
+  // The cleaned video is finished in the background after processing: check now and then until its download link appears.
+  const cleanPending = !!detail && !detail.clean_download_url && (detail.jobs ?? []).some(j => j.kind === 'enhance_prep' && (j.status === 'queued' || j.status === 'running'))
+  useEffect(() => {
+    if (!cleanPending || !detail?.video.id) return
+    const id = detail.video.id
+    const t = setInterval(() => { void loadDetail(id) }, 30_000)
+    return () => clearInterval(t)
+  }, [cleanPending, detail?.video.id, loadDetail])
 
   // Poll while a preview / final render is running, so the progress bar moves and the video appears when it is done
   // (no reload needed). Status lives in the database, so leaving and coming back picks the progress up again.
@@ -211,8 +234,11 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
     7: !!pub.st && pub.st.youtube.upToDate && pub.st.internal.satisfied && pub.st.client.satisfied,
     8: !!pub.st && (pub.st.published || pub.st.scheduled),
   }
-  const firstOpen = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !stepDone[n]) ?? 8
-  const lockedBy = (n: number) => [1, 2, 3, 4, 5, 6, 7].find(k => k < n && !stepDone[k]) ?? null
+  // Step 1 (video kit) only gates the render (Step 6): uploading and the work after the final do not depend on it, and a kit that goes
+  // "changed" later (e.g. a speaker's name edited) must not lock a finished video out of approval and publishing.
+  const gates = (k: number, n: number) => k < n && (k !== 1 || n === 6)
+  const lockedBy = (n: number) => [1, 2, 3, 4, 5, 6, 7].find(k => gates(k, n) && !stepDone[k]) ?? null
+  const firstOpen = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !stepDone[n] && lockedBy(n) === null) ?? [1, 2, 3, 4, 5, 6, 7, 8].find(n => !stepDone[n]) ?? 8
   const toggle = (n: number) => { if (lockedBy(n) === null) setOpenStep(p => p === n ? null : n) }
 
   const active = openStep !== null && lockedBy(openStep) === null ? openStep : firstOpen
@@ -222,50 +248,99 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
   // ── Upload actions ────────────────────────────────────────────────────────────
 
+  /** Sends the parts not yet in storage, 3 at a time, each retried up to 4 times (a Wi-Fi blip no longer loses a 4 GB upload). */
+  async function sendParts(file: File, vid: string, ps: number, pc: number, have: Set<number>) {
+    let done = have.size; setUploadPct(done / pc)
+    const todo = Array.from({ length: pc }, (_, i) => i + 1).filter(p => !have.has(p))
+    const put = async (p: number) => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const r2 = await vpost({ action: 'presign_parts', id: vid, part_numbers: [p] })
+          const url = (r2.urls as Array<{ url: string }>)[0].url
+          const res = await fetch(url, { method: 'PUT', body: file.slice((p - 1) * ps, p * ps) })
+          if (!res.ok) throw new Error(`storage refused part ${p} (${res.status})`)
+          return
+        } catch (e) {
+          if (attempt >= 4) throw e
+          await new Promise(r => setTimeout(r, 2000 * attempt * attempt))
+        }
+      }
+    }
+    let next = 0
+    const lane = async () => { while (next < todo.length) { const p = todo[next++]; await put(p); done++; setUploadPct(done / pc) } }
+    await Promise.all([lane(), lane(), lane()])
+  }
+
   async function startFileUpload(file: File) {
     if (uploading) return
     setUploading(true); setUploadPct(0); setUploadErr(null)
     try {
       const r1 = await vpost({ action: 'create', file_name: file.name, size: file.size, content_type: file.type || 'video/mp4', agenda_session_id: sessionId })
-      const vid = r1.id as string, ps = r1.part_size as number, pc = r1.parts as number
-      for (let p = 1; p <= pc; p++) {
-        const r2 = await vpost({ action: 'presign_parts', id: vid, part_numbers: [p] })
-        const url = (r2.urls as Array<{ url: string }>)[0].url
-        await fetch(url, { method: 'PUT', body: file.slice((p - 1) * ps, p * ps) })
-        setUploadPct(p / pc)
-      }
-      await vpost({ action: 'complete', id: vid })
-      await reload()
-    } catch (e) { setUploadErr(e instanceof Error ? e.message : 'Upload failed.') }
-    finally { setUploading(false) }
+      await sendParts(file, r1.id as string, r1.part_size as number, r1.parts as number, new Set())
+      await vpost({ action: 'complete', id: r1.id })
+    } catch (e) { setUploadErr(`Upload interrupted: ${e instanceof Error ? e.message : 'network error'}. Choose the same file again to continue where it stopped.`) }
+    finally { setUploading(false); await reload() }
   }
 
-  async function startDriveLink() {
-    const url = driveLink.trim(); if (!url) return
-    setUploadErr(null)
+  /** An upload that stopped (closed tab, network): pick the same file and only the missing parts are sent. */
+  async function resumeFileUpload(file: File) {
+    if (uploading || !video) return
+    if (file.name !== video.source_ref || (video.size_bytes && file.size !== video.size_bytes)) { setUploadErr(`That is not the same file — choose "${video.source_ref}" to continue, or cancel the upload.`); return }
+    setUploading(true); setUploadErr(null)
     try {
-      const r = await vpost({ action: 'import_drive_link', url })
-      await vpost({ action: 'set_session', id: r.id as string, session_id: sessionId })
+      const lp = await vpost({ action: 'list_parts', id: video.id }) as { parts: Array<{ PartNumber: number; Size: number }>; part_size?: number }
+      const ps = lp.part_size ?? 64 * 1024 * 1024, pc = Math.ceil(file.size / ps)
+      const have = new Set(lp.parts.filter(p => p.Size === Math.min(ps, file.size - (p.PartNumber - 1) * ps)).map(p => p.PartNumber))
+      await sendParts(file, video.id, ps, pc, have)
+      await vpost({ action: 'complete', id: video.id })
+    } catch (e) { setUploadErr(`Upload interrupted: ${e instanceof Error ? e.message : 'network error'}. Choose the same file again to continue.`) }
+    finally { setUploading(false); await reload() }
+  }
+
+  async function cancelUpload() {
+    if (!video || busy) return
+    setBusy(true); setUploadErr(null)
+    try { await vpost({ action: 'abort', id: video.id }) } catch (e) { setUploadErr(e instanceof Error ? e.message : 'Failed.') }
+    finally { setBusy(false); await reload() }
+  }
+
+  // Leaving the page mid-upload stops it: warn first.
+  useEffect(() => {
+    if (!uploading) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [uploading])
+
+  async function startDriveLink() {
+    const url = driveLink.trim(); if (!url || busy) return
+    setUploadErr(null); setBusy(true)
+    try {
+      await vpost({ action: 'import_drive_link', url, agenda_session_id: sessionId })
       setDriveLink(''); await reload()
     } catch (e) { setUploadErr(e instanceof Error ? e.message : 'Failed.') }
+    finally { setBusy(false) }
   }
 
   async function startDrivePick(f: DriveFile) {
-    setUploadErr(null)
+    if (busy) return
+    setUploadErr(null); setBusy(true)
     try {
       await vpost({ action: 'create_from_drive', drive_file_id: f.id, access_token: f.accessToken, file_name: f.name, size: f.sizeBytes, content_type: f.mimeType, agenda_session_id: sessionId })
       await reload()
     } catch (e) { setUploadErr(e instanceof Error ? e.message : 'Failed.') }
+    finally { setBusy(false) }
   }
 
   async function doRemove() {
-    if (!video) return
-    setActionErr(null); setConfirmRemove(false)
+    if (!video || busy) return
+    setActionErr(null); setConfirmRemove(false); setBusy(true)
     try {
       await vpost({ action: 'remove', id: video.id })
       setDetail(null); setVoices(null); setTitles([]); setDesc(''); setSelTitle(null); setTextEdited(false)
       await reload()
     } catch (e) { setActionErr(e instanceof Error ? e.message : 'Failed.') }
+    finally { setBusy(false) }
   }
 
   // ── Voice / text / approve ────────────────────────────────────────────────────
@@ -283,9 +358,10 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
   async function doSaveText() {
     if (!video) return
-    setTextSaving(true); setTextMsg(null); setTextEdited(false)
+    setTextSaving(true); setTextMsg(null)
     try {
       await vpost({ action: 'save_text', id: video.id, titles, selected_title: selTitle, description_working: desc })
+      setTextEdited(false)   // only once it is really saved — a failed save must keep "Save & approve" (it saves first)
       await loadDetail(video.id); setTextMsg('Saved.')
     } catch (e) { setTextMsg(e instanceof Error ? e.message : 'Failed.') }
     finally { setTextSaving(false) }
@@ -310,10 +386,11 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   }
 
   async function doRetry() {
-    if (!video) return
-    setActionErr(null)
+    if (!video || busy) return
+    setActionErr(null); setBusy(true)
     try { await vpost({ action: 'retry', id: video.id }); await reload() }
     catch (e) { setActionErr(e instanceof Error ? e.message : 'Failed.') }
+    finally { setBusy(false) }
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────────
@@ -390,7 +467,10 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const hasCues = cueSummary.count > 0
   const cuesConfirmed = cueSummary.confirmed
   const renderDone = renderStatus === 'done'
-  const previewDone = renderStatus === 'preview_done' || renderStatus === 'rendering' || renderDone
+  // A failed FINAL keeps its preview (retry the final without a new preview); a failed preview shows "Generate preview" again.
+  const lastRenderJob = detail?.jobs?.find(j => j.kind === 'render_preview' || j.kind === 'render')
+  const finalFailed = renderStatus === 'failed' && lastRenderJob?.kind === 'render'
+  const previewDone = renderStatus === 'preview_done' || renderStatus === 'rendering' || renderDone || finalFailed
 
   return (
     <div style={{ display: 'grid', gap: 0 }}>
@@ -466,12 +546,12 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                       <Button variant="ghost" href={detail.clean_download_url}>Download cleaned video</Button>
                       <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Steadied, colour-corrected, sound cleaned — no titles, lower thirds, intro or outro.</span>
                     </div>
-                  : processed && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>The cleaned video (for download and short clips) is being prepared in the background…</div>}
+                  : cleanPending && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>The cleaned video (for download and short clips) is being prepared in the background…</div>}
                 {!confirmRemove
                   ? <div><Button variant="ghost" onClick={() => setConfirmRemove(true)}>Replace video…</Button></div>
                   : <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 13, color: 'var(--red)' }}>Remove this video and all processing? This cannot be undone.</span>
-                      <Button variant="ghost" onClick={() => void doRemove()}>Yes, remove</Button>
+                      <Button variant="ghost" disabled={busy} onClick={() => void doRemove()}>{busy ? 'Removing…' : 'Yes, remove'}</Button>
                       <Button variant="ghost" onClick={() => setConfirmRemove(false)}>Cancel</Button>
                     </div>}
               </div>
@@ -482,7 +562,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
               <div style={{ display: 'grid', gap: 8 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--red)' }}>Processing failed</div>
                 {video.error && <div style={{ fontSize: 12.5, color: 'var(--ink2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{video.error}</div>}
-                <div><Button variant="teal" onClick={() => void doRetry()}>Retry</Button></div>
+                <div><Button variant="teal" disabled={busy} onClick={() => void doRetry()}>{busy ? 'Retrying…' : 'Retry'}</Button></div>
               </div>
             )}
             {video && BUSY.has(video.status) && (
@@ -497,9 +577,31 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
             {processed && <div style={{ fontSize: 12.5, color: 'var(--success)', fontWeight: 700 }}>✓ Processed and transcribed</div>}
 
             {/* Drive import progress */}
-            {video?.status === 'uploading' && !uploading && (
+            {video?.status === 'uploading' && !video.drive_file_id && (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {uploadErr && <div style={{ fontSize: 13, color: 'var(--red)' }}>{uploadErr}</div>}
+                {uploading ? (
+                  <div>
+                    <div style={{ height: 4, background: 'var(--border-light)', borderRadius: 99, maxWidth: 280, overflow: 'hidden' }}>
+                      <div style={{ width: `${Math.round(uploadPct * 100)}%`, height: '100%', background: 'var(--teal-mid)', transition: 'width .3s' }} />
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>{Math.round(uploadPct * 100)}% uploading… keep this page open.</div>
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: 13, color: 'var(--amber)' }}>The upload of <strong>{video.source_ref}</strong> stopped before it finished. Choose the same file to continue where it stopped, or cancel it.</div>
+                    <input ref={resumeRef} type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void resumeFileUpload(f) }} />
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <Button variant="teal" onClick={() => resumeRef.current?.click()}>Continue upload…</Button>
+                      <Button variant="ghost" disabled={busy} onClick={() => void cancelUpload()}>{busy ? 'Cancelling…' : 'Cancel upload'}</Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {video?.status === 'uploading' && !!video.drive_file_id && (
               <div style={{ display: 'grid', gap: 6 }}>
-                <div style={{ fontSize: 13, color: 'var(--amber)' }}>{video.drive_file_id ? 'Importing from Google Drive…' : 'Upload in progress…'}</div>
+                <div style={{ fontSize: 13, color: 'var(--amber)' }}>Importing from Google Drive…</div>
                 {video.bytes_transferred != null && video.size_bytes ? (
                   <>
                     <div style={{ height: 4, background: 'var(--border-light)', borderRadius: 99, maxWidth: 300, overflow: 'hidden' }}>
@@ -538,14 +640,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
                 <div>
                   <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: 'var(--ink2)' }}>From Google Drive (file picker)</div>
-                  <DrivePickerButton disabled={uploading} onPick={f => void startDrivePick(f)} />
+                  <DrivePickerButton disabled={uploading || busy} onPick={f => void startDrivePick(f)} />
                 </div>
 
                 <div>
                   <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: 'var(--ink2)' }}>From Google Drive (share link)</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                     <div style={{ flex: 1, minWidth: 220 }}><Input placeholder="https://drive.google.com/file/d/…" value={driveLink} disabled={uploading} onChange={e => setDriveLink(e.target.value)} /></div>
-                    <Button variant="ghost" disabled={uploading || !driveLink.trim()} onClick={() => void startDriveLink()}>Import</Button>
+                    <Button variant="ghost" disabled={uploading || busy || !driveLink.trim()} onClick={() => void startDriveLink()}>{busy ? 'Importing…' : 'Import'}</Button>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>File must be shared with "Anyone with the link".</div>
                 </div>
@@ -745,7 +847,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                 {previewDone && previewUrl && (
                   <div>
                     <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>Preview</div>
-                    <video controls src={previewUrl} style={{ width: '100%', maxHeight: 320, borderRadius: 8, background: '#000', display: 'block' }} />
+                    <video controls src={previewUrl} onError={() => { if (detail?.video.id) void loadDetail(detail.video.id).then(d => { if (d?.preview_url) setPreviewUrl(d.preview_url) }) }} style={{ width: '100%', maxHeight: 320, borderRadius: 8, background: 'black', display: 'block' }} />
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                       {detail?.preview_download_url && <Button variant="ghost" href={detail.preview_download_url}>Download MP4</Button>}
                       {!detail?.preview_share && <Button variant="ghost" disabled={shareBusy} onClick={() => void doShare(true)}>{shareBusy ? 'Creating link…' : 'Share preview link'}</Button>}
@@ -766,13 +868,13 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                     })()}
                   </div>
                 )}
-                {previewDone && !previewUrl && renderStatus === 'preview_done' && (
+                {previewDone && !previewUrl && (renderStatus === 'preview_done' || finalFailed) && (
                   <div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>Preview ready — loading playback link…</div>
                 )}
 
-                {previewDone && renderStatus === 'preview_done' && (
+                {previewDone && (renderStatus === 'preview_done' || finalFailed) && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <Button variant="lime" disabled={renderBusy} onClick={() => void doRequestRender()}>Approve & render final →</Button>
+                    <Button variant="lime" disabled={renderBusy} onClick={() => void doRequestRender()}>{finalFailed ? 'Retry final render →' : 'Approve & render final →'}</Button>
                     <Button variant="ghost" disabled={renderBusy} onClick={() => void doRequestPreview()}>Generate preview again</Button>
                   </div>
                 )}
@@ -781,7 +883,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                   <div style={{ display: 'grid', gap: 8 }}>
                     <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--success)' }}>✓ Final video ready — 1080p</div>
                     {finalUrl
-                      ? <video controls preload="metadata" src={finalUrl} style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: 'black', display: 'block' }} />
+                      ? <video controls preload="metadata" src={finalUrl} onError={() => { if (detail?.video.id) void loadDetail(detail.video.id).then(d => { if (d?.render_url) setFinalUrl(d.render_url) }) }} style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: 'black', display: 'block' }} />
                       : <div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>Loading the final video…</div>}
                     {detail?.render_download_url && <div><Button variant="teal" href={detail.render_download_url}>Download final MP4</Button></div>}
                   </div>
