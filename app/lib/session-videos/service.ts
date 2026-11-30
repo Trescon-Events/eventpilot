@@ -286,7 +286,7 @@ export async function retryVideo(eventId: string, id: string) {
 
 export const SHARE_DAYS = 14
 
-export function previewFileName(title: string | null | undefined, kind: 'preview' | 'final' = 'preview') {
+export function previewFileName(title: string | null | undefined, kind: 'preview' | 'final' | 'cleaned' = 'preview') {
   const base = (title ?? 'session').replace(/[^\w\s-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 80) || 'session'
   return `${base}-${kind}.mp4`
 }
@@ -343,6 +343,7 @@ export async function videoDetail(eventId: string, id: string) {
     v.agenda_session_id ? supabaseAdmin.from('session_thumbnails').select('image_png_path, image_jpg_path, status').eq('agenda_session_id', v.agenda_session_id).maybeSingle().then(r => r.data) : Promise.resolve(null),
   ])
   const segments = (tr?.segments as Segment[] | undefined) ?? []
+  const cleanPath = ((v.enhance_prep as { clean_path?: string | null } | null)?.clean_path) ?? null
   // Presign per-voice clip URLs (Phase 2 identify job produces these)
   const rawClips = ((tr as Record<string, unknown>)?.voice_clips ?? {}) as Record<string, string>
   const voiceClipUrls: Record<string, string> = {}
@@ -358,6 +359,7 @@ export async function videoDetail(eventId: string, id: string) {
     preview_download_url: v.preview_path ? await presignGet(v.preview_path as string, 3600, previewFileName(ses?.title as string | undefined)).catch(() => null) : null,
     render_url: v.render_path && v.render_status === 'done' ? await presignGet(v.render_path as string, 3600).catch(() => null) : null,
     render_download_url: v.render_path && v.render_status === 'done' ? await presignGet(v.render_path as string, 3600, previewFileName(ses?.title as string | undefined, 'final')).catch(() => null) : null,
+    clean_download_url: cleanPath ? await presignGet(cleanPath, 3600, previewFileName(ses?.title as string | undefined, 'cleaned')).catch(() => null) : null,
     preview_share: v.preview_share_token && v.preview_share_expires_at && Date.parse(v.preview_share_expires_at as string) > Date.now()
       ? { token: v.preview_share_token as string, expires_at: v.preview_share_expires_at as string } : null,
     transcript: tr ? {

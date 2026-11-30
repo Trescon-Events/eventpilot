@@ -20,7 +20,7 @@ type Cue = { id: string; session_video_id: string; speaker_id: string; start_s: 
 type Detail = {
   video: VideoRec; jobs: Job[]
   session: { title: string; content_type: string | null } | null
-  speakers: Speaker[]; proxy_url: string | null; preview_url: string | null; preview_download_url: string | null; render_url: string | null; render_download_url: string | null
+  speakers: Speaker[]; proxy_url: string | null; preview_url: string | null; preview_download_url: string | null; render_url: string | null; render_download_url: string | null; clean_download_url: string | null
   preview_share: { token: string; expires_at: string } | null
   transcript: { voices: VoiceRow[]; summaries: VoiceSummary[]; named_at: string | null; voice_clip_urls: Record<string, string>; voice_suggestions: Suggestion[] } | null
   text: TextRec | null
@@ -67,6 +67,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const [uploadPct, setUploadPct] = useState(0)
   const [uploadErr, setUploadErr] = useState<string | null>(null)
   const [driveLink, setDriveLink] = useState('')
+  const [dragOn, setDragOn] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [thumbBusy, setThumbBusy] = useState(false)
@@ -460,6 +461,12 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
             {video && video.status !== 'uploading' && (
               <div style={{ display: 'grid', gap: 6 }}>
                 <div style={{ fontSize: 13 }}><strong>{video.source_ref}</strong>{video.size_bytes ? ` · ${(video.size_bytes / 1024 / 1024 / 1024).toFixed(2)} GB` : ''}</div>
+                {detail?.clean_download_url
+                  ? <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Button variant="ghost" href={detail.clean_download_url}>Download cleaned video</Button>
+                      <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Steadied, colour-corrected, sound cleaned — no titles, lower thirds, intro or outro.</span>
+                    </div>
+                  : processed && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>The cleaned video (for download and short clips) is being prepared in the background…</div>}
                 {!confirmRemove
                   ? <div><Button variant="ghost" onClick={() => setConfirmRemove(true)}>Replace video…</Button></div>
                   : <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -512,8 +519,10 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
               <div style={{ display: 'grid', gap: 16 }}>
                 {uploadErr && <div style={{ fontSize: 13, color: 'var(--red)' }}>{uploadErr}</div>}
 
-                <div>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: 'var(--ink2)' }}>From your computer</div>
+                <div onDragOver={e => { e.preventDefault(); if (!uploading) setDragOn(true) }} onDragLeave={() => setDragOn(false)}
+                  onDrop={e => { e.preventDefault(); setDragOn(false); const f = e.dataTransfer.files?.[0]; if (f && !uploading) { if (/\.(mp4|mov|m4v)$/i.test(f.name) || f.type.startsWith('video/')) void startFileUpload(f); else setUploadErr('That is not a video file (MP4, MOV or M4V).') } }}
+                  style={{ border: `2px dashed ${dragOn ? 'var(--teal-mid)' : 'var(--border-light)'}`, background: dragOn ? 'var(--teal-light)' : 'transparent', borderRadius: 10, padding: 14, transition: 'border-color .15s, background .15s' }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: 'var(--ink2)' }}>From your computer — drag the video file here, or</div>
                   <input ref={fileRef} type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) void startFileUpload(f) }} />
                   {uploading ? (
                     <div>

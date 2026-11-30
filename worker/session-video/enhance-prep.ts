@@ -21,6 +21,9 @@ export type EnhancePrep = {
   audio_path: string; at: string
   /** v2: the session already stabilised + picture-corrected at 1920×1080 (high quality, no sound) — the final only joins and encodes. */
   session_path?: string | null
+  /** The cleaned session WITH its cleaned sound, one file (session_path + audio_path joined, no re-encode): the producer's "Download cleaned
+      video" and the source for short clips. No titles, lower thirds, intro or outro. Added 30 Nov 2026. */
+  clean_path?: string | null
 }
 
 /** The frames the final's session chain sees before stabilising (minus its end trim, which never changes frame numbering). Kept identical to compose.ts. */
@@ -150,6 +153,15 @@ export async function runEnhancePrep(job: Job): Promise<void> {
     }
     await supabaseAdmin.from('session_videos').update({ enhance_prep: prep }).eq('id', v.id)
     await logJob(job.id, 'Clean-up prepared — the final render will reuse it')
+
+    // The downloadable cleaned video (picture + sound in one file). Never fails the job: the final does not need it.
+    try {
+      const clean = join(dir, 'clean.mp4'), cleanKey = `${base}/clean.mp4`
+      await run('ffmpeg', ['-y', '-v', 'error', '-i', r.session, '-i', r.audio, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', '-movflags', '+faststart', clean])
+      await uploadFile(cleanKey, clean, 'video/mp4')
+      await supabaseAdmin.from('session_videos').update({ enhance_prep: { ...prep, clean_path: cleanKey } }).eq('id', v.id)
+      await logJob(job.id, 'Cleaned video (with sound) saved for download')
+    } catch (e) { await logJob(job.id, `Cleaned video for download not saved: ${e instanceof Error ? e.message : String(e)}`) }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 

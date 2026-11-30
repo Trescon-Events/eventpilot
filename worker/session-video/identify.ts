@@ -1,16 +1,13 @@
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, createWriteStream } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { mkdirSync } from 'node:fs'
-import { pipeline } from 'node:stream/promises'
-import { Readable } from 'node:stream'
+import { join } from 'node:path'
 import { GoogleGenerativeAI } from '@google/generative-ai'
-import { GEMINI_FLASH_MODEL } from '@/app/lib/ai/models'
+import { GEMINI_PRO_MODEL } from '@/app/lib/ai/models'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { downloadToFile, clipKeyFor, uploadFile, presignGet } from '@/app/lib/session-videos/storage'
-import { logJob, enqueueJob, type Job } from '@/app/lib/session-videos/jobs'
+import { downloadToFile, clipKeyFor, uploadFile } from '@/app/lib/session-videos/storage'
+import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 
 /* Identify (Phase 2): after transcription, extract a short clip and a frame for each detected voice,
@@ -18,7 +15,7 @@ import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
    This job NEVER throws — all per-voice errors are caught and logged. The video stays at 'transcribed'. */
 
 type Segment = { start: number; end: number; voice_id: string; text: string }
-type Suggestion = { voice_id: string; suggested_speaker_id: string | null; confidence: string }
+type Suggestion = { voice_id: string; suggested_speaker_id: string | null; confidence: string; reason?: string }
 
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -66,7 +63,7 @@ export async function runIdentify(job: Job): Promise<void> {
     await downloadToFile(v.proxy_path as string, proxyLocal)
 
     const clips: Record<string, string> = {}
-    const frameLocals: Record<string, string> = {}
+    const frameSets: Record<string, string[]> = {}
 
     // Extract clips and frames per voice
     for (const voiceId of voiceIds) {
@@ -80,87 +77,45 @@ export async function runIdentify(job: Job): Promise<void> {
 
         // Extract clip (fast seek before -i, then re-encode to fix seek inaccuracies is not needed; -c copy is fine for samples)
         await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(run_.start), '-t', String(clipDur), '-i', proxyLocal, '-c', 'copy', clipLocal])
-        // Extract frame at midpoint of clip
+        // Frames at a quarter, half and three quarters of the clip: the frame the producer sees is the middle one; all three go to the matcher
+        // (on a wide stage shot one frame often shows the whole panel; several frames + the transcript narrow it down).
         const frameSec = run_.start + clipDur / 2
         await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(frameSec), '-i', proxyLocal, '-frames:v', '1', '-q:v', '2', frameLocal])
+        const extra: string[] = []
+        for (const f of [0.25, 0.75]) {
+          const p = join(dir, `${safe}_frame_${f}.jpg`)
+          try { await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(run_.start + clipDur * f), '-i', proxyLocal, '-frames:v', '1', '-q:v', '3', p]); extra.push(p) } catch { /* the middle frame is enough */ }
+        }
+        frameSets[voiceId] = [frameLocal, ...extra]
 
         const keys = clipKeyFor(v.event_id as string, job.session_video_id, voiceId)
         await uploadFile(keys.clip, clipLocal, 'video/mp4')
         await uploadFile(keys.frame, frameLocal, 'image/jpeg')
         clips[voiceId] = keys.clip
-        frameLocals[voiceId] = frameLocal
         await logJob(job.id, `${voiceId}: clip ${Math.round(clipDur)}s extracted and uploaded`)
       } catch (e) {
         await logJob(job.id, `${voiceId}: clip extraction failed — ${e instanceof Error ? e.message : String(e)}`)
       }
     }
 
-    // Face detection (optional — skipped if no session, no GEMINI_API_KEY, or no photos)
-    const suggestions: Suggestion[] = []
+    // Speaker suggestions (optional — skipped if no session, no GEMINI_API_KEY, no frames). Fixed 30 Nov 2026: this used to read a column that does not
+    // exist (event_speakers.clean_photo_path), so the photo query failed silently and no video ever got a suggestion.
+    let suggestions: Suggestion[] = []
     const geminiKey = process.env.GEMINI_API_KEY
     const sessionId = v.agenda_session_id as string | null
-
-    if (geminiKey && sessionId && Object.keys(frameLocals).length > 0) {
+    if (!geminiKey || !sessionId) await logJob(job.id, `Speaker suggestions skipped: ${!sessionId ? 'no session linked yet' : 'no Gemini key'}`)
+    else if (Object.keys(frameSets).length > 0) {
       try {
         const speakers = await sessionSpeakers(v.event_id as string, sessionId)
-        if (speakers.length > 0) {
-          // Fetch speaker photos
-          const spIds = speakers.map(s => s.id)
-          const { data: spData } = await supabaseAdmin.from('event_speakers').select('id, clean_photo_path, photo_url').in('id', spIds)
-          const photoMap = new Map((spData ?? []).map(s => [s.id as string, { clean: s.clean_photo_path as string | null, url: s.photo_url as string | null }]))
-
-          // Download speaker photos to local files
-          type SpeakerPhoto = { id: string; name: string; data: string; mime: string }
-          const speakerPhotos: SpeakerPhoto[] = []
-          for (const sp of speakers) {
-            const photos = photoMap.get(sp.id)
-            if (!photos) continue
-            const localPath = join(dir, `speaker_${sp.id}.jpg`)
-            try {
-              if (photos.clean) {
-                await downloadToFile(photos.clean, localPath)
-              } else if (photos.url) {
-                const res = await fetch(photos.url); if (!res.ok || !res.body) continue
-                mkdirSync(dirname(localPath), { recursive: true })
-                await pipeline(Readable.fromWeb(res.body as never), createWriteStream(localPath))
-              } else continue
-              const data = await readFile(localPath)
-              speakerPhotos.push({ id: sp.id, name: sp.name, data: data.toString('base64'), mime: 'image/jpeg' })
-            } catch { /* skip speaker if photo unavailable */ }
-          }
-
-          if (speakerPhotos.length > 0) {
-            const gemini = new GoogleGenerativeAI(geminiKey)
-            const model = gemini.getGenerativeModel({ model: GEMINI_FLASH_MODEL })
-
-            for (const voiceId of Object.keys(frameLocals)) {
-              try {
-                const frameData = await readFile(frameLocals[voiceId])
-                const speakerList = speakerPhotos.map(p => p.name).join(', ')
-                type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
-                const parts: Part[] = [
-                  { text: 'Here are reference photos of the speakers in this session:\n' },
-                  ...speakerPhotos.flatMap(p => [
-                    { inlineData: { mimeType: p.mime, data: p.data } },
-                    { text: `${p.name}\n` },
-                  ] as Part[]),
-                  { text: `\nThis is a frame captured from the video while ${voiceId} was speaking. Which of these speakers (${speakerList}) is visible in this frame? Reply with ONLY the full name as written above, or "unknown" if you cannot identify them with confidence.` },
-                  { inlineData: { mimeType: 'image/jpeg', data: frameData.toString('base64') } },
-                ]
-                const result = await model.generateContent({ contents: [{ role: 'user', parts }] })
-                const response = result.response.text().trim()
-                const matched = speakerPhotos.find(p => response.toLowerCase().includes(p.name.toLowerCase()))
-                suggestions.push({ voice_id: voiceId, suggested_speaker_id: matched?.id ?? null, confidence: matched ? 'medium' : 'low' })
-                await logJob(job.id, `${voiceId}: face detection → ${matched?.name ?? 'unknown'}`)
-              } catch (e) {
-                await logJob(job.id, `${voiceId}: face detection failed — ${e instanceof Error ? e.message : String(e)}`)
-                suggestions.push({ voice_id: voiceId, suggested_speaker_id: null, confidence: 'low' })
-              }
-            }
-          }
+        if (!speakers.length) await logJob(job.id, 'Speaker suggestions skipped: the session has no speakers')
+        else {
+          const photos = await speakerPhotos(speakers.map(s => s.id))
+          await logJob(job.id, `Matching ${Object.keys(frameSets).length} voice(s) against ${speakers.length} speaker(s) (${photos.length} with a photo) using the pictures and the transcript`)
+          suggestions = await matchVoices({ apiKey: geminiKey, speakers, photos, frameSets, segments })
+          for (const sg of suggestions) await logJob(job.id, `${sg.voice_id}: ${speakers.find(s => s.id === sg.suggested_speaker_id)?.name ?? 'not sure'} (${sg.confidence}${sg.reason ? ` — ${sg.reason}` : ''})`)
         }
       } catch (e) {
-        await logJob(job.id, `Face detection skipped: ${e instanceof Error ? e.message : String(e)}`)
+        await logJob(job.id, `Speaker suggestions failed: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
 
@@ -175,4 +130,64 @@ export async function runIdentify(job: Job): Promise<void> {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+type Speaker = { id: string; name: string; title?: string | null; company?: string | null; moderator?: boolean }
+type Photo = { id: string; name: string; data: string; mime: string }
+
+/** Each speaker's best photo (processed → original → raw upload), as base64 for the model. Missing photos are simply left out. */
+export async function speakerPhotos(ids: string[]): Promise<Photo[]> {
+  const { data, error } = await supabaseAdmin.from('event_speakers').select('id, name, public_name, photo_processed_url, photo_original_url, photo_url').in('id', ids)
+  if (error) throw new Error(`Could not read the speaker photos: ${error.message}`)
+  const out: Photo[] = []
+  for (const r of data ?? []) {
+    for (const url of [r.photo_processed_url, r.photo_original_url, r.photo_url] as Array<string | null>) {
+      if (!url) continue
+      try {
+        const res = await fetch(url); if (!res.ok) continue
+        const mime = (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0].trim()
+        if (!/^image\/(jpeg|png|webp)$/.test(mime)) continue
+        const buf = Buffer.from(await res.arrayBuffer()); if (buf.length < 1000) continue
+        out.push({ id: r.id as string, name: ((r.public_name || r.name) as string), data: buf.toString('base64'), mime }); break
+      } catch { /* try the next copy */ }
+    }
+  }
+  return out
+}
+
+const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+
+/** One call for all voices: reference photos, frames taken while each voice speaks, and the transcript (moderators name the people they
+    turn to, people introduce themselves). Returns a suggestion per voice; a speaker is never suggested for two voices. */
+export async function matchVoices(a: { apiKey: string; speakers: Speaker[]; photos: Photo[]; frameSets: Record<string, string[]>; segments: Segment[] }): Promise<Suggestion[]> {
+  type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
+  const voices = Object.keys(a.frameSets)
+  let transcript = a.segments.map(s => `[${fmt(s.start)}] ${s.voice_id}: ${s.text}`).join('\n')
+  if (transcript.length > 120_000) transcript = transcript.slice(0, 120_000) + '\n[… transcript cut]'
+  const parts: Part[] = [{ text: `You are matching the voices in a recorded conference session to the session's speakers.\n\nSPEAKERS (from our records):\n${a.speakers.map(s => `- ${s.name}${s.title || s.company ? ` — ${[s.title, s.company].filter(Boolean).join(', ')}` : ''}${s.moderator ? ' (MODERATOR)' : ''}`).join('\n')}\n\nREFERENCE PHOTOS:` }]
+  for (const p of a.photos) parts.push({ text: `\n${p.name}:` }, { inlineData: { mimeType: p.mime, data: p.data } })
+  parts.push({ text: '\n\nFRAMES taken from the video while each voice was talking (the person talking is usually the one with the microphone or mouth open; a wide shot can show several people):' })
+  for (const v of voices) {
+    parts.push({ text: `\n${v}:` })
+    for (const f of a.frameSets[v]) parts.push({ inlineData: { mimeType: 'image/jpeg', data: (await readFile(f)).toString('base64') } })
+  }
+  parts.push({ text: `\n\nTRANSCRIPT (voice labels are automatic):\n${transcript}\n\nFor each voice (${voices.join(', ')}) decide which speaker it is. Use every clue: the moderator asks the questions and introduces people by name; people are addressed by name before they answer ("Jason, …"); self-introductions; job titles and companies mentioned; the photos against the frames. Each speaker can be at most one voice. If a voice is not one of the listed speakers (e.g. an announcer or audience member) or you are unsure, answer "unknown".\n\nConfidence: "high" = clear evidence (named in the transcript AND/OR an unmistakable face match); "medium" = good but indirect evidence; "low" = a guess.\n\nReply ONLY with JSON: {"voices":[{"voice":"Voice A","speaker":"<exact name from the list or unknown>","confidence":"high|medium|low","reason":"<max 15 words>"}]}` })
+  const model = new GoogleGenerativeAI(a.apiKey).getGenerativeModel({ model: GEMINI_PRO_MODEL, generationConfig: { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 4096 } })
+  const r = await model.generateContent({ contents: [{ role: 'user', parts }] })
+  const parsed = JSON.parse(r.response.text()) as { voices?: Array<{ voice?: string; speaker?: string; confidence?: string; reason?: string }> }
+  return pickSuggestions(voices, a.speakers, parsed.voices ?? [])
+}
+
+/** Model answer → suggestions: exact-name match only, confidence normalised, and if two voices claim one speaker only the more confident keeps it. */
+export function pickSuggestions(voices: string[], speakers: Array<{ id: string; name: string }>, answer: Array<{ voice?: string; speaker?: string; confidence?: string; reason?: string }>): Suggestion[] {
+  const rank: Record<string, number> = { high: 3, medium: 2, low: 1 }
+  const out: Suggestion[] = voices.map(voice => {
+    const a = answer.find(x => (x.voice ?? '').trim().toLowerCase() === voice.toLowerCase())
+    const sp = a?.speaker ? speakers.find(s => s.name.trim().toLowerCase() === a.speaker!.trim().toLowerCase()) : undefined
+    const confidence = sp && a?.confidence && rank[a.confidence] ? a.confidence : 'low'
+    return { voice_id: voice, suggested_speaker_id: sp?.id ?? null, confidence: sp ? confidence : 'low', reason: a?.reason?.slice(0, 120) }
+  })
+  const lose = out.filter(s => s.suggested_speaker_id && out.some(o => o !== s && o.suggested_speaker_id === s.suggested_speaker_id && rank[o.confidence] >= rank[s.confidence]))
+  for (const s of lose) { s.suggested_speaker_id = null; s.confidence = 'low' }
+  return out
 }
