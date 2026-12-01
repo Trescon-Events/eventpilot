@@ -909,6 +909,17 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
           {pub.st ? <PublishStep st={pub.st} act={pub.act} /> : <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Loading…</div>}
         </StepCard>
 
+        {/* ── Short clips (separate from the full video's approval and publishing) ── */}
+        {video && (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '14px 16px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Short clips</div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.5 }}>The best moments of this session as vertical and wide shorts for YouTube Shorts, Reels and LinkedIn — teaser, captions, speaker framing. Needs the voices named and the cleaned video.</div>
+            </div>
+            <Button variant="ghost" href={`/admin/events/${eventId}/session-videos/${sessionId}/shorts`}>Open short clips →</Button>
+          </div>
+        )}
+
       </div>
     </div>
   )

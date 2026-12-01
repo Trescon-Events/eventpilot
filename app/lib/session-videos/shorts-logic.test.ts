@@ -1,0 +1,77 @@
+/* eslint-disable no-restricted-syntax -- video colours under test */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { withGuidanceHistory, applyCaptionEdits, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
+
+const W = (s: string, t0 = 0, step = 0.5): Word[] => s.split(' ').map((w, i) => ({ w, a: t0 + i * step, b: t0 + i * step + step }))
+
+test('fixCaps: mid-sentence capitals become lower-case only when the word is usually lower-case; names and sentence starts stay', () => {
+  const ws = W('the race is on. a Race that China won. race again the race China')
+  const out = fixCaps(ws).map(w => w.w).join(' ')
+  assert.equal(out, 'the race is on. a race that China won. race again the race China')
+  assert.equal(fixCaps(W('Done. Race starts')).map(w => w.w)[1], 'Race')
+})
+
+test('trimToPauses: a word running into a pause is cut back; a word starting in a pause is moved to its end', () => {
+  const ws: Word[] = [{ w: 'perspective,', a: 68.99, b: 70.29 }, { w: 'I', a: 70.29, b: 70.44 }]
+  const t = trimToPauses(ws, [[69.6, 70.2]])
+  assert.ok(Math.abs(t[0].b - 69.7) < 1e-9); assert.equal(t[1].a, 70.29)
+  const u = trimToPauses([{ w: 'so', a: 10, b: 12 }], [[10.05, 11.5]])
+  assert.ok(Math.abs(u[0].a - 11.44) < 1e-9)
+})
+
+test('turnEnds: the handover lands on the new speaker\'s first words from the transcript; a stutter goes with them', () => {
+  const words = W("ride the last five years that's that's really interesting. I'm curious are people coming", 186, 0.5)
+  const segs = [{ start: 170, end: 189.2, voice_id: 'B', text: 'quite an interesting ride for the last 5 years.' }, { start: 189.6, end: 202, voice_id: 'A', text: "That's, that's really interesting. I'm curious." }]
+  const ends = turnEnds(segs, words, [])
+  const seg = segOfWords(words, ends)
+  assert.deepEqual(words.map((w, i) => `${w.w}:${seg[i]}`).slice(4, 8), ['years:0', "that's:1", "that's:1", 'really:1'])
+})
+
+test('sentences: split at punctuation, speaker change and long pauses', () => {
+  const ws = [...W('one two. three four', 0), ...W('five six', 10)]
+  const s = sentences(ws, i => (i >= 4 ? 'B' : 'A'))
+  assert.deepEqual(s.map(x => [x.text, x.voice]), [['one two.', 'A'], ['three four', 'A'], ['five six', 'B']])
+})
+
+test('findQuote: fuzzy match inside a range, none when too different', () => {
+  const ws = W('so I think Dubai at the center of all that really offers a lot')
+  assert.deepEqual(findQuote(ws, 'Dubai at the centre of all that really offers', 0, ws.length - 1), [3, 11])
+  assert.equal(findQuote(ws, 'nothing like this at all here', 0, ws.length - 1), null)
+})
+
+test('captions: groups of up to 3 words, timeline frames with the current word highlighted, gaps stay blank', () => {
+  const line: CapLine = { id: 'l1', part: 'main', words: W('AI is at the forefront, clearly', 0, 0.4) }
+  assert.deepEqual(captionGroups(line.words).map(g => g.map(w => w.w).join(' ')), ['AI is at', 'the forefront,', 'clearly'])
+  const late: CapLine = { id: 'l2', part: 'main', words: [{ w: 'later', a: 10, b: 10.4 }] }
+  const tl = captionTimeline([line, late], 20)
+  assert.equal(frameAt(tl, 0.5)?.words.join(' '), 'AI is at'); assert.equal(frameAt(tl, 0.5)?.hi, 1)
+  assert.equal(frameAt(tl, 5), null)                                  // long gap: nothing on screen
+  assert.equal(frameAt(tl, 10.1)?.words[0], 'later')
+  for (let i = 1; i < tl.length; i++) assert.ok(tl[i].a >= tl[i - 1].b - 1e-9)
+})
+
+test('editLine: same word count keeps timings; a different count re-spreads the line span; applyCaptionEdits ignores unknown ids', () => {
+  const line: CapLine = { id: 'l1', part: 'main', words: [{ w: 'the', a: 1, b: 1.2 }, { w: 'NICS', a: 1.2, b: 1.8 }, { w: 'alliances', a: 1.8, b: 2.6 }] }
+  assert.deepEqual(editLine(line, 'the new alliances').words.map(w => [w.w, w.a, w.b]), [['the', 1, 1.2], ['new', 1.2, 1.8], ['alliances', 1.8, 2.6]])
+  const e = editLine(line, 'the next alliances will form')
+  assert.equal(e.words.length, 5); assert.equal(e.words[0].a, 1); assert.equal(e.words[4].b, 2.6)
+  const out = applyCaptionEdits([line], [{ id: 'nope', text: 'x' }, { id: 'l1', text: 'the new alliances' }])
+  assert.equal(out[0].words[1].w, 'new')
+})
+
+test('mergeShortsConfig: defaults, clamps and bad colours', () => {
+  const c = mergeShortsConfig({ clip_count: 40, music_level: 3, accent: 'teal', max_seconds: 10 })
+  assert.equal(c.clip_count, 12); assert.equal(c.music_level, 1); assert.equal(c.accent, '#29E9D7'); assert.equal(c.max_seconds, 30)
+  assert.equal(mergeShortsConfig(null).split_min_shot, 4)
+})
+
+test('logo position: clamped per format, defaults when missing; guidance history keeps the replaced text', () => {
+  const c = mergeShortsConfig({ mark_pos: { '9x16': { x: 0.99, y: -1, w: 0.2 } } })
+  assert.equal(c.mark_pos['9x16'].w, 0.2); assert.ok(Math.abs(c.mark_pos['9x16'].x - 0.8) < 1e-9); assert.equal(c.mark_pos['9x16'].y, 0)
+  assert.deepEqual(c.mark_pos['16x9'], { x: 0.935, y: 0.035, w: 0.045 })
+  const a = mergeShortsConfig({ guidance: 'old text' }), b = mergeShortsConfig({ guidance: 'new text' })
+  const saved = withGuidanceHistory(a, b, 'Madhu', '2026-12-01T00:00:00Z')
+  assert.equal(saved.guidance_history[0].text, 'old text'); assert.equal(saved.guidance_history[0].by, 'Madhu')
+  assert.equal(withGuidanceHistory(saved, { ...saved }, 'X').guidance_history.length, 1)
+})

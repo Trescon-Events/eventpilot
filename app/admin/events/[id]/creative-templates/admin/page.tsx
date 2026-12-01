@@ -12,6 +12,7 @@ import StageSpeakerPicSettings from '@/app/components/screens/StageSpeakerPicSet
 import TitleCardSettings from '@/app/components/title-cards/TitleCardSettings'
 import ThumbnailTemplateSettings from '@/app/components/thumbnails/ThumbnailTemplateSettings'
 import LowerThirdSettings from '@/app/components/lower-thirds/LowerThirdSettings'
+import ShortsSettings from '@/app/components/session-videos/shorts/ShortsSettings'
 import { consoleTabsFor, CONSOLE_TAB_LABEL, CONSOLE_TAB_KEY, type ConsoleTab } from '@/app/lib/access/admin-console'
 import type { Layer, ImageLayer, PhotoSlotLayer, TextLayer, SpeakerAreaLayer, SpeakerGridLayer, Variant, CreativeTemplateConfig, TextLayerDiagnostics, PlaceholderProfile, GlobalPlaceholderDefault } from '@/app/lib/announcements/composite'
 import { withTextLayerDefaults } from '@/app/lib/announcements/text-layer-defaults'
@@ -982,6 +983,8 @@ export default function CreativeTemplatesAdminPage({ params }: { params: Promise
           <TitleCardSettings eventId={eventId} />
         ) : activeTab === 'lower_thirds' ? (
           <LowerThirdSettings eventId={eventId} canEdit />
+        ) : activeTab === 'shorts' ? (
+          <ShortsSettings eventId={eventId} />
         ) : (
           <>
             <Toast message={msg} type={msgType} onClose={() => setMsg(null)} />

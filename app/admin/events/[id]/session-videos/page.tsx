@@ -175,6 +175,7 @@ export default function SessionVideosPage({ params }: { params: Promise<{ id: st
                           {driveProgress !== null ? `Importing · ${driveProgress}%` : st?.label ?? video.status}
                         </span>
                       )}
+                      {video && <Button variant="ghost" href={`/admin/events/${eventId}/session-videos/${session.id}/shorts`}>Shorts</Button>}
                       <Button variant={cta.variant} href={`/admin/events/${eventId}/session-videos/${session.id}`}>{cta.label}</Button>
                     </div>
                   </div>

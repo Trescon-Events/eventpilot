@@ -35,6 +35,10 @@ export const REGISTRY_EXEMPT: NavExclusion[] = [
     path: '/admin/events/[id]/session-videos/[sessionId]',
     reason: 'Per-session video production flow — a child route of session-videos (which has a nav/registry entry). Reached exclusively via the Open/Continue/Start buttons on the Session Videos hub; it is never a top-level nav destination.',
   },
+  {
+    path: '/admin/events/[id]/session-videos/[sessionId]/shorts',
+    reason: 'Short clips of one session — a child of the per-session video flow (reached only from its "Open short clips" button); never a top-level nav destination.',
+  },
 ]
 export const REGISTRY_EXEMPT_PREFIXES: NavExclusionPrefix[] = []
 

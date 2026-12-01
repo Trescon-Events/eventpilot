@@ -153,12 +153,12 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'openai', platform: 'OpenAI', group: 'AI & media',
-    what: 'Image generation and fallback text models.',
+    what: 'Image generation, fallback text models, and word-level speech-to-text for short-clip captions (Whisper, on the video worker).',
     vars: ['OPENAI_API_KEY'], stores: ['railway'],
     consoleUrl: 'https://platform.openai.com/api-keys',
     login: 'confirm',
     rotate: 'Create new secret key (sk-proj-…) with the Copy button → verify it starts with sk- → Railway → deploy → delete old. Check Usage for anything unexpected.',
-    note: 'On 22 Oct 2026 a truncated copy (start of the key missing) caused "Incorrect API key" in Clean Photo. Always check the pasted value begins with sk-.',
+    note: 'Set on BOTH Railway services: the web app and the session-video worker (shorts captions, since 1 Dec 2026). On 22 Oct 2026 a truncated copy (start of the key missing) caused "Incorrect API key" in Clean Photo. Always check the pasted value begins with sk-.',
     mode: 'old-stays',
   },
   {

@@ -2,7 +2,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* The worker's queue (video_jobs). The web app only ever ENQUEUES; the worker on Railway claims, runs and finishes. Nothing heavy runs in a request. */
 
-export type JobKind = 'drive_import' | 'ingest' | 'transcribe' | 'identify' | 'text_pack' | 'render_preview' | 'render' | 'cue_scan' | 'youtube_upload' | 'enhance_prep'
+export type JobKind = 'drive_import' | 'ingest' | 'transcribe' | 'identify' | 'text_pack' | 'render_preview' | 'render' | 'cue_scan' | 'youtube_upload' | 'enhance_prep' | 'shorts_plan'
 export type Job = { id: string; session_video_id: string; kind: JobKind; status: string; attempts: number }
 export const MAX_ATTEMPTS = 2
 /** A running job whose worker has not touched heartbeat_at for this long was lost (deploy, crash): it goes back in the queue. The worker beats
@@ -27,8 +27,11 @@ export async function enqueueJob(videoId: string, kind: JobKind): Promise<string
 /** Oldest queued job, claimed atomically (only the worker whose update still sees it queued gets it). Previews go first: someone at a stage
     is waiting to review one, while the other jobs run in the background (28 Nov 2026, several stages processing at once). A job whose video
     already has the same kind running waits for it. */
-export async function claimNextJob(): Promise<Job | null> {
-  const { data: queued } = await supabaseAdmin.from('video_jobs').select('id, session_video_id, kind').eq('status', 'queued').order('created_at').limit(50)
+export async function claimNextJob(only?: { include?: JobKind[]; exclude?: JobKind[] }): Promise<Job | null> {
+  let q = supabaseAdmin.from('video_jobs').select('id, session_video_id, kind').eq('status', 'queued')
+  if (only?.include) q = q.in('kind', only.include)
+  if (only?.exclude?.length) q = q.not('kind', 'in', `(${only.exclude.join(',')})`)
+  const { data: queued } = await q.order('created_at').limit(50)
   if (!queued?.length) return null
   const { data: running } = await supabaseAdmin.from('video_jobs').select('session_video_id, kind').eq('status', 'running').in('session_video_id', [...new Set(queued.map(q => q.session_video_id as string))])
   const busy = new Set((running ?? []).map(r => `${r.session_video_id}|${r.kind}`))
@@ -107,6 +110,8 @@ async function markKindFailed(job: Job, msg: string) {
     if (v && ['queued', 'rendering', 'preview_queued', 'preview_rendering'].includes(v.render_status as string)) await supabaseAdmin.from('session_videos').update({ render_status: 'failed', render_error: msg, updated_at: now }).eq('id', job.session_video_id)
   } else if (job.kind === 'cue_scan') {
     await supabaseAdmin.from('session_videos').update({ cue_scan_status: 'failed', updated_at: now }).eq('id', job.session_video_id).in('cue_scan_status', ['queued', 'running', 'scanning'])
+  } else if (job.kind === 'shorts_plan') {
+    await supabaseAdmin.from('session_videos').update({ shorts_status: 'failed', shorts_error: msg, updated_at: now }).eq('id', job.session_video_id).in('shorts_status', ['queued', 'planning'])
   } else if (job.kind === 'youtube_upload') {
     await supabaseAdmin.from('session_videos').update({ youtube_status: 'failed', youtube_error: msg, updated_at: now }).eq('id', job.session_video_id).in('youtube_status', ['queued', 'uploading'])
   }
