@@ -178,15 +178,22 @@ export async function runShortRender(job: ShortJob): Promise<void> {
       await ff([...ins, '-filter_complex', fc, '-map', '[vout]', '-map', '[aout]', '-t', md.toFixed(3), ...ENC, main])
 
       // JOIN + MUSIC (one steady low level under the teaser and rewind, then a smooth fade) → master; low-res preview from it
+      // Picture: the three parts joined by the concat demuxer (copied, no re-encode). Sound: each part as its own input, joined by the concat
+      // FILTER — ffmpeg 5.1 on the worker cannot re-set up the audio filters between demuxer parts ("Cannot select channel layout").
       const list = join(dir, `join_${f}.txt`); writeFileSync(list, [teaser, trans, main].map(x => `file '${x}'`).join('\n'))
       const master = join(dir, `master_${f}.mp4`)
+      const norm = (k: number) => `[${k}:a]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[s${k}]`
+      const joinA = `${norm(1)};${norm(2)};${norm(3)};[s1][s2][s3]concat=n=3:v=0:a=1[sp]`
+      const tail = `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]`
+      const parts = ['-i', teaser, '-i', trans, '-i', main]
       if (music) {
         const env = `if(lt(t,${(td + X).toFixed(3)}),${cfg.music_level},max(0,${cfg.music_level}*(1-(t-${(td + X).toFixed(3)})/1.8)))`
-        await ff(['-f', 'concat', '-safe', '0', '-i', list, '-stream_loop', '-1', '-i', music, '-filter_complex',
-          `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.3,volume='${env}':eval=frame[md];[0:a][md]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`,
-          '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', master])
+        await ff(['-f', 'concat', '-safe', '0', '-i', list, ...parts, '-stream_loop', '-1', '-i', music, '-filter_complex',
+          `${joinA};[4:a]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.3,volume='${env}':eval=frame[md];[sp][md]amix=inputs=2:normalize=0:duration=first,${tail}`,
+          '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-movflags', '+faststart', master])
       } else {
-        await ff(['-f', 'concat', '-safe', '0', '-i', list, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', master])
+        await ff(['-f', 'concat', '-safe', '0', '-i', list, ...parts, '-filter_complex', `${joinA};[sp]${tail}`,
+          '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-movflags', '+faststart', master])
       }
       const preview = join(dir, `preview_${f}.mp4`)
       await ff(['-i', master, '-vf', vert ? 'scale=540:960' : 'scale=960:540', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', preview])
