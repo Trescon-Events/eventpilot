@@ -17,7 +17,7 @@ const SIZE = { '9x16': 74 / 1080, '16x9': 60 / 1920 }
 
 const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer({ src, poster, fmt, lines, split, total, accent, autoPlay, muted, controls = true, onTime, style }, ref) {
   const video = useRef<HTMLVideoElement>(null), box = useRef<HTMLDivElement>(null)
-  const [t, setT] = useState(0), [w, setW] = useState(0)
+  const [t, setT] = useState(0), [w, setW] = useState(0), [paused, setPaused] = useState(!autoPlay)
   const timeline = useMemo(() => captionTimeline(lines, total), [lines, total])
   useImperativeHandle(ref, () => ({ seek: (s: number) => { if (video.current) { video.current.currentTime = s; void video.current.play().catch(() => undefined) } }, play: () => { void video.current?.play().catch(() => undefined) } }), [])
 
@@ -40,7 +40,7 @@ const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer({ src, 
   const centreY = vert ? h * ((isSplitAt(split, t) ? 960 : 1340) / 1920) : h - h * (70 / 1080) - size * 0.8
   return (
     <div ref={box} style={{ position: 'relative', aspectRatio: vert ? '9 / 16' : '16 / 9', background: '#000', borderRadius: 10, overflow: 'hidden', ...style }}>
-      {src ? <video ref={video} src={src} poster={poster ?? undefined} controls={controls} autoPlay={autoPlay} muted={muted} playsInline preload="metadata" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+      {src ? <video ref={video} src={src} poster={poster ?? undefined} controls={controls} autoPlay={autoPlay} muted={muted} playsInline preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
         : <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#aaa', fontSize: 13 }}>Rendering…</div>}
       {f && size > 0 && (
         <div aria-hidden style={{ position: 'absolute', left: 0, right: 0, top: centreY - size * 0.8, textAlign: 'center', pointerEvents: 'none', padding: '0 4%',
@@ -49,6 +49,13 @@ const ShortPlayer = forwardRef<PlayerHandle, Props>(function ShortPlayer({ src, 
             <span key={i} style={{ color: i === f.hi ? accent : '#fff', WebkitTextStroke: `${size * 0.13}px #000`, paintOrder: 'stroke fill' }}>{word}{i < f.words.length - 1 ? ' ' : ''}</span>
           ))}
         </div>
+      )}
+      {src && controls && paused && (
+        // a big play button in the middle (the native one is small and tucked in the corner)
+        <button type="button" aria-label="Play" onClick={() => { void video.current?.play().catch(() => undefined) }}
+          style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: 76, height: 76, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.85)', background: 'rgba(0,0,0,0.55)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, boxShadow: '0 4px 18px rgba(0,0,0,0.45)' }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden><path d="M8 5v14l11-7z" fill="#fff" /></svg>
+        </button>
       )}
     </div>
   )

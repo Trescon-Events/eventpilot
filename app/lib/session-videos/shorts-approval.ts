@@ -30,10 +30,10 @@ const isOk = (d: string | null | undefined) => d === 'approved' || d === 'approv
 const RANK: Record<Decision, number> = { approved: 0, approved_with_comments: 1, changes_requested: 2, rejected: 3 }
 
 type ShortRow = Record<string, unknown> & { id: string; title: string; captions_rev: number; files: Record<string, string | number> | null; status: string; shortlisted: boolean; rank: number }
-/** The version of a clip a reviewer sees: title, captions, cover and the rendered masters. */
+/** The version of a clip a reviewer sees: title, description, captions, cover and the rendered masters. */
 export const shortFingerprint = (s: ShortRow) => {
   const f = (s.files ?? {}) as Record<string, string | number>
-  return createHash('sha1').update([s.title, s.captions_rev, f.cover_v ?? 0, f.cover_9x16 ?? '', f.master_9x16 ?? '', f.master_16x9 ?? ''].join('|')).digest('hex').slice(0, 16)
+  return createHash('sha1').update([s.title, s.summary ?? '', s.captions_rev, f.cover_v ?? 0, f.cover_9x16 ?? '', f.master_9x16 ?? '', f.master_16x9 ?? ''].join('|')).digest('hex').slice(0, 16)
 }
 
 async function videoRow(eventId: string, id: string) {
@@ -49,7 +49,7 @@ type RoundView = { id: string; status: string; sent_at: string; sent_by_name: st
 
 export async function shortsApprovalState(eventId: string, videoId: string) {
   const v = await videoRow(eventId, videoId)
-  const { data: shorts } = await supabaseAdmin.from('session_video_shorts').select('id, title, captions_rev, files, status, shortlisted, rank').eq('session_video_id', videoId)
+  const { data: shorts } = await supabaseAdmin.from('session_video_shorts').select('id, title, summary, captions_rev, files, status, shortlisted, rank').eq('session_video_id', videoId)
   const { data: rounds } = await supabaseAdmin.from('short_approval_rounds').select('*').eq('session_video_id', videoId).neq('status', 'withdrawn').order('sent_at', { ascending: false })
   const roundIds = (rounds ?? []).map(r => r.id as string)
   const [{ data: items }, { data: recips }] = await Promise.all([
@@ -125,7 +125,7 @@ export async function sendShortsRound(eventId: string, videoId: string, layer: L
   }).select('id').single()
   if (error && /duplicate key|uq_short_rounds_one_pending/.test(error.message)) throw new ShortsApprovalError('Someone sent this review at the same moment — refresh to see it.', 409)
   if (error || !round) throw new ShortsApprovalError(error?.message ?? 'Could not create the round.', 500)
-  const { data: rows } = await supabaseAdmin.from('session_video_shorts').select('id, title, captions_rev, files, status, shortlisted, rank').in('id', clipIds)
+  const { data: rows } = await supabaseAdmin.from('session_video_shorts').select('id, title, summary, captions_rev, files, status, shortlisted, rank').in('id', clipIds)
   await supabaseAdmin.from('short_approval_items').insert(((rows ?? []) as ShortRow[]).map(s => ({ round_id: round.id, short_id: s.id, fingerprint: shortFingerprint(s) })))
   const recips = people.filter(p => p.email).map(p => ({ round_id: round.id, staff_id: p.staff_id, name: p.name, email: p.email, token: randomBytes(24).toString('hex'), token_expires_at: new Date(Date.now() + LINK_TTL_MS).toISOString() }))
   await supabaseAdmin.from('short_approval_recipients').insert(recips)

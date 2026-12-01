@@ -8,6 +8,7 @@ import { deletePrefix, downloadToFile, uploadFile, videoPrefix } from '@/app/lib
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
+import { writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import {
   cutAfter, cutBefore, findQuote, fixCaps, fmtClock, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds,
   type CapLine, type NameTag, type Range, type Seg, type ShortPlan, type Word,
@@ -92,9 +93,10 @@ EDITORIAL GUIDANCE from the organisers (follow it, but don't be more cautious th
 ${cfg.guidance}
 
 THE TEASER decides in 3–8 seconds whether someone keeps watching. Give 3 DIFFERENT candidates, each copied WORD FOR WORD from inside the clip:
-- a complete sentence or complete clause that starts at a natural start and ends at a natural stop — never cut mid-phrase; 8–22 words;
-- it should make the viewer think "wait — why?" or "really?": a bold or contrarian claim, a surprising number, a vivid phrase, a prediction, or a provocative question from the moderator;
-- it must make sense on its own without giving away the whole answer; not the clip's opening sentence; avoid filler openings ("so", "and", "you know").
+- a WHOLE sentence, copied from its first word (keep a leading "So" or "And" — the teaser must not start mid-sentence) to its natural stop; 8–28 words;
+- it must stand completely on its own: a stranger understands it with no context. Never a line that leans on what came before ("So they're looking for…", "That's why…", "this", "they" or "it" pointing at something not in the line);
+- at least one candidate states the clip's central claim or most striking point outright (the line that best sums up why the clip matters);
+- it should make the viewer think "wait — why?" or "really?": a bold or contrarian claim, a surprising number, a vivid phrase, a prediction, or a provocative question from the moderator; not the clip's opening sentence.
 
 TRANSCRIPT (sentence number, start time, length, speaker; ⟂END OF TURN marks where a speaker stops):
 ${transcript}
@@ -116,17 +118,23 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
     const teaserIdx: Array<[number, number] | null> = []
     for (const [ci, p] of picks.entries()) {
       const from = sents[p.parts[0][0]].i0, to = sents[p.parts[p.parts.length - 1][1]].i1
-      const found = (p.teasers ?? []).map(t => ({ t, q: findQuote(words, t, from, to) })).filter(x => x.q) as Array<{ t: string; q: [number, number] }>
+      // a teaser always starts at the start of its sentence and ends at its end (when the model's quote is a few words short of either)
+      const whole = (q: [number, number] | null): [number, number] | null => {
+        if (!q) return null
+        const s0 = sents.find(s => s.i0 <= q[0] && q[0] <= s.i1), s1 = sents.find(s => s.i0 <= q[1] && q[1] <= s.i1)
+        return [s0 && q[0] - s0.i0 <= 5 ? Math.max(from, s0.i0) : q[0], s1 && s1.i1 - q[1] <= 5 ? Math.min(to, s1.i1) : q[1]]
+      }
+      const found = (p.teasers ?? []).map(t => ({ t, q: whole(findQuote(words, t, from, to)) })).filter(x => x.q) as Array<{ t: string; q: [number, number] }>
       if (!found.length) { teaserIdx.push(null); continue }
       let best = 0
       if (found.length > 1) {
-        const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: `Candidate opening hooks for a short video titled "${p.hook}" (${p.why}). It is the first thing a scroller hears. Listen to each.` }]
+        const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: `Candidate opening hooks for a short video titled "${p.hook}" (${p.why}). The clip: ${p.summary ?? ''} The hook is the first thing a scroller hears. Listen to each.` }]
         for (const [k, x] of found.entries()) {
-          const f = join(dir, `t_${ci}_${k}.mp3`), a = cutBefore(words, x.q[0]), b = cutAfter(words, x.q[1])
+          const f = join(dir, `t_${ci}_${k}.mp3`), a = cutBefore(words, x.q[0], pauses), b = cutAfter(words, x.q[1])
           await ffmpegProcess(['-y', '-v', 'error', '-ss', a.toFixed(3), '-t', (b - a).toFixed(3), '-i', audio, '-vn', '-ac', '1', '-b:a', '96k', f])
-          parts.push({ text: `Candidate ${k} (${(b - a).toFixed(1)} s): "${x.t}"` }); parts.push({ inlineData: { data: readFileSync(f).toString('base64'), mimeType: 'audio/mp3' } })
+          parts.push({ text: `Candidate ${k} (${(b - a).toFixed(1)} s): "${words.slice(x.q[0], x.q[1] + 1).map(w => w.w).join(' ')}"` }); parts.push({ inlineData: { data: readFileSync(f).toString('base64'), mimeType: 'audio/mp3' } })
         }
-        parts.push({ text: `Pick the ONE that would best make someone stop scrolling and keep watching: intriguing on its own, said with energy and conviction, a clean start and a clean finish (no cut-off word, no stumble, no "um"), not dependent on context. Reply ONLY JSON {"best":0,"why":"..."}` })
+        parts.push({ text: `Pick the ONE that would best make someone stop scrolling and keep watching. In this order: (1) it makes complete sense to a stranger with no context: a line that leans on what came before ("so they're looking for…", "that's why…", "they"/"this" pointing at something not in the line) is out; (2) it carries the clip's central point or its most striking claim, not a side detail; (3) a clean start and finish (the whole sentence heard from its first word, no cut-off word, no stumble, no "um"); (4) said with energy and conviction. Reply ONLY JSON {"best":0,"why":"..."}` })
         try { best = Math.max(0, Math.min(found.length - 1, (JSON.parse((await judge.generateContent(parts)).response.text()) as { best: number }).best)) } catch { best = 0 }
       }
       teaserIdx.push(found[best].q)
@@ -162,12 +170,12 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       // main = the parts; joins closer than a second are merged
       const spans: Array<[number, number]> = []
       for (const [f, l] of p.parts) {
-        const a = fr(cutBefore(words, sents[f].i0)), b = fr(cutAfter(words, sents[l].i1))
+        const a = fr(cutBefore(words, sents[f].i0, pauses)), b = fr(cutAfter(words, sents[l].i1))
         if (spans.length && a - spans[spans.length - 1][1] < 1) spans[spans.length - 1][1] = b; else spans.push([a, b])
       }
       const ranges: Range[] = []
       for (const [a, b] of spans) ranges.push({ a, b, pieces: await layoutRange(ctx, a, b) })
-      const ta = fr(cutBefore(words, q[0])), tb = fr(cutAfter(words, q[1])), td = fr(tb - ta)
+      const ta = fr(cutBefore(words, q[0], pauses)), tb = fr(cutAfter(words, q[1])), td = fr(tb - ta)
       const teaser: Range = { a: ta, b: tb, pieces: await layoutRange(ctx, ta, tb) }
       const offs: number[] = []; let mainDur = 0
       for (const r of ranges) { offs.push(mainDur); mainDur += fr(r.b - r.a) }
@@ -210,6 +218,8 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       made++
     }
     await Promise.all(Array.from({ length: Math.min(3, picks.length) }, async () => { for (let ci = next++; ci < picks.length; ci = next++) await planOne(ci, picks[ci]) }))
+    // the post descriptions: written to the event's style guide and checked against its rules (the renders are already running)
+    await writeShortsText(v.id as string, undefined, log).catch(e => log(`Descriptions not written: ${(e as Error).message}`))
     await supabaseAdmin.from('session_videos').update({ shorts_status: 'ready', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', v.id)
     await log(`${made} short${made === 1 ? '' : 's'} planned; rendering`)
   } finally { rmSync(dir, { recursive: true, force: true }) }

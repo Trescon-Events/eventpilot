@@ -21,7 +21,9 @@ type Short = {
   preview: Record<Fmt, string | null>; cover: Record<Fmt, string | null>; cover_download: Record<Fmt, string | null>
   hd: Record<Fmt, { ready: boolean; exporting: boolean; error: string | null }>
   cover_text: { title: string; keyword: string }; cover_busy: boolean; cover_error: string | null
+  text_findings?: { title: Finding[]; summary: Finding[] }
 }
+type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
 type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
@@ -151,7 +153,8 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
       )}
       {filter.size > 0 && shown.length === 0 && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No clips match the filter.</div>}
 
-      {open && <Editor s={open} accent={accent} review={data.approval.clips[open.id]} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
+      {open && <Editor key={open.id} s={open} accent={accent} review={data.approval.clips[open.id]} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
+        onRewrite={async () => { const j = await api({ action: 'rewrite_text', short_id: open.id }); const out = j.short as Partial<Short>; setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === open.id ? { ...x, ...out } : x)) } : d)); return { title: out.title ?? open.title, summary: out.summary ?? '' } }}
         onCover={async (title, keyword) => { await api({ action: 'cover', short_id: open.id, cover_title: title, cover_keyword: keyword }); await load() }} />}
       <Toast message={msg?.text ?? null} type={msg?.ok ? 'success' : 'error'} onClose={() => setMsg(null)} />
     </div>
@@ -253,10 +256,12 @@ function Row({ s, accent, badge, onShortlist, onOpen, onDownload, onFeedback }: 
 
 /* The clip editor: preview (captions live) + the exact caption text, line by line. Edits save as you type; the HD file is only re-made
    when someone downloads, and then only the captions are burned in again. */
-function Editor({ s, accent, review, onClose, onSave, onDownload, onCover }: { s: Short; accent: string; review: Approval['clips'][string] | undefined; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void> }) {
+function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRewrite }: { s: Short; accent: string; review: Approval['clips'][string] | undefined; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
   const [coverOpen, setCoverOpen] = useState(false)
   const [fmt, setFmt] = useState<Fmt>('9x16')
   const [title, setTitle] = useState(s.title)
+  const [summary, setSummary] = useState(s.summary ?? '')
+  const [rewriting, setRewriting] = useState(false)
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(s.captions.map(l => [l.id, lineText(l)])))
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved')
   const [now, setNow] = useState(0)
@@ -267,13 +272,17 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover }: { s
   // live preview: re-time edited lines in the browser exactly as the server will (editLine)
   const lines = useMemo(() => s.captions.map(l => (texts[l.id] !== undefined && texts[l.id] !== lineText(l) ? editLine(l, texts[l.id]) : l)), [texts, s.captions])
 
-  function queueSave(nextTexts: Record<string, string>, nextTitle: string) {
+  function queueSave(nextTexts: Record<string, string>, nextTitle: string, nextSummary: string = summary) {
     setSaveState('unsaved')
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       setSaveState('saving')
-      onSave({ title: nextTitle, captions: Object.entries(nextTexts).map(([id, text]) => ({ id, text })) }).then(() => setSaveState('saved')).catch(() => setSaveState('error'))
+      onSave({ title: nextTitle, summary: nextSummary, captions: Object.entries(nextTexts).map(([id, text]) => ({ id, text })) }).then(() => setSaveState('saved')).catch(() => setSaveState('error'))
     }, 900)
+  }
+  async function rewrite() {
+    setRewriting(true)
+    try { const r = await onRewrite(); setSummary(r.summary); setTitle(r.title) } catch { setSaveState('error') } finally { setRewriting(false) }
   }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose])
@@ -284,7 +293,17 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover }: { s
 
   return (
     <div role="dialog" aria-label={`Edit ${s.title}`} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 14, width: 'min(1180px, 100%)', maxHeight: '94vh', display: 'grid', gridTemplateColumns: vert ? 'minmax(260px, 360px) 1fr' : 'minmax(420px, 620px) 1fr', gap: 18, padding: 18, overflow: 'hidden' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'var(--card)', borderRadius: 14, width: 'min(1480px, 100%)', maxHeight: '94vh', display: 'grid', gridTemplateColumns: vert ? 'minmax(190px, 260px) minmax(240px, 340px) minmax(380px, 1fr)' : 'minmax(220px, 300px) minmax(360px, 520px) minmax(360px, 1fr)', gap: 18, padding: 18, overflow: 'hidden' }}>
+        <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
+          <div style={{ display: 'flex', alignItems: 'center', minHeight: 26 }}><span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }}>COVER {vert ? '9:16' : '16:9'}</span></div>
+          <button type="button" onClick={() => setCoverOpen(true)} title="Open the cover to see it larger and change its text" style={{ display: 'block', background: '#000', border: '1px solid var(--border-light)', borderRadius: 10, padding: 0, cursor: 'zoom-in', position: 'relative', overflow: 'hidden', aspectRatio: vert ? '9 / 16' : '16 / 9', width: '100%' }}>
+            {s.cover[fmt] ? <img src={s.cover[fmt]!} alt={`Cover ${fmt}`} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              : <span style={{ color: '#aaa', fontSize: 13 }}>No cover yet</span>}
+            {s.cover_busy && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.5)', color: '#fff', fontSize: 13, fontWeight: 700 }}>Redrawing…</span>}
+          </button>
+          <Button variant="ghost" onClick={() => setCoverOpen(true)}>Enlarge / edit cover text</Button>
+        </div>
+
         <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }}>LOW-RES PREVIEW</span>
@@ -293,17 +312,9 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover }: { s
           </div>
           <ShortPlayer key={fmt} ref={player} src={s.preview[fmt]} poster={s.cover[fmt]} fmt={fmt} lines={lines} split={vert ? s.plan.split : []} total={s.plan.dur.total} accent={accent} onTime={setNow} style={{ maxHeight: '72vh' }} />
           <div style={{ fontSize: 11.5, color: 'var(--ink4)', lineHeight: 1.5 }}>Captions here are drawn live, exactly as they will be burned into the HD file — your corrections show straight away.</div>
-          <div style={{ display: 'grid', gap: 6, marginTop: 4 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }}>COVER — click to see it larger and change its text</span>
-            <button type="button" onClick={() => setCoverOpen(true)} style={{ display: 'flex', gap: 8, alignItems: 'flex-end', background: 'none', border: 'none', padding: 0, cursor: 'pointer', position: 'relative' }}>
-              {s.cover['9x16'] && <img src={s.cover['9x16']} alt="Cover 9:16" style={{ height: 120, borderRadius: 6, border: '1px solid var(--border-light)' }} />}
-              {s.cover['16x9'] && <img src={s.cover['16x9']} alt="Cover 16:9" style={{ height: 68, borderRadius: 6, border: '1px solid var(--border-light)' }} />}
-              {s.cover_busy && <span style={{ position: 'absolute', left: 0, top: 0, fontSize: 11, background: 'var(--card)', color: 'var(--ink2)', padding: '2px 6px', borderRadius: 6 }}>Redrawing…</span>}
-            </button>
-          </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateRows: 'auto auto 1fr auto', gap: 10, minHeight: 0, maxHeight: 'calc(94vh - 36px)' }}>
+        <div style={{ display: 'grid', gridTemplateRows: 'auto auto auto 1fr auto', gap: 10, minHeight: 0, maxHeight: 'calc(94vh - 36px)' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input value={title} onChange={e => { setTitle(e.target.value); queueSave(texts, e.target.value) }} aria-label="Title"
               style={{ flex: 1, fontSize: 16, fontWeight: 800, color: 'var(--ink)', border: '1px solid transparent', borderRadius: 8, padding: '6px 8px', background: 'var(--surface)', fontFamily: 'inherit' }} />
@@ -311,7 +322,18 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover }: { s
             <Button variant="ghost" onClick={onClose}>Close</Button>
           </div>
           <div style={{ display: 'grid', gap: 4 }}>
-            {s.summary && <div style={{ fontSize: 13, color: 'var(--ink2)', lineHeight: 1.55 }}>{s.summary}</div>}
+            <Findings list={s.text_findings?.title} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)', flex: 1 }}>POST DESCRIPTION — the text posted with the clip</span>
+              <button type="button" disabled={rewriting} onClick={() => void rewrite()} style={{ ...iconBtn, padding: '3px 9px', fontSize: 12 }}>{rewriting ? 'Rewriting…' : '↻ Rewrite with AI'}</button>
+            </div>
+            <textarea value={summary} rows={4} aria-label="Post description" placeholder="What the clip is about, who is speaking and where."
+              onChange={e => { setSummary(e.target.value); queueSave(texts, title, e.target.value) }}
+              style={{ width: '100%', resize: 'vertical', fontSize: 13.5, lineHeight: 1.5, color: 'var(--ink)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '7px 9px', background: 'var(--surface)', fontFamily: 'inherit' }} />
+            <div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: 'var(--ink4)' }}><span style={{ flex: 1 }}>Written to the event&rsquo;s style guide and checked against its rules. The captions are the speaker&rsquo;s own words and are not checked.</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{summary.length} chars</span></div>
+            <Findings list={s.text_findings?.summary} />
+          </div>
+          <div style={{ display: 'grid', gap: 4 }}>
             {review && (['internal', 'client'] as const).map(l => review[l].comments.length > 0 || review[l].state !== 'none' ? (
               <div key={l} style={{ fontSize: 12.5, color: 'var(--ink2)', background: 'var(--surface)', borderRadius: 8, padding: '6px 9px' }}>
                 <b>{l === 'internal' ? 'Internal' : 'Client'}: {STATE_LABEL[review[l].state]}</b>
@@ -393,6 +415,17 @@ function CoverDialog({ s, accent, onClose, onCover }: { s: Short; accent: string
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** The style-guide checks on a title or description (errors and warnings from the event's rules). */
+function Findings({ list }: { list: Finding[] | undefined }) {
+  const shown = (list ?? []).filter(f => f.severity !== 'info')
+  if (!shown.length) return null
+  return (
+    <div style={{ display: 'grid', gap: 2 }}>
+      {shown.map((f, i) => <div key={i} style={{ fontSize: 12, color: f.severity === 'error' ? 'var(--red)' : 'var(--amber, var(--ink2))' }}>⚠ {f.message}{f.match ? ` Found: “${f.match}”.` : ''}{f.suggested_fix ? ` Use: ${f.suggested_fix}.` : ''}</div>)}
     </div>
   )
 }

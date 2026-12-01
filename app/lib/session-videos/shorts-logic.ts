@@ -171,8 +171,16 @@ export function sentences(words: Word[], voiceOfWord: (i: number) => string): Se
   return out
 }
 
-/** Cut points just outside a word, never into its neighbour. */
-export const cutBefore = (words: Word[], i: number) => Math.max(i > 0 ? words[i - 1].b + 0.03 : 0, words[i].a - 0.22)
+/** Where a cut before word i starts. Word timings can run a second or more late on a drawn-out word, so with the measured silences (`pauses`)
+    the cut goes back into the gap after the previous word: to just before the speech resumes when there is a measured silence there, otherwise
+    up to 1.5 s back, but never into the previous word. Without `pauses`, just outside the word as before. */
+export function cutBefore(words: Word[], i: number, pauses?: Array<[number, number]>): number {
+  const lo = i > 0 ? words[i - 1].b + 0.05 : 0, a = words[i].a
+  if (!pauses) return Math.max(lo - 0.02, a - 0.22)
+  const gap = pauses.filter(([, y]) => y > lo && y <= a + 0.3).pop()
+  return gap ? Math.max(lo, gap[1] - 0.15) : Math.max(lo, a - 1.5)
+}
+/** The cut after word i: just outside it, never into the next word. */
 export const cutAfter = (words: Word[], i: number) => Math.min(i < words.length - 1 ? words[i + 1].a - 0.03 : words[i].b + 0.35, words[i].b + 0.35)
 
 /** Where a quoted line (the teaser) sits among the words: best ≥70% token match within [from, to]. */

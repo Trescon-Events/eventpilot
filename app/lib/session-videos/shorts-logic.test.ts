@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax -- video colours under test */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { withGuidanceHistory, applyCaptionEdits, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
+import { withGuidanceHistory, applyCaptionEdits, cutBefore, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
 
 const W = (s: string, t0 = 0, step = 0.5): Word[] => s.split(' ').map((w, i) => ({ w, a: t0 + i * step, b: t0 + i * step + step }))
 
@@ -74,4 +74,11 @@ test('logo position: clamped per format, defaults when missing; guidance history
   const saved = withGuidanceHistory(a, b, 'Madhu', '2026-12-01T00:00:00Z')
   assert.equal(saved.guidance_history[0].text, 'old text'); assert.equal(saved.guidance_history[0].by, 'Madhu')
   assert.equal(withGuidanceHistory(saved, { ...saved }, 'X').guidance_history.length, 1)
+})
+
+test('cutBefore: goes back into the gap (timings run late), stops at a measured silence, never into the previous word', () => {
+  const W = [{ w: 'clients.', a: 873.6, b: 874.83 }, { w: 'So', a: 876.19, b: 876.79 }, { w: "we've", a: 876.79, b: 877.39 }]
+  assert.equal(+cutBefore(W, 1, []).toFixed(2), 874.88)                       // no silence: back to just after "clients."
+  assert.equal(+cutBefore(W, 1, [[875.0, 875.9]]).toFixed(2), 875.75)          // a silence: just before the speech resumes
+  assert.equal(+cutBefore(W, 1).toFixed(2), 875.97)                            // no pauses given: the old rule
 })

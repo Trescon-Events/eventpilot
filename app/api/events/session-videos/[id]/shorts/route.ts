@@ -5,12 +5,15 @@ import { enqueueJob } from '@/app/lib/session-videos/jobs'
 import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { presignGet } from '@/app/lib/session-videos/storage'
 import { applyCaptionEdits, mergeShortsConfig, type CapLine, type ShortPlan } from '@/app/lib/session-videos/shorts-logic'
+import { checkShortText, writeShortsText } from '@/app/lib/session-videos/shorts-text'
+import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
 import { sendShortsRound, setShortsExempt, shortsApprovalState, ShortsApprovalError, withdrawShortsRound, type Layer } from '@/app/lib/session-videos/shorts-approval'
 
 /* Short clips of one session video. Permission sae.videos.manage. Nothing here publishes anything.
    GET  ?event_id                                  → plan status, the shorts (low-res preview + cover links, captions, HD state)
    POST { event_id, action: 'generate' }           → (re)plan the shorts — replaces the current ones
-   POST { event_id, action: 'update', short_id, title?, captions?: [{id,text}], feedback?: 'like'|'dislike'|null }
+   POST { event_id, action: 'update', short_id, title?, summary?, captions?: [{id,text}], feedback?: 'like'|'dislike'|null }
+   POST { event_id, action: 'rewrite_text', short_id } → a fresh post description (style guide + rules), shorts-text.ts
    POST { event_id, action: 'export', short_id, format: '9x16'|'16x9' }
         → the HD file with the current captions: a link when it is already made, otherwise a quick caption pass is queued (poll GET)
    POST { event_id, action: 'cover', short_id, cover_title, cover_keyword } → new cover text; both covers are redrawn on the kept frame
@@ -48,6 +51,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const ids = (rows ?? []).map(r => r.id as string)
     const { data: jobs } = ids.length ? await supabaseAdmin.from('short_jobs').select('short_id, kind, format, status, error, log, created_at').in('short_id', ids).in('status', ['queued', 'running', 'failed']).order('created_at', { ascending: false }) : { data: [] }
     const cfg = mergeShortsConfig(st?.shorts_config)
+    const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
     const shorts = await Promise.all((rows ?? []).map(async r => {
       const files = (r.files ?? {}) as Record<string, string | number>, plan = r.plan as ShortPlan
       const sign = (k: string, as?: string) => (files[k] ? presignGet(files[k] as string, 3600, as).catch(() => null) : Promise.resolve(null))
@@ -69,6 +73,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         cover_download: { '9x16': await sign('cover_9x16', `${safeName(r.title as string)} cover 9x16.jpg`), '16x9': await sign('cover_16x9', `${safeName(r.title as string)} cover 16x9.jpg`) },
         hd,
         cover_text: { title: (r.cover_title as string | null) ?? plan.hook, keyword: (r.cover_keyword as string | null) ?? plan.keyword },
+        text_findings: checkShortText(r.title as string, (r.summary as string | null) ?? null, rules),
         cover_busy: !!cj && cj.status !== 'failed', cover_error: cj?.status === 'failed' ? (cj.error as string) : null,
       }
     }))
@@ -110,14 +115,22 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (b.action === 'update') {
       const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
       if (typeof b.title === 'string' && b.title.trim()) patch.title = b.title.trim().slice(0, 120)
+      if (typeof b.summary === 'string') patch.summary = b.summary.trim().slice(0, 1000) || null
       if (b.feedback === 'like' || b.feedback === 'dislike' || b.feedback === null) patch.feedback = b.feedback
       if (Array.isArray(b.captions)) {
         const before = s.captions as CapLine[], after = applyCaptionEdits(before, b.captions as Array<{ id: string; text: string }>)
         if (JSON.stringify(after) !== JSON.stringify(before)) { patch.captions = after; patch.captions_rev = (s.captions_rev as number) + 1; patch.edited = true }
       }
-      const { data: out, error } = await supabaseAdmin.from('session_video_shorts').update(patch).eq('id', shortId).select('title, captions, captions_rev, feedback, edited').single()
+      const { data: out, error } = await supabaseAdmin.from('session_video_shorts').update(patch).eq('id', shortId).select('title, summary, captions, captions_rev, feedback, edited').single()
       if (error) throw new Error(error.message)
-      return NextResponse.json({ ok: true, short: out })
+      const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
+      return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(out.title as string, (out.summary as string | null) ?? null, rules) } })
+    }
+    if (b.action === 'rewrite_text') {
+      await writeShortsText(id, [shortId])
+      const { data: out } = await supabaseAdmin.from('session_video_shorts').select('title, summary').eq('id', shortId).single()
+      const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
+      return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(String(out?.title ?? ''), (out?.summary as string | null) ?? null, rules) } })
     }
     if (b.action === 'export') {
       const f = b.format === '16x9' ? '16x9' : '9x16'
