@@ -94,7 +94,16 @@ export default function TaskManagerPage() {
         fetch('/api/task-manager/task-types').then(r => r.json()),
       ])
       setCurrentStaffId(session?.sid ?? null)
-      setStaff((staffList ?? []).sort((a: StaffLite, b: StaffLite) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })))
+      const activeVendorIdSet = Array.isArray(taskRes.active_vendor_ids)
+        ? new Set<string>(taskRes.active_vendor_ids)
+        : null
+      const visibleStaff = (staffList ?? []).filter((s: StaffLite) => {
+        if (s.account_type === 'vendor' && activeVendorIdSet) {
+          return activeVendorIdSet.has(s.id)
+        }
+        return true
+      })
+      setStaff(visibleStaff.sort((a: StaffLite, b: StaffLite) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })))
       setEvents(
         (eventList ?? [])
           .map((e: { id: string; name: string }) => ({ id: e.id, name: e.name }))
