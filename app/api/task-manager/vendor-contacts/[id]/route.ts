@@ -1,4 +1,7 @@
-/** PATCH /api/task-manager/vendor-contacts/[id] — rename or activate/deactivate a vendor contact */
+/**
+ * PATCH  /api/task-manager/vendor-contacts/[id] — rename or activate/deactivate a vendor contact
+ * DELETE /api/task-manager/vendor-contacts/[id] — permanently delete a vendor contact (sets assigned_contact_id = NULL on tasks)
+ */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { canAccessTaskManagerAdmin } from '../../_lib/access'
@@ -30,4 +33,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json(data)
+}
+
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = getSession(req)
+  if (!(await canAccessTaskManagerAdmin(session))) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
+
+  const { id } = await params
+  const { error } = await supabaseAdmin.from('vendor_contacts').delete().eq('id', id)
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ ok: true })
 }

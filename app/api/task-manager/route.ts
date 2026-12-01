@@ -85,7 +85,16 @@ export async function GET(req: NextRequest) {
     if (t.status === 'Completed') counts[staff.id].completed++
   }
 
-  return NextResponse.json({ tasks: data ?? [], counts_by_assignee: counts })
+  // Active vendor IDs with a current `task-manager` module_access grant — used by the UI
+  // to hide deactivated vendors from Available Now, Quick Assign, and New Task dropdowns
+  // while keeping their existing & archived tasks intact.
+  const { data: tmGrants } = await supabaseAdmin
+    .from('module_access')
+    .select('staff_id')
+    .eq('module_key', 'task-manager')
+  const activeVendorIds = [...new Set((tmGrants ?? []).map(g => g.staff_id))]
+
+  return NextResponse.json({ tasks: data ?? [], counts_by_assignee: counts, active_vendor_ids: activeVendorIds })
 }
 
 // ── POST ────────────────────────────────────────────────────────
