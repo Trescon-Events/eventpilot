@@ -43,9 +43,9 @@ async function hookPng(file: string, w: number, text: string, keyword: string, s
 }
 async function namePng(file: string, name: string, role: string, size: number, c: ShortsConfig) {
   const w = Math.round(Math.max(name.length * size * 0.62, role.length * size * 0.5) + size * 1.7), h = Math.round(size * 2.6)
-  await sharp(svg(w, h, `<rect width="${w}" height="${h}" rx="${size * 0.25}" fill="${c.panel}" fill-opacity="0.92"/><rect width="${size * 0.3}" height="${h}" fill="${c.accent}"/>` +
-    `<text x="${size * 0.85}" y="${size * 1.15}" ${FONT} font-weight="800" font-size="${size}" fill="#ffffff">${esc(name)}</text>` +
-    `<text x="${size * 0.85}" y="${size * 2.08}" ${FONT} font-weight="500" font-size="${size * 0.78}" fill="#b9d6da">${esc(role.slice(0, 70))}</text>`)).png().toFile(file)
+  await sharp(svg(w, h, `<rect width="${w}" height="${h}" rx="${size * 0.25}" fill="${c.panel}" fill-opacity="0.92"/><rect width="${size * 0.3}" height="${h}" fill="${c.tag_bar}"/>` +
+    `<text x="${size * 0.85}" y="${size * 1.15}" ${FONT} font-weight="800" font-size="${size}" fill="${c.tag_name}">${esc(name)}</text>` +
+    `<text x="${size * 0.85}" y="${size * 2.08}" ${FONT} font-weight="500" font-size="${size * 0.78}" fill="${c.tag_role}">${esc(role.slice(0, 70))}</text>`)).png().toFile(file)
   return { w, h }
 }
 async function rewindPng(file: string, s: number) {
@@ -160,7 +160,7 @@ export async function runShortRender(job: ShortJob): Promise<void> {
       let cur = 'v1', idx = plan.ranges.length
       for (const [k, tg] of plan.tags.entries()) {
         const nf = join(dir, `name_${f}_${k}.png`); await namePng(nf, tg.name, tg.role, vert ? 44 : 40, cfg)
-        const t1 = Math.min(md - 0.3, tg.t + 4.8)
+        const t1 = Math.min(md - 0.3, tg.t + cfg.tag_secs)
         ins.push('-loop', '1', '-t', md.toFixed(3), '-i', nf)
         fc += `;[${idx}:v]format=rgba,fade=t=in:st=${tg.t.toFixed(2)}:d=0.3:alpha=1,fade=t=out:st=${(t1 - 0.3).toFixed(2)}:d=0.3:alpha=1[nm${k}];[${cur}][nm${k}]overlay=${vert ? 40 : 80}:${vert ? 1560 : H - 330}:enable='between(t,${tg.t.toFixed(2)},${t1.toFixed(2)})'[nt${k}]`
         cur = `nt${k}`; idx++

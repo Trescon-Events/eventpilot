@@ -7,6 +7,7 @@ import CueReview, { type CueReviewSummary } from '@/app/components/session-video
 import PageHeader from '@/app/components/PageHeader'
 import { Button, Input } from '@/app/components/ui'
 import DrivePickerButton, { type DriveFile } from '@/app/components/session-videos/DrivePickerButton'
+import PrepareCard from '@/app/components/session-videos/PrepareCard'
 import { ApprovalStep, PublishStep, approvalSummary, usePublishState } from '@/app/components/session-videos/PublishSteps'
 
 type VoiceRow = { voice_id: string; speaker_id: string | null; rejected: boolean }
@@ -491,6 +492,10 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         </div>
       )}
       {actionErr && <div style={{ fontSize: 13, color: 'var(--red)', padding: '8px 14px', background: 'var(--card)', border: '1px solid var(--border-light)', borderRadius: 8, margin: '0 0 12px' }}>{actionErr}</div>}
+
+      {video && !list.on_youtube?.[sessionId] && (
+        <PrepareCard eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()} />
+      )}
 
       <div style={{ display: 'grid', gap: 8, padding: '8px 0' }}>
 

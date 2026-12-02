@@ -45,6 +45,10 @@ export type ShortsConfig = {
   music_level: number                     // 0–1, steady level under the teaser
   accent: string                          // highlight colour (current caption word, hook keyword)
   panel: string                           // dark panel colour
+  tag_name: string                        // name tag: the person's name
+  tag_role: string                        // name tag: title and company
+  tag_bar: string                         // name tag: the bar on its left edge
+  tag_secs: number                        // how long a name tag stays on screen (s)
   split_enabled: boolean
   split_min_shot: number                  // a split screen needs a camera shot at least this long (s)
   split_long_wide: number                 // …and a reason: a handover in the shot, or a wide shot at least this long (s)
@@ -62,7 +66,7 @@ export const SHORTS_DEFAULTS: ShortsConfig = {
 - Stay clear of deeply controversial material: politics, religion, attacks on governments or on named people or companies, or anything that could embarrass a speaker if quoted out of context. Ordinary business views (markets, investment flows, competition between hubs) are fine.
 - Speakers are senior people: nothing that makes anyone look bad (stumbles, awkward moments).`,
   mark_url: null, mark_pos: MARK_DEFAULTS, cover_logo_pos: COVER_LOGO_DEFAULTS, mark_in: 2.5, mark_out: 2.5, guidance_history: [], cover_logo_url: null, music_url: null, music_level: 0.14,
-  accent: '#29E9D7', panel: '#0b2329',
+  accent: '#29E9D7', panel: '#0b2329', tag_name: '#ffffff', tag_role: '#b9d6da', tag_bar: '#29E9D7', tag_secs: 4.8,
   split_enabled: true, split_min_shot: 4, split_long_wide: 10,
 }
 
@@ -79,6 +83,7 @@ export function mergeShortsConfig(raw: unknown): ShortsConfig {
     guidance_history: (Array.isArray(r.guidance_history) ? r.guidance_history : []).filter((h): h is { text: string; at: string; by: string | null } => !!h && typeof h.text === 'string' && typeof h.at === 'string')
       .slice(0, 20).map(h => ({ text: h.text.slice(0, 4000), at: h.at, by: typeof h.by === 'string' ? h.by.slice(0, 120) : null })), cover_logo_url: str(r.cover_logo_url, null, 1000), music_url: str(r.music_url, null, 1000),
     music_level: num(r.music_level, 0, 1, d.music_level), accent: hex(r.accent, d.accent), panel: hex(r.panel, d.panel),
+    tag_name: hex(r.tag_name, d.tag_name), tag_role: hex(r.tag_role, d.tag_role), tag_bar: hex(r.tag_bar, hex(r.accent, d.tag_bar)), tag_secs: num(r.tag_secs, 2, 10, d.tag_secs),
     split_enabled: typeof r.split_enabled === 'boolean' ? r.split_enabled : d.split_enabled,
     split_min_shot: num(r.split_min_shot, 1, 30, d.split_min_shot), split_long_wide: num(r.split_long_wide, 2, 120, d.split_long_wide),
   }

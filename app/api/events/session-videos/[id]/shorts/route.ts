@@ -85,7 +85,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       approval,
       status: (v.shorts_status as string | null) ?? null, error: (v.shorts_error as string | null) ?? null, not_ready: await readiness(v),
       plan_job: planJob ? { status: planJob.status, error: planJob.error, created_at: planJob.created_at, started_at: planJob.started_at ?? null, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-40) } : null,
-      style: { accent: cfg.accent, panel: cfg.panel }, shorts,
+      style: { accent: cfg.accent, panel: cfg.panel }, template_saved: !!st?.shorts_config, shorts,
     })
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError ? e.status : 500 }) }
 }

@@ -31,14 +31,15 @@ export default function ShortsSettings({ eventId }: { eventId: string }) {
   const [draft, setDraft] = useState<ShortsConfig | null>(null)
   const [defaults, setDefaults] = useState<ShortsConfig | null>(null)
   const [savedJson, setSavedJson] = useState('')
+  const [saved, setSaved] = useState(true)   // false = this event has never saved a Shorts template (clips would use the built-in default colours)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
   const refs = { mark: useRef<HTMLInputElement>(null), cover_logo: useRef<HTMLInputElement>(null), music: useRef<HTMLInputElement>(null) }
 
   useEffect(() => {
-    fetch(`/api/events/session-videos/shorts-settings?event_id=${eventId}`).then(r => r.json()).then((d: { config?: ShortsConfig; defaults?: ShortsConfig; error?: string }) => {
+    fetch(`/api/events/session-videos/shorts-settings?event_id=${eventId}`).then(r => r.json()).then((d: { config?: ShortsConfig; defaults?: ShortsConfig; saved?: boolean; error?: string }) => {
       if (!d.config) { setMsg({ text: d.error ?? 'Could not load the Shorts template.', ok: false }); return }
-      setDraft(d.config); setDefaults(d.defaults ?? null); setSavedJson(JSON.stringify(d.config))
+      setDraft(d.config); setDefaults(d.defaults ?? null); setSavedJson(JSON.stringify(d.config)); setSaved(d.saved !== false)
     }).catch(() => setMsg({ text: 'Could not load the Shorts template.', ok: false }))
   }, [eventId])
 
@@ -63,7 +64,7 @@ export default function ShortsSettings({ eventId }: { eventId: string }) {
       const r = await fetch('/api/events/session-videos/shorts-settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, config: draft }) })
       const j = await r.json().catch(() => ({})) as { config?: ShortsConfig; error?: string }
       if (!r.ok || !j.config) throw new Error(j.error ?? 'Could not save.')
-      setDraft(j.config); setSavedJson(JSON.stringify(j.config)); setMsg({ text: 'Shorts template saved. New shorts use it; regenerate a session\'s shorts to apply it there.', ok: true })
+      setDraft(j.config); setSavedJson(JSON.stringify(j.config)); setSaved(true); setMsg({ text: 'Shorts template saved. New shorts use it; regenerate a session\'s shorts to apply it there.', ok: true })
     } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setBusy(null) }
   }
   const file = (kind: Upload, accept: string) => <input ref={refs[kind]} type="file" accept={accept} style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) void upload(kind, f); e.target.value = '' }} />
@@ -83,6 +84,11 @@ export default function ShortsSettings({ eventId }: { eventId: string }) {
         </div>
       </div>
 
+      {!saved && (
+        <div role="alert" style={{ marginTop: 10, padding: '10px 14px', borderRadius: 10, border: '1.5px solid var(--amber)', background: 'var(--surface)', fontSize: 13, color: 'var(--ink)', lineHeight: 1.55 }}>
+          <strong>This event has no Shorts template yet.</strong> Until you save one, its shorts use the built-in default look (dark teal panels, a teal highlight, no logo, no music), which is the Dubai FinTech Summit style and probably not this event&apos;s brand. Set the colours, name tag, logo and music below, then press Save template.
+        </div>
+      )}
       <div style={{ display: 'grid', gap: 16, marginTop: 8 }}>
         <Sec n={1} title="Logo overlay" hint="any PNG or JPG — square or rectangular; shown during the main clip">
           {file('mark', 'image/png,image/jpeg,image/webp')}
@@ -137,6 +143,26 @@ export default function ShortsSettings({ eventId }: { eventId: string }) {
                 {label}
               </label>
             ))}
+          </div>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink2)', marginTop: 6 }}>Name tag <span style={{ fontWeight: 400, color: 'var(--ink3)' }}>— shown the first time each person speaks in a clip; the panel colour is the one above</span></div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+            {([['tag_name', 'Name'], ['tag_role', 'Title and company'], ['tag_bar', 'Bar on the left edge']] as const).map(([k, label]) => (
+              <label key={k} style={{ fontSize: 12, color: 'var(--ink2)', display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input type="color" value={draft[k]} onChange={e => set({ [k]: e.target.value } as Partial<ShortsConfig>)} style={{ width: 40, height: 30, border: '1px solid var(--border)', borderRadius: 6, background: 'none', padding: 2 }} />
+                {label}
+              </label>
+            ))}
+            <div style={{ width: 130 }}><Num label="Stays on screen (s)" value={draft.tag_secs} min={2} max={10} step={0.2} onChange={v => set({ tag_secs: v })} /></div>
+          </div>
+          {/* the same tag the worker draws (shorts-render.ts namePng): panel at 92%, bar, bold name, lighter title; sample text only */}
+          <div aria-label="Name tag preview" style={{ padding: 18, borderRadius: 10, background: 'linear-gradient(135deg, dimgray, black)', width: 'fit-content', maxWidth: '100%' }}>
+            <div style={{ display: 'flex', borderRadius: 7, overflow: 'hidden', background: draft.panel, opacity: 0.92, fontFamily: 'Inter, "Helvetica Neue", Helvetica, Arial, sans-serif' }}>
+              <div style={{ width: 6, background: draft.tag_bar }} />
+              <div style={{ padding: '9px 18px 10px 14px' }}>
+                <div style={{ fontSize: 17, fontWeight: 800, color: draft.tag_name, lineHeight: 1.25 }}>Farah Elbahrawy</div>
+                <div style={{ fontSize: 13.5, fontWeight: 500, color: draft.tag_role, lineHeight: 1.3 }}>Journalist, Bloomberg News</div>
+              </div>
+            </div>
           </div>
         </Sec>
 

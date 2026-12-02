@@ -25,7 +25,7 @@ type Short = {
   text_findings?: { title: Finding[]; summary: Finding[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
-type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; shorts: Short[] }
+type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const iconBtn: React.CSSProperties = { background: 'none', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', color: 'var(--ink2)', fontSize: 13, fontFamily: 'inherit' }
@@ -121,6 +121,12 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {data.template_saved === false && (
+        <div role="alert" style={{ padding: '10px 14px', borderRadius: 10, border: '1.5px solid var(--amber)', background: 'var(--card)', fontSize: 13, color: 'var(--ink)', lineHeight: 1.55 }}>
+          <strong>No Shorts template saved for this event.</strong> Shorts will use the built-in default look (dark teal panels and name tags, teal highlight, no logo or music), which is not this event&apos;s brand.{' '}
+          <a href={`/admin/events/${eventId}/creative-templates/admin?tab=shorts`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Set up the Shorts template first</a>.
+        </div>
+      )}
       {(planning || renderingAny) && <ShortsProgress planning={planning} planJob={data.plan_job} shorts={planning ? [] : data.shorts} onCancel={cancelGenerate} />}
       {/* header: generate / status */}
       {!planning && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
