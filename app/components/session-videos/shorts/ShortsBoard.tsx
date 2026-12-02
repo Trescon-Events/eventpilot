@@ -8,6 +8,7 @@ import { Badge, Button, Toast } from '@/app/components/ui'
 import { editLine, fmtClock, lineText, type CapLine } from '@/app/lib/session-videos/shorts-logic'
 import ShortPlayer, { type Fmt, type PlayerHandle } from './ShortPlayer'
 import ShortsApproval, { clipBadge, STATE_LABEL, type Approval } from './ShortsApproval'
+import ShortsProgress from './ShortsProgress'
 
 /* A session's short clips, laid out like Opus Clip: a grid (or list) of clips with score/chronological sort and liked/disliked/edited
    filters; a clip opens in an editor with the low-res preview (captions drawn live), the exact caption text to correct, and the HD downloads.
@@ -24,7 +25,7 @@ type Short = {
   text_findings?: { title: Finding[]; summary: Finding[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
-type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; shorts: Short[] }
+type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const iconBtn: React.CSSProperties = { background: 'none', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', color: 'var(--ink2)', fontSize: 13, fontFamily: 'inherit' }
@@ -39,7 +40,8 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
   const [openId, setOpenId] = useState<string | null>(null)
   const [confirmRegen, setConfirmRegen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const pending = useRef<Map<string, Fmt>>(new Map())   // HD downloads waiting for their caption pass
+  const pending = useRef<Map<string, Fmt>>(new Map())
+  const links = useRef<Map<string, { url: string; at: number }>>(new Map())   // HD downloads waiting for their caption pass
 
   const api = useCallback(async (body: Record<string, unknown>) => {
     const r = await fetch(`/api/events/session-videos/${videoId}/shorts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, ...body }) })
@@ -51,7 +53,16 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
     const r = await fetch(`/api/events/session-videos/${videoId}/shorts?event_id=${eventId}`)
     const j = await r.json().catch(() => ({})) as Data & { error?: string }
     if (!r.ok) { setErr(j.error ?? 'Could not load the shorts.'); return }
-    setErr(null); setData(j)
+    // Keep each file's signed link while it is the same file: a fresh link every poll made a playing preview reload and stall.
+    // Links last an hour; one is renewed after 40 minutes.
+    const keep = (u: string | null) => {
+      if (!u) return u
+      const path = u.split('?')[0], had = links.current.get(path)
+      if (had && Date.now() - had.at < 40 * 60_000) return had.url
+      links.current.set(path, { url: u, at: Date.now() }); return u
+    }
+    const both = (r: Record<Fmt, string | null>) => ({ '9x16': keep(r['9x16']), '16x9': keep(r['16x9']) })
+    setErr(null); setData({ ...j, shorts: j.shorts.map(x => ({ ...x, preview: both(x.preview), cover: both(x.cover), cover_download: both(x.cover_download) })) })
   }, [eventId, videoId])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
   useEffect(() => { void load() }, [load])
@@ -87,7 +98,7 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
   }
 
   const shown = useMemo(() => {
-    let list = (data?.shorts ?? []).slice()
+    let list = (data?.shorts ?? []).filter(s => s.status === 'ready' || s.status === 'failed')
     if (filter.size) list = list.filter(s => (filter.has('like') && s.feedback === 'like') || (filter.has('dislike') && s.feedback === 'dislike') || (filter.has('edited') && s.edited) || (filter.has('shortlisted') && s.shortlisted) || (filter.has('approved') && !!data?.approval.clips[s.id]?.approved))
     return list.sort((a, b) => (sort === 'score' ? (b.score ?? 0) - (a.score ?? 0) || a.rank - b.rank : a.start_s - b.start_s))
   }, [data, filter, sort])
@@ -96,17 +107,25 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
   if (err) return <div style={{ color: 'var(--red)', fontSize: 13 }}>{err}</div>
   if (!data) return <div style={{ color: 'var(--ink3)', fontSize: 13 }}>Loading…</div>
   const planning = ['queued', 'planning'].includes(data.status ?? '')
+  const renderingAny = data.shorts.some(s => s.status === 'queued' || s.status === 'rendering')
+  const roundsOut = (['internal', 'client'] as const).filter(l => data.approval.layers[l].round?.status === 'pending')
+  const lose = {
+    edited: data.shorts.filter(s => s.edited).length, shortlisted: data.shorts.filter(s => s.shortlisted).length,
+    approved: data.shorts.filter(s => data.approval.clips[s.id]?.approved).length, hd: data.shorts.filter(s => s.hd['9x16'].ready || s.hd['16x9'].ready).length,
+  }
+  async function cancelGenerate() {
+    try { const j = await api({ action: 'cancel_generate' }); setMsg({ text: j.stopped_renders ? `Stopped. ${j.stopped_renders} clip(s) not rendered — use Retry on each if you want them.` : 'Stopped. Your shorts are as they were.', ok: true }); await load() }
+    catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not cancel.', ok: false }) }
+  }
   const accent = data.style.accent
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {(planning || renderingAny) && <ShortsProgress planning={planning} planJob={data.plan_job} shorts={planning ? [] : data.shorts} onCancel={cancelGenerate} />}
       {/* header: generate / status */}
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
+      {!planning && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
         <div style={{ flex: 1, minWidth: 240 }}>
-          {planning ? <>
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)' }}>Finding the best moments…</div>
-            <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{data.plan_job?.log.slice(-1)[0]?.line ?? 'Waiting for the worker'} · usually 3–6 minutes, then each short renders (a few minutes, side by side)</div>
-          </> : data.status === 'failed' ? <>
+          {data.status === 'failed' ? <>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--red)' }}>Finding the shorts failed</div>
             <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{data.error}</div>
           </> : data.shorts.length ? <>
@@ -117,12 +136,25 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
             <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{data.not_ready ?? 'The AI picks the best complete moments, writes a hook title, chooses a teaser and frames the speaker for vertical video.'}</div>
           </>}
         </div>
-        {!planning && (data.shorts.length
-          ? (confirmRegen
-            ? <span style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5, color: 'var(--ink2)' }}>Replace all {data.shorts.length} shorts (caption edits are lost)? <Button variant="teal" disabled={busy} onClick={() => void generate()}>Yes, regenerate</Button><Button variant="ghost" onClick={() => setConfirmRegen(false)}>Cancel</Button></span>
-            : <Button variant="ghost" disabled={busy || !!data.not_ready} onClick={() => setConfirmRegen(true)}>Regenerate shorts</Button>)
-          : <Button variant="teal" disabled={busy || !!data.not_ready} onClick={() => void generate()}>{busy ? 'Starting…' : 'Generate shorts'}</Button>)}
-      </div>
+        {data.shorts.length
+          ? <Button variant="ghost" disabled={busy || !!data.not_ready || renderingAny || confirmRegen} onClick={() => setConfirmRegen(true)}>Regenerate shorts</Button>
+          : <Button variant="teal" disabled={busy || !!data.not_ready} onClick={() => void generate()}>{busy ? 'Starting…' : 'Generate shorts'}</Button>}
+        {confirmRegen && (
+          <div style={{ flexBasis: '100%', display: 'grid', gap: 8, padding: '12px 14px', borderRadius: 10, border: '1px solid var(--amber, var(--border))', background: 'var(--surface)' }}>
+            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Regenerate? The current {data.shorts.length} short{data.shorts.length === 1 ? '' : 's'} will be discarded.</div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--ink2)', lineHeight: 1.6 }}>
+              <li>The AI picks the clips again from scratch — you may get different moments, titles and teasers.</li>
+              <li>Everything on the current clips goes: {[lose.edited && `caption/cover edits on ${lose.edited}`, lose.shortlisted && `${lose.shortlisted} shortlisted`, lose.approved && `${lose.approved} approved`, lose.hd && `HD files on ${lose.hd}`].filter(Boolean).join(', ') || 'previews, covers and descriptions'}.</li>
+              {roundsOut.length > 0 && <li style={{ color: 'var(--red)' }}>The {roundsOut.join(' and ')} review that is out now will be withdrawn — reviewers&rsquo; links stop working.</li>}
+              <li>The current clips stay on this page until the new ones are planned (about 10 minutes); you can cancel until then and keep them.</li>
+            </ul>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button variant="red" disabled={busy} onClick={() => void generate()}>{busy ? 'Starting…' : 'Discard and regenerate'}</Button>
+              <Button variant="ghost" onClick={() => setConfirmRegen(false)}>Keep the current shorts</Button>
+            </div>
+          </div>
+        )}
+      </div>}
 
       {data.shorts.length > 0 && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -285,7 +317,8 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
     try { const r = await onRewrite(); setSummary(r.summary); setTitle(r.title) } catch { setSaveState('error') } finally { setRewriting(false) }
   }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose])
+  // Escape closes the cover popup first (if open), then the editor
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (coverOpen) setCoverOpen(false); else onClose() } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose, coverOpen])
 
   const activeId = lines.find(l => l.words.length && now >= l.words[0].a - 0.05 && now <= l.words[l.words.length - 1].b + 0.3)?.id
   useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeId])

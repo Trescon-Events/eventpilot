@@ -180,6 +180,21 @@ export function cutBefore(words: Word[], i: number, pauses?: Array<[number, numb
   const gap = pauses.filter(([, y]) => y > lo && y <= a + 0.3).pop()
   return gap ? Math.max(lo, gap[1] - 0.15) : Math.max(lo, a - 1.5)
 }
+/** Where a word really stops, from the loudness (20 ms steps): word timings often end a word 0.2–0.4 s early, so a cut on the timing clips
+    its last syllable. The word's own level is the median over its timed span; the end is where the level stays at least 6 dB below it for
+    60 ms (a brief dip on a consonant is not the end), plus a short tail. Null when it never does in the window (the caller keeps its cut). */
+export function speechEnd(lv: Array<{ t: number; db: number }>, a: number, b: number): number | null {
+  const own = lv.filter(x => x.t >= a && x.t <= b).map(x => x.db).sort((p, q) => p - q)
+  if (!own.length) return null
+  const quiet = own[Math.floor(own.length / 2)] - 6
+  const after = lv.filter(x => x.t > b - 0.02)
+  for (let k = 0; k < after.length; k++) {
+    const run = after.slice(k).filter(x => x.t < after[k].t + 0.06 - 1e-6)
+    if (run.length >= 3 && run.every(x => x.db < quiet) && after[after.length - 1].t >= after[k].t + 0.04 - 1e-6) return after[k].t + 0.05
+  }
+  return null
+}
+
 /** The cut after word i: just outside it, never into the next word. */
 export const cutAfter = (words: Word[], i: number) => Math.min(i < words.length - 1 ? words[i + 1].a - 0.03 : words[i].b + 0.35, words[i].b + 0.35)
 

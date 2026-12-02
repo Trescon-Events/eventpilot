@@ -1,5 +1,5 @@
 import { runYoutubeUpload } from './youtube-upload'
-import { claimNextJob, failJob, finishJob, heartbeat, logJob, requeueStale } from '@/app/lib/session-videos/jobs'
+import { claimNextJob, failJob, finishJob, heartbeat, JobCancelled, logJob, requeueStale } from '@/app/lib/session-videos/jobs'
 import { claimNextCreativeJob, failCreativeJob, finishCreativeJob, requeueStaleCreativeJobs } from '@/app/lib/lower-thirds/jobs'
 import { asJob } from './ffmpeg-utils'
 import { runDriveImport } from './drive-import'
@@ -91,6 +91,7 @@ async function loop(slot: number) {
           })
           await finishJob(job.id); console.log(`[video-worker] ${job.kind} done`)
         } catch (e) {
+          if (e instanceof JobCancelled) { console.log(`[video-worker] ${job.kind} cancelled`); continue }
           const msg = e instanceof Error ? e.message : String(e)
           console.error(`[video-worker] ${job.kind} failed:`, msg)
           await logJob(job.id, `Failed: ${msg}`).catch(() => undefined)
@@ -107,6 +108,7 @@ async function loop(slot: number) {
           await asJob(async () => { if (sj.kind === 'render') await runShortRender(sj); else if (sj.kind === 'cover') await runShortCover(sj); else await runShortExport(sj) })
           await finishShortJob(sj.id); console.log(`[video-worker] short/${sj.kind} done`)
         } catch (e) {
+          if (e instanceof JobCancelled) { console.log(`[video-worker] short/${sj.kind} cancelled`); continue }
           const msg = e instanceof Error ? e.message : String(e)
           console.error(`[video-worker] short/${sj.kind} failed:`, msg)
           await logShortJob(sj.id, `Failed: ${msg}`).catch(() => undefined)

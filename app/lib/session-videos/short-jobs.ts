@@ -1,3 +1,4 @@
+import { JobCancelled } from './jobs'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* The shorts' work queue (short_jobs): 'render' builds one short from its plan (HD masters without captions, low-res previews, covers);
@@ -22,14 +23,25 @@ export async function enqueueShortJob(shortId: string, kind: ShortJob['kind'], f
   return data.id as string
 }
 
-/** Oldest queued short job, claimed atomically. Exports go first: a producer is waiting for a download. */
+/** The next short job, claimed atomically. Quick ones first (exports, cover text: someone is waiting), then renders taken FAIRLY across
+    videos: the video with the fewest renders running goes next, oldest first within it. So when several people generate shorts at once,
+    each person's clips start straight away instead of queueing behind another person's whole batch. */
 export async function claimNextShortJob(kind?: ShortJob['kind']): Promise<ShortJob | null> {
-  let q = supabaseAdmin.from('short_jobs').select('id, kind').eq('status', 'queued')
+  let q = supabaseAdmin.from('short_jobs').select('id, kind, created_at, session_video_shorts(session_video_id)').eq('status', 'queued')
   if (kind) q = q.eq('kind', kind)
-  const { data: queued } = await q.order('created_at').limit(30)
+  const { data: queued } = await q.order('created_at').limit(100)
   if (!queued?.length) return null
-  // quick ones first (exports, cover text), then oldest; if another worker took one a moment earlier, try the next instead of giving up
-  for (const next of [...queued.filter(q => q.kind !== 'render'), ...queued.filter(q => q.kind === 'render')]) {
+  const vid = (r: { session_video_shorts?: unknown }) => {
+    const e = r.session_video_shorts as { session_video_id?: string } | Array<{ session_video_id?: string }> | null | undefined
+    return (Array.isArray(e) ? e[0]?.session_video_id : e?.session_video_id) ?? ''
+  }
+  const busy = new Map<string, number>()
+  if (queued.some(r => r.kind === 'render')) {
+    const { data: running } = await supabaseAdmin.from('short_jobs').select('session_video_shorts(session_video_id)').eq('status', 'running').eq('kind', 'render')
+    for (const r of running ?? []) busy.set(vid(r), (busy.get(vid(r)) ?? 0) + 1)
+  }
+  const renders = queued.filter(r => r.kind === 'render').sort((a, b) => (busy.get(vid(a)) ?? 0) - (busy.get(vid(b)) ?? 0) || String(a.created_at).localeCompare(String(b.created_at)))
+  for (const next of [...queued.filter(r => r.kind !== 'render'), ...renders]) {
     const now = new Date().toISOString()
     const { data: got } = await supabaseAdmin.from('short_jobs').update({ status: 'running', started_at: now, heartbeat_at: now }).eq('id', next.id).eq('status', 'queued')
       .select('id, short_id, kind, format, rev, attempts').maybeSingle()
@@ -72,4 +84,10 @@ export async function logShortJob(id: string, line: string): Promise<void> {
   const { data } = await supabaseAdmin.from('short_jobs').select('log').eq('id', id).maybeSingle()
   const log = [...(((data?.log as Array<{ at: string; line: string }> | null) ?? [])), { at: new Date().toISOString(), line }].slice(-50)
   await supabaseAdmin.from('short_jobs').update({ log }).eq('id', id)
+}
+
+/** For a running short job: stop when someone cancelled it (see JobCancelled in jobs.ts). */
+export async function assertShortNotCancelled(id: string): Promise<void> {
+  const { data } = await supabaseAdmin.from('short_jobs').select('status').eq('id', id).maybeSingle()
+  if (data && data.status !== 'running') throw new JobCancelled()
 }

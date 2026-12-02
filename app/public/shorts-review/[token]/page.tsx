@@ -51,6 +51,8 @@ const STYLES = `
   .sr-covers img { border-radius: 6px; border: 1px solid var(--border); cursor: zoom-in; }
   .sr-zoom { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; cursor: zoom-out; }
   .sr-zoom img { max-width: 100%; max-height: 92vh; border-radius: 10px; }
+  .sr-zoom-bar { display: flex; gap: 14px; align-items: center; color: white; font-size: 15px; font-weight: 700; }
+  .sr-zoom-close { background: rgba(255,255,255,.15); color: white; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px; font-family: inherit; }
 `
 
 export default function ShortsReviewPage({ params }: { params: Promise<{ token: string }> }) {
@@ -60,7 +62,9 @@ export default function ShortsReviewPage({ params }: { params: Promise<{ token: 
   const [ans, setAns] = useState<Record<string, { decision: Decision | null; comment: string }>>({})
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  const [zoom, setZoom] = useState<string | null>(null)
+  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null)
+  // Escape closes the enlarged cover
+  useEffect(() => { if (!zoom) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setZoom(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [zoom])
 
   const load = useCallback(async () => {
     const r = await fetch(`/api/public/shorts-review/${encodeURIComponent(token)}`, { cache: 'no-store' }).catch(() => null)
@@ -125,10 +129,10 @@ export default function ShortsReviewPage({ params }: { params: Promise<{ token: 
                   {c.summary && <div className="sr-sub">{c.summary}</div>}
                   {c.teaser && <div className="sr-sub"><b>Opens with:</b> “{c.teaser}”</div>}
                   {(c.cover_9x16 || c.cover_16x9) && <>
-                    <div className="sr-label">Cover</div>
+                    <div className="sr-label">Cover images (vertical 9:16 and wide 16:9) — click one to enlarge</div>
                     <div className="sr-covers">
-                      {c.cover_9x16 && <img src={c.cover_9x16} alt="Cover 9:16" style={{ height: 150 }} onClick={() => setZoom(c.cover_9x16)} />}
-                      {c.cover_16x9 && <img src={c.cover_16x9} alt="Cover 16:9" style={{ height: 84 }} onClick={() => setZoom(c.cover_16x9)} />}
+                      {c.cover_9x16 && <img src={c.cover_9x16} alt="Cover 9:16" style={{ height: 150 }} onClick={() => setZoom({ src: c.cover_9x16!, label: 'Cover image · vertical 9:16' })} />}
+                      {c.cover_16x9 && <img src={c.cover_16x9} alt="Cover 16:9" style={{ height: 84 }} onClick={() => setZoom({ src: c.cover_16x9!, label: 'Cover image · wide 16:9' })} />}
                     </div>
                   </>}
                   {others.length > 0 && <div className="sr-sub">{others.map(o => <div key={o.name}><b>{o.name}</b>: {DONE[o.answers[c.id].decision]}{o.answers[c.id].comment ? ` — “${o.answers[c.id].comment}”` : ''}</div>)}</div>}
@@ -167,7 +171,17 @@ export default function ShortsReviewPage({ params }: { params: Promise<{ token: 
           </div>
         </div>
       )}
-      {zoom && <div className="sr-zoom" onClick={() => setZoom(null)}><img src={zoom} alt="Cover" /></div>}
+      {zoom && (
+        <div className="sr-zoom" role="dialog" aria-label={zoom.label} onClick={() => setZoom(null)}>
+          <div style={{ display: 'grid', gap: 10, justifyItems: 'center', maxHeight: '100%' }} onClick={e => e.stopPropagation()}>
+            <div className="sr-zoom-bar">
+              {zoom.label}
+              <button type="button" onClick={() => setZoom(null)} aria-label="Close" className="sr-zoom-close">✕ Close (Esc)</button>
+            </div>
+            <img src={zoom.src} alt={zoom.label} style={{ maxHeight: 'calc(92vh - 50px)' }} />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

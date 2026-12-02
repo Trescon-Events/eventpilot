@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax -- video colours under test */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { withGuidanceHistory, applyCaptionEdits, cutBefore, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
+import { withGuidanceHistory, applyCaptionEdits, cutBefore, speechEnd, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
 
 const W = (s: string, t0 = 0, step = 0.5): Word[] => s.split(' ').map((w, i) => ({ w, a: t0 + i * step, b: t0 + i * step + step }))
 
@@ -81,4 +81,12 @@ test('cutBefore: goes back into the gap (timings run late), stops at a measured 
   assert.equal(+cutBefore(W, 1, []).toFixed(2), 874.88)                       // no silence: back to just after "clients."
   assert.equal(+cutBefore(W, 1, [[875.0, 875.9]]).toFixed(2), 875.75)          // a silence: just before the speech resumes
   assert.equal(+cutBefore(W, 1).toFixed(2), 875.97)                            // no pauses given: the old rule
+})
+
+test('speechEnd: the word runs past its timed end until the level stays down (the clipped "cybersecurity")', () => {
+  // 20 ms loudness after the timed end 996.05: a consonant dip at 996.07–996.09, speech until ~996.33, then down from 996.39
+  const db = [-23, -24, -21, -19, -23, -29, -30, -22, -20, -19, -19, -21, -20, -23, -22, -17, -17, -19, -26, -26, -28, -31, -33, -32, -31, -32]
+  const lv = [...[-25, -22, -26, -18, -24, -27, -20].map((d, k) => ({ t: 995.6 + k * 0.06, db: d })), ...db.map((d, k) => ({ t: 995.97 + k * 0.02, db: d }))]
+  assert.equal(+speechEnd(lv, 995.6, 996.05)!.toFixed(2), 996.44)
+  assert.equal(speechEnd(lv.map(x => ({ ...x, db: -20 })), 995.6, 996.05), null)   // speech runs straight on: no drop
 })

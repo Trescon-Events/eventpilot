@@ -6,7 +6,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_FLASH_MODEL } from '@/app/lib/ai/models'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { downloadToFile, presignGet, uploadFile, videoPrefix } from '@/app/lib/session-videos/storage'
-import { logShortJob, type ShortJob } from '@/app/lib/session-videos/short-jobs'
+import { assertShortNotCancelled, logShortJob, type ShortJob } from '@/app/lib/session-videos/short-jobs'
 import { captionTimeline, isSplitAt, mergeShortsConfig, norm, type CapLine, type ShortPlan, type ShortsConfig } from '@/app/lib/session-videos/shorts-logic'
 import { ffmpegProcess } from './ffmpeg-utils'
 import { FPS, fr, inputArgs, vertChain, wideChain } from './shorts-layout'
@@ -106,7 +106,7 @@ async function loadShort(id: string) {
 
 // ── render ────────────────────────────────────────────────────────────────────
 export async function runShortRender(job: ShortJob): Promise<void> {
-  const log = (m: string) => logShortJob(job.id, m)
+  const log = async (m: string) => { await logShortJob(job.id, m); await assertShortNotCancelled(job.id) }
   const { s, v, cfg, plan } = await loadShort(job.short_id)
   const cleanPath = (v.enhance_prep as { clean_path?: string | null } | null)?.clean_path
   if (!cleanPath) throw new Error('The cleaned video is missing.')

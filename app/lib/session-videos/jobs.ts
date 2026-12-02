@@ -116,3 +116,10 @@ async function markKindFailed(job: Job, msg: string) {
     await supabaseAdmin.from('session_videos').update({ youtube_status: 'failed', youtube_error: msg, updated_at: now }).eq('id', job.session_video_id).in('youtube_status', ['queued', 'uploading'])
   }
 }
+
+/** Thrown inside a job when someone cancelled it (its row is no longer 'running'): the worker stops and leaves the row as the cancel set it. */
+export class JobCancelled extends Error { constructor() { super('Cancelled') ; this.name = 'JobCancelled' } }
+export async function assertNotCancelled(jobId: string): Promise<void> {
+  const { data } = await supabaseAdmin.from('video_jobs').select('status').eq('id', jobId).maybeSingle()
+  if (data && data.status !== 'running') throw new JobCancelled()
+}

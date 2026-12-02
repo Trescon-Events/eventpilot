@@ -7,11 +7,14 @@ import { presignGet } from '@/app/lib/session-videos/storage'
 import { applyCaptionEdits, mergeShortsConfig, type CapLine, type ShortPlan } from '@/app/lib/session-videos/shorts-logic'
 import { checkShortText, writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
+import { senderFor } from '@/app/lib/badges/client-approval'
 import { sendShortsRound, setShortsExempt, shortsApprovalState, ShortsApprovalError, withdrawShortsRound, type Layer } from '@/app/lib/session-videos/shorts-approval'
 
 /* Short clips of one session video. Permission sae.videos.manage. Nothing here publishes anything.
    GET  ?event_id                                  → plan status, the shorts (low-res preview + cover links, captions, HD state)
    POST { event_id, action: 'generate' }           → (re)plan the shorts — replaces the current ones
+   POST { event_id, action: 'cancel_generate' }    → stop finding/rendering: the plan job and any renders not finished (a cancel before the
+        new clips are saved keeps the current shorts; renders already started stop at their next step and can be retried)
    POST { event_id, action: 'update', short_id, title?, summary?, captions?: [{id,text}], feedback?: 'like'|'dislike'|null }
    POST { event_id, action: 'rewrite_text', short_id } → a fresh post description (style guide + rules), shorts-text.ts
    POST { event_id, action: 'export', short_id, format: '9x16'|'16x9' }
@@ -45,7 +48,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const v = await videoOf(id, eventId)
     const [{ data: rows }, { data: planJob }, { data: st }] = await Promise.all([
       supabaseAdmin.from('session_video_shorts').select('*').eq('session_video_id', id).order('rank'),
-      supabaseAdmin.from('video_jobs').select('status, log, error, created_at').eq('session_video_id', id).eq('kind', 'shorts_plan').order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      supabaseAdmin.from('video_jobs').select('status, log, error, created_at, started_at').eq('session_video_id', id).eq('kind', 'shorts_plan').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       supabaseAdmin.from('event_thumbnail_settings').select('shorts_config').eq('event_id', eventId).maybeSingle(),
     ])
     const ids = (rows ?? []).map(r => r.id as string)
@@ -81,7 +84,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({
       approval,
       status: (v.shorts_status as string | null) ?? null, error: (v.shorts_error as string | null) ?? null, not_ready: await readiness(v),
-      plan_job: planJob ? { status: planJob.status, error: planJob.error, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-6) } : null,
+      plan_job: planJob ? { status: planJob.status, error: planJob.error, created_at: planJob.created_at, started_at: planJob.started_at ?? null, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-40) } : null,
       style: { accent: cfg.accent, panel: cfg.panel }, shorts,
     })
   } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError ? e.status : 500 }) }
@@ -100,6 +103,19 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       await enqueueJob(id, 'shorts_plan')
       await supabaseAdmin.from('session_videos').update({ shorts_status: 'queued', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', id)
       return NextResponse.json({ ok: true })
+    }
+    if (b.action === 'cancel_generate') {
+      const who = (await senderFor(a.session.sid)).name, now = new Date().toISOString(), msg = `Cancelled by ${who}`
+      await supabaseAdmin.from('video_jobs').update({ status: 'failed', error: msg, finished_at: now }).eq('session_video_id', id).eq('kind', 'shorts_plan').in('status', ['queued', 'running'])
+      const { data: open } = await supabaseAdmin.from('session_video_shorts').select('id').eq('session_video_id', id).in('status', ['queued', 'rendering'])
+      const ids = (open ?? []).map(r => r.id as string)
+      if (ids.length) {
+        await supabaseAdmin.from('short_jobs').update({ status: 'failed', error: msg, finished_at: now }).in('short_id', ids).eq('kind', 'render').in('status', ['queued', 'running'])
+        await supabaseAdmin.from('session_video_shorts').update({ status: 'failed', error: `${msg} — Retry renders it`, updated_at: now }).in('id', ids)
+      }
+      const { count } = await supabaseAdmin.from('session_video_shorts').select('id', { count: 'exact', head: true }).eq('session_video_id', id)
+      await supabaseAdmin.from('session_videos').update({ shorts_status: count ? 'ready' : null, shorts_error: null, updated_at: now }).eq('id', id)
+      return NextResponse.json({ ok: true, stopped_renders: ids.length })
     }
     const layer: Layer | null = b.layer === 'internal' || b.layer === 'client' ? b.layer : null
     if (b.action === 'send_round') {

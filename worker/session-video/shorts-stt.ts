@@ -74,3 +74,17 @@ export async function transcribeWords(audio: string, durationS: number, pauses: 
   }))
   return results.flat()
 }
+
+/** Loudness of the audio in 20 ms steps over [from, to] (session time, dB RMS). */
+export async function levels(audio: string, from: number, to: number): Promise<Array<{ t: number; db: number }>> {
+  if (to - from < 0.06) return []
+  const r = await ffmpegProcess(['-hide_banner', '-nostats', '-ss', from.toFixed(3), '-t', (to - from).toFixed(3), '-i', audio, '-map', '0:a:0',
+    '-af', 'aresample=48000,asetnsamples=n=960:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-'], { keepStderr: 'all' })
+  const out: Array<{ t: number; db: number }> = []; let t: number | null = null
+  for (const line of r.err.split('\n')) {
+    const p = line.match(/pts_time:([\d.]+)/); if (p) { t = +p[1]; continue }
+    const m = line.match(/RMS_level=(-?[\d.]+|-inf)/)
+    if (m && t !== null) { out.push({ t: from + t, db: m[1] === '-inf' ? -120 : +m[1] }); t = null }
+  }
+  return out
+}

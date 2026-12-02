@@ -5,16 +5,16 @@ import { GoogleGenerativeAI } from '@google/generative-ai'
 import { GEMINI_PRO_MODEL } from '@/app/lib/ai/models'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { deletePrefix, downloadToFile, uploadFile, videoPrefix } from '@/app/lib/session-videos/storage'
-import { logJob, type Job } from '@/app/lib/session-videos/jobs'
+import { assertNotCancelled, logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 import { writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import {
-  cutAfter, cutBefore, findQuote, fixCaps, fmtClock, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds,
+  cutAfter, cutBefore, findQuote, speechEnd, fixCaps, fmtClock, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds,
   type CapLine, type NameTag, type Range, type Seg, type ShortPlan, type Word,
 } from '@/app/lib/session-videos/shorts-logic'
 import { ffmpegProcess, probe } from './ffmpeg-utils'
-import { measurePauses, STT_MODEL, transcribeWords } from './shorts-stt'
+import { levels, measurePauses, STT_MODEL, transcribeWords } from './shorts-stt'
 import { fr, layoutRange, type Box, type LayoutCtx } from './shorts-layout'
 import { speakerPhotos } from './identify'
 
@@ -26,7 +26,8 @@ const TRANS = 0.72
 type Pick = { parts: Array<[number, number]>; hook: string; keyword: string; teasers: string[]; speaker: string; summary: string; why: string; score: number }
 
 export async function runShortsPlan(job: Job): Promise<void> {
-  const log = (m: string) => logJob(job.id, m)
+  // every progress line also checks for a cancel (Cancel on the Shorts page): the job stops at its next step
+  const log = async (m: string) => { await logJob(job.id, m); await assertNotCancelled(job.id) }
   const { data: v } = await supabaseAdmin.from('session_videos').select('*').eq('id', job.session_video_id).single()
   if (!v) throw new Error('Video not found.')
   const prep = (v.enhance_prep ?? {}) as { clean_path?: string | null; audio_path?: string | null; session_path?: string | null }
@@ -69,6 +70,16 @@ export async function runShortsPlan(job: Job): Promise<void> {
     const segOf = segOfWords(words, turnEnds(segs, words, pauses))
     const speakerAt = (i: number) => who(segs[segOf[Math.max(0, Math.min(words.length - 1, i))]]?.voice_id ?? '')
     const sents = sentences(words, speakerAt)
+    /** The cut after word i, from the sound: where the speaking actually stops (timings end words early, which clipped e.g. "cybersecurity"),
+        but never far into the next word; the timing-based cut when the speech runs straight on. */
+    const endAt = async (i: number): Promise<number> => {
+      const w = words[i], nx = words[i + 1], base = cutAfter(words, i)
+      if (!nx) return base
+      const limit = Math.max(nx.a + 0.4, w.b + 0.35)
+      const lv = await levels(audio, w.a, limit + 0.1).catch(() => [])
+      const e = speechEnd(lv, w.a, w.b)
+      return e !== null && e <= limit + 0.05 ? Math.max(base, e) : base
+    }
 
     // ── 2. the editor's picks ──
     await log('Choosing the best moments')
@@ -130,7 +141,7 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       if (found.length > 1) {
         const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: `Candidate opening hooks for a short video titled "${p.hook}" (${p.why}). The clip: ${p.summary ?? ''} The hook is the first thing a scroller hears. Listen to each.` }]
         for (const [k, x] of found.entries()) {
-          const f = join(dir, `t_${ci}_${k}.mp3`), a = cutBefore(words, x.q[0], pauses), b = cutAfter(words, x.q[1])
+          const f = join(dir, `t_${ci}_${k}.mp3`), a = cutBefore(words, x.q[0], pauses), b = await endAt(x.q[1])
           await ffmpegProcess(['-y', '-v', 'error', '-ss', a.toFixed(3), '-t', (b - a).toFixed(3), '-i', audio, '-vn', '-ac', '1', '-b:a', '96k', f])
           parts.push({ text: `Candidate ${k} (${(b - a).toFixed(1)} s): "${words.slice(x.q[0], x.q[1] + 1).map(w => w.w).join(' ')}"` }); parts.push({ inlineData: { data: readFileSync(f).toString('base64'), mimeType: 'audio/mp3' } })
         }
@@ -159,6 +170,9 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
     const photos = (await speakerPhotos(speakers.map(s => s.id))).map(p => ({ name: p.name, data: p.data, mime: p.mime }))
     const ctx: LayoutCtx = { src: local, words, speakerAt, photos, cfg, scratch: dir, faces: new Map<string, Box[]>(), log }
     const prefix = `${videoPrefix(eventId, v.id as string)}shorts/`
+    // last chance to cancel with the current shorts untouched; from here they are replaced. A review round that is out is withdrawn (its clips go).
+    await assertNotCancelled(job.id)
+    await supabaseAdmin.from('short_approval_rounds').update({ status: 'withdrawn' }).eq('session_video_id', v.id).eq('status', 'pending')
     await deletePrefix(prefix).catch(() => 0)
     await supabaseAdmin.from('session_video_shorts').delete().eq('session_video_id', v.id)
 
@@ -170,12 +184,12 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       // main = the parts; joins closer than a second are merged
       const spans: Array<[number, number]> = []
       for (const [f, l] of p.parts) {
-        const a = fr(cutBefore(words, sents[f].i0, pauses)), b = fr(cutAfter(words, sents[l].i1))
+        const a = fr(cutBefore(words, sents[f].i0, pauses)), b = fr(await endAt(sents[l].i1))
         if (spans.length && a - spans[spans.length - 1][1] < 1) spans[spans.length - 1][1] = b; else spans.push([a, b])
       }
       const ranges: Range[] = []
       for (const [a, b] of spans) ranges.push({ a, b, pieces: await layoutRange(ctx, a, b) })
-      const ta = fr(cutBefore(words, q[0], pauses)), tb = fr(cutAfter(words, q[1])), td = fr(tb - ta)
+      const ta = fr(cutBefore(words, q[0], pauses)), tb = fr(await endAt(q[1])), td = fr(tb - ta)
       const teaser: Range = { a: ta, b: tb, pieces: await layoutRange(ctx, ta, tb) }
       const offs: number[] = []; let mainDur = 0
       for (const r of ranges) { offs.push(mainDur); mainDur += fr(r.b - r.a) }
