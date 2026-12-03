@@ -15,9 +15,43 @@ export type Sent = { i0: number; i1: number; a: number; b: number; voice: string
 export type CropKey = { t: number; x: number; y: number }
 export type Crop = { w: number; h: number; keys: CropKey[] }
 /** A stretch of the vertical picture: one crop (a face) or a split screen (two crops stacked). Times in the session. */
-export type Piece = { a: number; b: number; split: boolean; crops: Crop[] }
+export type Piece = { a: number; b: number; split: boolean; crops: Crop[]; who?: string[] }   // who: the people the picture shows (names matched to the speaker photos), when known
 export type Range = { a: number; b: number; pieces: Piece[] }
-export type NameTag = { name: string; role: string; t: number }
+export type NameTag = { name: string; role: string; t: number; dur?: number }
+
+/** Name tags for the VERTICAL picture, the same rule as the full video's lower thirds: the voice AND the picture must agree. A person is
+    named only while THEY are on screen AND speaking (so a listener in a close-up never gets a tag, and never gets the speaker's). The tag
+    starts 0.3 s into the first stretch where both hold and ends when the picture leaves them or after `maxSecs`; a stretch shorter than
+    1.4 s is skipped; two tags never overlap (the second waits for the first, if its person is still shown). `speaking` = who is speaking when,
+    on the main timeline. Times on the main timeline. */
+export function screenTags(ranges: Range[], offs: number[], known: Map<string, { name: string; role: string }>, maxSecs: number, speaking: Array<{ a: number; b: number; name: string }>): NameTag[] {
+  const segs: Array<{ a: number; b: number; people: string[] }> = []
+  ranges.forEach((r, ri) => { for (const p of r.pieces) { const a = offs[ri] + (p.a - r.a), b = offs[ri] + (p.b - r.a); if (b > a) segs.push({ a, b, people: [...new Set((p.who ?? []).map(n => n.toLowerCase()).filter(n => known.has(n)))] }) } })
+  const cands: Array<{ key: string; t: number; end: number }> = []
+  for (const key of known.keys()) {
+    const runs: Array<{ a: number; b: number }> = []
+    let run: { a: number; b: number } | null = null
+    for (const s of segs) {
+      if (!s.people.includes(key)) { if (run) runs.push(run); run = null; continue }
+      if (run && s.a - run.b < 0.05) run.b = s.b; else { if (run) runs.push(run); run = { a: s.a, b: s.b } }
+    }
+    if (run) runs.push(run)
+    const talk = speaking.filter(x => x.name.toLowerCase() === key)
+    for (const r of runs) {
+      const sp = talk.find(x => x.b > r.a + 0.2 && x.a < r.b - 1)
+      if (!sp) continue
+      const t = Math.max(0.5, Math.max(r.a, sp.a) + 0.3)
+      if (r.b - t >= 1.4) { cands.push({ key, t, end: r.b }); break }
+    }
+  }
+  const out: NameTag[] = []; let free = 0
+  for (const c of cands.sort((x, y) => x.t - y.t)) {
+    const t = Math.max(c.t, free + 0.15), dur = Math.min(maxSecs, c.end - t - 0.05)
+    if (dur < 1.4) continue
+    const p = known.get(c.key)!; out.push({ name: p.name, role: p.role, t: +t.toFixed(2), dur: +dur.toFixed(2) }); free = t + dur
+  }
+  return out
+}
 /** Everything the worker needs to render a short, worked out once by the plan job. Times in the session unless stated. */
 export type ShortPlan = {
   v: 1
@@ -26,7 +60,9 @@ export type ShortPlan = {
   rewind: { a: number; b: number; cropX: number | null; cropW: number | null }
   trans: number                           // rewind length (s)
   dur: { teaser: number; main: number; total: number }
-  tags: NameTag[]                         // name tags, t on the MAIN timeline
+  tags: NameTag[]                         // name tags for the 9:16 picture: who is ON SCREEN (older plans: who was speaking), t on the MAIN timeline
+  tags_wide?: NameTag[]                   // name tags for the 16:9 picture, which shows everyone: who is speaking
+  tags_off?: string[]                     // people (lower-case names) whose name tag the producer switched off, in both formats
   split: Array<[number, number]>          // where the 9:16 picture is a split screen, on the SHORT's timeline (captions move to the seam)
   hook: string; keyword: string
 }

@@ -161,6 +161,22 @@ export async function createVideoFromDrive(eventId: string, b: { drive_file_id?:
   } catch (e) { await supabaseAdmin.from('session_videos').delete().eq('id', data.id); throw e }
 }
 
+/** The producer's choice of sound clean-up for one video: 'standard' (built-in), 'studio' (Audo), or null = follow the worker's default. */
+export async function setAudioCleanup(eventId: string, id: string, mode: unknown) {
+  await videoOf(id, eventId)
+  const m = mode === 'standard' || mode === 'studio' ? mode : null
+  await supabaseAdmin.from('session_videos').update({ audio_cleanup: m, updated_at: new Date().toISOString() }).eq('id', id)
+}
+
+/** Redo only the sound of the first pass (new sound, same picture), after the choice above changed. Needs the first pass to be finished. */
+export async function requestAudioRedo(eventId: string, id: string) {
+  const v = await videoOf(id, eventId)
+  if (!(v.enhance_prep as { session_path?: string | null } | null)?.session_path) throw new VideoError('The first pass has not finished yet. Wait for it, then change the audio.', 409)
+  const { data: busy } = await supabaseAdmin.from('video_jobs').select('kind').eq('session_video_id', id).in('kind', ['enhance_prep', 'audio_prep']).in('status', ['queued', 'running']).limit(1).maybeSingle()
+  if (busy) throw new VideoError(busy.kind === 'audio_prep' ? 'The sound is already being redone.' : 'The first pass is still running; it will use your choice.', 409)
+  await enqueueJob(id, 'audio_prep')
+}
+
 export async function removeVideo(eventId: string, id: string) {
   const v = await videoOf(id, eventId)
   // Never remove under a running job: it would keep writing files (or a YouTube upload) for a video that no longer exists.

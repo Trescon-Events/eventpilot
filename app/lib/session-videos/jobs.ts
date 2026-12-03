@@ -2,7 +2,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* The worker's queue (video_jobs). The web app only ever ENQUEUES; the worker on Railway claims, runs and finishes. Nothing heavy runs in a request. */
 
-export type JobKind = 'drive_import' | 'ingest' | 'transcribe' | 'identify' | 'text_pack' | 'render_preview' | 'render' | 'cue_scan' | 'youtube_upload' | 'enhance_prep' | 'shorts_plan'
+export type JobKind = 'drive_import' | 'ingest' | 'transcribe' | 'identify' | 'text_pack' | 'render_preview' | 'render' | 'cue_scan' | 'youtube_upload' | 'enhance_prep' | 'shorts_plan' | 'audio_prep'
 export type Job = { id: string; session_video_id: string; kind: JobKind; status: string; attempts: number }
 export const MAX_ATTEMPTS = 2
 /** A running job whose worker has not touched heartbeat_at for this long was lost (deploy, crash): it goes back in the queue. The worker beats

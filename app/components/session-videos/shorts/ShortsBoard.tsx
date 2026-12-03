@@ -23,6 +23,7 @@ type Short = {
   hd: Record<Fmt, { ready: boolean; exporting: boolean; error: string | null }>
   cover_text: { title: string; keyword: string }; cover_busy: boolean; cover_error: string | null
   text_findings?: { title: Finding[]; summary: Finding[] }
+  tags?: { vert: Array<{ name: string; role: string; t: number }>; wide: Array<{ name: string; role: string; t: number }>; off: string[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
 type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
@@ -193,6 +194,7 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
 
       {open && <Editor key={open.id} s={open} accent={accent} review={data.approval.clips[open.id]} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
         onRewrite={async () => { const j = await api({ action: 'rewrite_text', short_id: open.id }); const out = j.short as Partial<Short>; setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === open.id ? { ...x, ...out } : x)) } : d)); return { title: out.title ?? open.title, summary: out.summary ?? '' } }}
+        onTags={async off => { try { await api({ action: 'tags', short_id: open.id, off }); setOpenId(null); setMsg({ text: 'Rendering the clip again without those tags. It appears in the list when it is done.', ok: true }); await load() } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not start the render.', ok: false }) } }}
         onCover={async (title, keyword) => { await api({ action: 'cover', short_id: open.id, cover_title: title, cover_keyword: keyword }); await load() }} />}
       <Toast message={msg?.text ?? null} type={msg?.ok ? 'success' : 'error'} onClose={() => setMsg(null)} />
     </div>
@@ -294,12 +296,14 @@ function Row({ s, accent, badge, onShortlist, onOpen, onDownload, onFeedback }: 
 
 /* The clip editor: preview (captions live) + the exact caption text, line by line. Edits save as you type; the HD file is only re-made
    when someone downloads, and then only the captions are burned in again. */
-function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRewrite }: { s: Short; accent: string; review: Approval['clips'][string] | undefined; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
+function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRewrite, onTags }: { onTags: (off: string[]) => Promise<void>; s: Short; accent: string; review: Approval['clips'][string] | undefined; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
   const [coverOpen, setCoverOpen] = useState(false)
   const [fmt, setFmt] = useState<Fmt>('9x16')
   const [title, setTitle] = useState(s.title)
   const [summary, setSummary] = useState(s.summary ?? '')
   const [rewriting, setRewriting] = useState(false)
+  const [tagOff, setTagOff] = useState<string[]>(s.tags?.off ?? [])
+  const [tagBusy, setTagBusy] = useState(false)
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(s.captions.map(l => [l.id, lineText(l)])))
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved')
   const [now, setNow] = useState(0)
@@ -380,6 +384,32 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
               </div>
             ) : null)}
           </div>
+          {(() => {
+            // name tags: switch a person's tag off if it is on the wrong person; the clip is then rendered again
+            const people = [...new Map([...(s.tags?.vert ?? []), ...(s.tags?.wide ?? [])].map(x => [x.name.toLowerCase(), x])).values()]
+            if (!people.length) return null
+            const changed = JSON.stringify([...tagOff].sort()) !== JSON.stringify([...(s.tags?.off ?? [])].sort())
+            return (
+              <div style={{ display: 'grid', gap: 5, padding: '8px 10px', border: '1px solid var(--border-light)', borderRadius: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }}>NAME TAGS — untick one that is on the wrong person</div>
+                {people.map(p => {
+                  const key = p.name.toLowerCase(), on = !tagOff.includes(key)
+                  return (
+                    <label key={key} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 12.5, color: on ? 'var(--ink)' : 'var(--ink4)', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={on} onChange={() => setTagOff(o => on ? [...o, key] : o.filter(x => x !== key))} />
+                      <span><b>{p.name}</b>{p.role ? `, ${p.role}` : ''}</span>
+                    </label>
+                  )
+                })}
+                {changed && (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button variant="teal" disabled={tagBusy} onClick={() => { setTagBusy(true); void onTags(tagOff).finally(() => setTagBusy(false)) }}>{tagBusy ? 'Starting…' : 'Apply and re-render this clip'}</Button>
+                    <span style={{ fontSize: 11.5, color: 'var(--ink3)' }}>Takes a few minutes. A review that is out for this clip will need sending again.</span>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div style={{ overflowY: 'auto', display: 'grid', gap: 4, alignContent: 'start', paddingRight: 4, minHeight: 0 }}>
             <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)', padding: '4px 0' }}>CAPTIONS — click a time to jump there; type to correct a word</div>
             {s.captions.map(l => {

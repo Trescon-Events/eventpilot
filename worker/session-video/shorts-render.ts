@@ -158,9 +158,10 @@ export async function runShortRender(job: ShortJob): Promise<void> {
       })
       fc += `${plan.ranges.map((_, i) => `[rv${i}][ra${i}]`).join('')}concat=n=${plan.ranges.length}:v=1:a=1[mv][ma];[mv]fade=t=in:st=0:d=0.18:color=white[v1]`
       let cur = 'v1', idx = plan.ranges.length
-      for (const [k, tg] of plan.tags.entries()) {
+      const tagsOff = new Set((plan.tags_off ?? []).map(n => n.toLowerCase()))
+      for (const [k, tg] of (vert ? plan.tags : (plan.tags_wide ?? plan.tags)).filter(x => !tagsOff.has(x.name.toLowerCase())).entries()) {
         const nf = join(dir, `name_${f}_${k}.png`); await namePng(nf, tg.name, tg.role, vert ? 44 : 40, cfg)
-        const t1 = Math.min(md - 0.3, tg.t + cfg.tag_secs)
+        const t1 = Math.min(md - 0.3, tg.t + Math.min(cfg.tag_secs, tg.dur ?? cfg.tag_secs))
         ins.push('-loop', '1', '-t', md.toFixed(3), '-i', nf)
         fc += `;[${idx}:v]format=rgba,fade=t=in:st=${tg.t.toFixed(2)}:d=0.3:alpha=1,fade=t=out:st=${(t1 - 0.3).toFixed(2)}:d=0.3:alpha=1[nm${k}];[${cur}][nm${k}]overlay=${vert ? 40 : 80}:${vert ? 1560 : H - 330}:enable='between(t,${tg.t.toFixed(2)},${t1.toFixed(2)})'[nt${k}]`
         cur = `nt${k}`; idx++

@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-syntax -- video colours under test */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { withGuidanceHistory, applyCaptionEdits, cutBefore, speechEnd, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
+import { withGuidanceHistory, applyCaptionEdits, cutBefore, speechEnd, captionGroups, captionTimeline, editLine, findQuote, fixCaps, frameAt, mergeShortsConfig, segOfWords, screenTags, sentences, trimToPauses, turnEnds, type CapLine, type Word } from './shorts-logic'
 
 const W = (s: string, t0 = 0, step = 0.5): Word[] => s.split(' ').map((w, i) => ({ w, a: t0 + i * step, b: t0 + i * step + step }))
 
@@ -89,4 +89,21 @@ test('speechEnd: the word runs past its timed end until the level stays down (th
   const lv = [...[-25, -22, -26, -18, -24, -27, -20].map((d, k) => ({ t: 995.6 + k * 0.06, db: d })), ...db.map((d, k) => ({ t: 995.97 + k * 0.02, db: d }))]
   assert.equal(+speechEnd(lv, 995.6, 996.05)!.toFixed(2), 996.44)
   assert.equal(speechEnd(lv.map(x => ({ ...x, db: -20 })), 995.6, 996.05), null)   // speech runs straight on: no drop
+})
+
+test('screenTags: voice AND picture must agree, so a listener in a close-up gets no tag and never the speaker\'s', () => {
+  const known = new Map([['farah', { name: 'Farah', role: 'Journalist' }], ['jason', { name: 'Jason', role: 'CEO' }]])
+  // the moderator speaks the whole 10 s; the camera shows Jason (listening) for 0–6 s, then Farah 6–10 s
+  const ranges = [{ a: 100, b: 110, pieces: [{ a: 100, b: 106, split: false, crops: [], who: ['Jason'] }, { a: 106, b: 110, split: false, crops: [], who: ['Farah'] }] }]
+  const tags = screenTags(ranges, [0], known, 4.8, [{ a: 0, b: 10, name: 'Farah' }])
+  assert.deepEqual(tags.map(t => t.name), ['Farah'])
+  assert.ok(tags[0].t >= 6.3 && tags[0].t + tags[0].dur! <= 10)
+})
+test('screenTags: a person who answers on screen is tagged when they start speaking; flashes, unknown faces and overlaps are handled', () => {
+  const known = new Map([['a', { name: 'A', role: '' }], ['b', { name: 'B', role: '' }]])
+  const ranges = [{ a: 0, b: 12, pieces: [{ a: 0, b: 1, split: false, crops: [], who: ['A'] }, { a: 1, b: 3, split: false, crops: [], who: ['Stranger'] }, { a: 3, b: 12, split: true, crops: [], who: ['A', 'B'] }] }]
+  const tags = screenTags(ranges, [0], known, 4, [{ a: 0, b: 1, name: 'A' }, { a: 3, b: 7, name: 'A' }, { a: 7.2, b: 12, name: 'B' }])
+  assert.deepEqual(tags.map(t => t.name), ['A', 'B'])
+  assert.ok(tags[0].t >= 3.3 && tags[1].t >= tags[0].t + tags[0].dur!, 'the second tag waits for the first')
+  assert.deepEqual(screenTags(ranges, [0], known, 4, []), [], 'nobody speaking, nobody tagged')
 })

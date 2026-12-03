@@ -9,7 +9,8 @@ import { loadCues } from '@/app/lib/session-videos/cues'
 import { getKit } from '@/app/lib/session-videos/kit'
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { run, probe, pngToVideo, conformClip, loudnorm } from './ffmpeg-utils'
-import { analysePicture, enhanceAudio, stabiliseFilter, stabiliseTransforms } from './enhance'
+import { analysePicture, stabiliseFilter, stabiliseTransforms } from './enhance'
+import { audioModeFor, cleanSessionAudio, saveAudioReport } from './audio-clean'
 import { loadEnhancePrep, preparedSession, sessionPrefix, waitForPrep } from './enhance-prep'
 
 /* The session video, assembled the same way for the preview (540p, quick, no clean-up) and the final render (1080p at 12 Mbps, with the
@@ -127,7 +128,7 @@ export async function composeSessionVideo(job: Job, v: Record<string, unknown>, 
     } else {
       await logJob(job.id, 'Cleaning up the sound, checking exposure and scanning for camera shake (in parallel)')
       const [a, p, st] = await Promise.all([
-        enhanceAudio(source, dir).then(clean => loudnorm(clean, dir)),
+        audioModeFor(v.id as string).then(mode => cleanSessionAudio(source, dir, mode, line => logJob(job.id, line))).then(r => { void saveAudioReport(v.id as string, r.report); return loudnorm(r.file, dir) }),
         analysePicture(source, (await probe(source)).duration),
         stabiliseTransforms(source, dir, sessionPrefix(fps), q.W, q.H).catch(e => ({ trf: null, note: `Stabiliser: failed, skipped (${e instanceof Error ? e.message.slice(0, 160) : String(e)})` })),
       ])

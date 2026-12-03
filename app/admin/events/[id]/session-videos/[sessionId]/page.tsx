@@ -8,6 +8,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { Button, Input } from '@/app/components/ui'
 import DrivePickerButton, { type DriveFile } from '@/app/components/session-videos/DrivePickerButton'
 import PrepareCard from '@/app/components/session-videos/PrepareCard'
+import type { AudioReport } from '@/app/lib/session-videos/audio-cost'
 import { ApprovalStep, PublishStep, approvalSummary, usePublishState } from '@/app/components/session-videos/PublishSteps'
 
 type VoiceRow = { voice_id: string; speaker_id: string | null; rejected: boolean }
@@ -16,7 +17,7 @@ type VoiceSummary = { voice_id: string; seconds: number; segments: number; quote
 type Speaker = { id: string; name: string; public_name: string | null }
 type Job = { id: string; kind: string; status: string; error: string | null; log: Array<{ at: string; line: string }> | null; created_at?: string | null; started_at?: string | null; finished_at?: string | null }
 type TextRec = { titles: string[]; selected_title: string | null; description_working: string; tags: string[]; findings: Record<string, unknown>; approved_at: string | null }
-type VideoRec = { id: string; status: string; source_ref: string | null; size_bytes: number | null; bytes_transferred: number | null; drive_file_id: string | null; agenda_session_id: string | null; duration_s: number | null; error: string | null; render_status: string | null; render_error: string | null; preview_path: string | null; render_path: string | null; cues_fingerprint: string | null }
+type VideoRec = { id: string; status: string; source_ref: string | null; size_bytes: number | null; bytes_transferred: number | null; drive_file_id: string | null; agenda_session_id: string | null; duration_s: number | null; error: string | null; render_status: string | null; render_error: string | null; preview_path: string | null; render_path: string | null; cues_fingerprint: string | null; audio_cleanup?: string | null; audio_cleanup_report?: unknown }
 type Cue = { id: string; session_video_id: string; speaker_id: string; start_s: number }
 type Detail = {
   video: VideoRec; jobs: Job[]
@@ -494,7 +495,10 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
       {actionErr && <div style={{ fontSize: 13, color: 'var(--red)', padding: '8px 14px', background: 'var(--card)', border: '1px solid var(--border-light)', borderRadius: 8, margin: '0 0 12px' }}>{actionErr}</div>}
 
       {video && !list.on_youtube?.[sessionId] && (
-        <PrepareCard eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()} />
+        <PrepareCard eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()}
+          audio={{ mode: ((detail?.video as VideoRec | undefined)?.audio_cleanup ?? null) as 'standard' | 'studio' | null, report: ((detail?.video as VideoRec | undefined)?.audio_cleanup_report ?? null) as AudioReport | null, seconds: (detail?.video as VideoRec | undefined)?.duration_s ?? null, busy,
+            onSet: m => { setActionErr(null); setBusy(true); vpost({ action: 'set_audio', id: video.id, mode: m }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) },
+            onRedo: () => { setActionErr(null); setBusy(true); vpost({ action: 'redo_audio', id: video.id }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) } }} />
       )}
 
       <div style={{ display: 'grid', gap: 8, padding: '8px 0' }}>

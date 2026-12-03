@@ -152,6 +152,16 @@ export const CREDENTIALS: Credential[] = [
     mode: 'old-stays',
   },
   {
+    id: 'audo', platform: 'Audo AI', group: 'AI & media',
+    what: 'Studio sound clean-up in the first pass of session videos (Enhance voice: noise and echo removed). Pay as you go, 5 credits (5 cents) a minute; the account balance is topped up by hand at audo.ai/credits.',
+    vars: ['AUDO_API_KEY'], stores: ['railway'],
+    consoleUrl: 'https://audo.ai/keys',
+    login: 'md@tresconglobal.com',
+    rotate: 'audo.ai/keys → create a new key (copy it when shown: it is not shown again) → Railway video-worker variable → deploy → delete the old key.',
+    note: 'Only the session-video worker reads it (full or all role). If it is missing or the balance runs out, videos set to Studio audio fall back to the built-in clean-up and say so on the Prepare card. Check the balance at audo.ai/credits.',
+    mode: 'old-stays',
+  },
+  {
     id: 'openai', platform: 'OpenAI', group: 'AI & media',
     what: 'Image generation, fallback text models, and word-level speech-to-text for short-clip captions (Whisper, on the video worker).',
     vars: ['OPENAI_API_KEY'], stores: ['railway'],

@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { Button } from '@/app/components/ui'
+import { audoDollars, type AudioReport } from '@/app/lib/session-videos/audio-cost'
 
 /* "Prepare" — the shared first stage of a session video. Both the full video (the numbered steps below) and the shorts start from the same
    four things: the uploaded original, its transcript, the voices named (the one step that needs a person: the shorts planner reads who is
@@ -9,7 +10,7 @@ import { Button } from '@/app/components/ui'
    place, with the live step, and turns green ("Ready") when both the full-video steps and the shorts can begin. Pure display: it reads what
    the page already loads. */
 
-type Job = { kind: string; status: string; error: string | null; log: Array<{ at: string; line: string }> | null }
+type Job = { kind: string; status: string; error: string | null; log: Array<{ at: string; line: string }> | null }   // newest first
 type VideoLite = { status: string; size_bytes: number | null; bytes_transferred: number | null; error: string | null } | null
 type State = 'waiting' | 'running' | 'done' | 'failed' | 'needs'
 
@@ -45,7 +46,48 @@ export function prepareState(video: VideoLite, jobs: Job[], cleanReady: boolean,
 const ICON: Record<State, string> = { done: '✓', running: '●', waiting: '○', failed: '✕', needs: '!' }
 const TONE: Record<State, string> = { done: 'var(--success)', running: 'var(--teal-mid)', waiting: 'var(--ink4)', failed: 'var(--red)', needs: 'var(--amber)' }
 
-export default function PrepareCard({ eventId, sessionId, video, jobs, cleanReady, voicesNamed, onRetry }: { eventId: string; sessionId: string; video: VideoLite; jobs: Job[]; cleanReady: boolean; voicesNamed: boolean; onRetry: () => void }) {
+/** The sound clean-up choice for this video: Standard (built-in) or Studio (Audo, paid per minute), what the last run did, and the redo. */
+export type AudioControl = { mode: 'standard' | 'studio' | null; report: AudioReport | null; seconds: number | null; busy: boolean; onSet: (m: 'standard' | 'studio') => void; onRedo: () => void }
+
+function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; firstPassDone: boolean }) {
+  const redo = jobs.find(j => j.kind === 'audio_prep' && (j.status === 'queued' || j.status === 'running'))
+  const failed = !redo && jobs.find(j => j.kind === 'audio_prep')?.status === 'failed' ? jobs.find(j => j.kind === 'audio_prep') : null
+  const cost = a.seconds ? `about $${audoDollars(a.seconds).toFixed(2)} for this ${Math.round(a.seconds / 60)}-minute video` : 'about $0.05 a minute'
+  const used = a.report?.used ?? null
+  const differs = a.mode !== null && used !== null && a.mode !== used
+  const pill = (m: 'standard' | 'studio', label: string, sub: string) => (
+    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '7px 10px', borderRadius: 10, border: `1.5px solid ${a.mode === m ? 'var(--teal-mid)' : 'var(--border-light)'}`, cursor: a.busy || !!redo ? 'not-allowed' : 'pointer', flex: '1 1 220px', minWidth: 0 }}>
+      <input type="radio" name="audio-mode" checked={a.mode === m} disabled={a.busy || !!redo} onChange={() => a.onSet(m)} style={{ marginTop: 3 }} />
+      <span><span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{label}</span><br /><span style={{ fontSize: 12, color: 'var(--ink3)' }}>{sub}</span></span>
+    </label>
+  )
+  return (
+    <div style={{ display: 'grid', gap: 6, paddingTop: 8, borderTop: '1px solid var(--border-light)' }}>
+      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }}>SOUND CLEAN-UP</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {pill('standard', 'Standard', 'Built-in filters. Free. Keeps some room sound and echo.')}
+        {pill('studio', 'Studio (Audo)', `Removes noise and echo for a dry, podcast sound. ${cost}.`)}
+      </div>
+      {a.mode === null && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Not chosen for this video: the server default applies{used ? ` (the last run used ${used === 'studio' ? 'Studio' : 'Standard'})` : ''}.</div>}
+      {a.report && (
+        <div style={{ fontSize: 12.5, color: a.report.fell_back ? 'var(--amber)' : 'var(--ink2)', overflowWrap: 'anywhere' }}>
+          {a.report.fell_back ? `Studio was requested but Standard was used: ${a.report.reason ?? 'unknown reason'}.` : a.report.used === 'studio' ? `Last run: Studio audio, ${a.report.credits} credits (about $${(a.report.credits / 100).toFixed(2)}).` : 'Last run: Standard audio.'}
+        </div>
+      )}
+      {redo && <div style={{ fontSize: 12.5, color: 'var(--teal-mid)', fontWeight: 600 }}>● Redoing the sound{redo.log?.length ? `: ${redo.log[redo.log.length - 1].line}` : ' (waiting for a free worker)'}</div>}
+      {failed && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>The last sound redo failed: {(failed.error ?? 'unknown error').slice(0, 200)}</div>}
+      {firstPassDone && differs && !redo && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button variant="teal" disabled={a.busy} onClick={a.onRedo}>Apply: redo the sound</Button>
+          <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Only the sound is redone (the picture is not touched), usually 10 to 20 minutes. A final render or shorts made earlier keep the old sound until they are made again.</span>
+        </div>
+      )}
+      {!firstPassDone && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Your choice is used when the first pass runs. If it has already started, apply it afterwards.</div>}
+    </div>
+  )
+}
+
+export default function PrepareCard({ eventId, sessionId, video, jobs, cleanReady, voicesNamed, onRetry, audio }: { eventId: string; sessionId: string; video: VideoLite; jobs: Job[]; cleanReady: boolean; voicesNamed: boolean; onRetry: () => void; audio?: AudioControl }) {
   const p = prepareState(video, jobs, cleanReady, voicesNamed)
   const border = p.ready ? 'var(--success)' : p.failed ? 'var(--red)' : 'var(--teal-mid)'
   const live = p.steps.find(s => s.state === 'running' || s.state === 'needs')
@@ -72,6 +114,7 @@ export default function PrepareCard({ eventId, sessionId, video, jobs, cleanRead
           </div>
         ))}
       </div>
+      {audio && <AudioRow a={audio} jobs={jobs} firstPassDone={p.steps[p.steps.length - 1].state === 'done'} />}
       {p.failed && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12.5, color: 'var(--red)', flex: 1, overflowWrap: 'anywhere' }}>{p.error ? p.error.slice(0, 220) : 'A preparing step stopped.'}</span>

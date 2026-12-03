@@ -10,7 +10,7 @@ import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 import { writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import {
-  cutAfter, cutBefore, findQuote, speechEnd, fixCaps, fmtClock, mergeShortsConfig, segOfWords, sentences, trimToPauses, turnEnds,
+  cutAfter, cutBefore, findQuote, speechEnd, fixCaps, fmtClock, mergeShortsConfig, screenTags, segOfWords, sentences, trimToPauses, turnEnds,
   type CapLine, type NameTag, type Range, type Seg, type ShortPlan, type Word,
 } from '@/app/lib/session-videos/shorts-logic'
 import { ffmpegProcess, probe } from './ffmpeg-utils'
@@ -205,21 +205,30 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
           if (ws.length) lines.push({ id: `m${si}_${ri}`, part: 'main', words: ws.map(w => ({ w: w.w, a: +toShort(ri, Math.max(w.a, r.a)).toFixed(3), b: +toShort(ri, Math.min(w.b, r.b)).toFixed(3) })) })
         }
       })
-      // name tags: each person the first time they speak in the main clip
-      const tags: NameTag[] = []
+      // name tags. 16:9 shows everyone, so it names whoever speaks (the first time each person speaks in the main clip)
+      const tagsWide: NameTag[] = []
       for (const person of speakers) {
         for (const [ri, r] of ranges.entries()) {
           const i = words.findIndex((w, k) => w.a >= r.a && w.a < r.b && speakerAt(k) === person.name)
-          if (i >= 0) { const t = offs[ri] + (words[i].a - r.a); if (t < mainDur - 3) tags.push({ name: person.name, role: [person.title, person.company].filter(Boolean).join(', '), t: Math.max(0.5, t + 0.3) }); break }
+          if (i >= 0) { const t = offs[ri] + (words[i].a - r.a); if (t < mainDur - 3) tagsWide.push({ name: person.name, role: [person.title, person.company].filter(Boolean).join(', '), t: Math.max(0.5, t + 0.3) }); break }
         }
       }
+      // 9:16 follows the crop, so it names whoever is ON SCREEN (a listener in a close-up gets their own tag, not the speaker's)
+      const known = new Map(speakers.map(s => [s.name.toLowerCase(), { name: s.name, role: [s.title, s.company].filter(Boolean).join(', ') }] as const))
+      const speaking: Array<{ a: number; b: number; name: string }> = []
+      ranges.forEach((r, ri) => words.forEach((w, k) => {
+        if (w.a < r.a || w.a >= r.b) return
+        const nm = speakerAt(k), a = offs[ri] + (w.a - r.a), b = offs[ri] + (Math.min(w.b, r.b) - r.a), last = speaking[speaking.length - 1]
+        if (last && last.name === nm && a - last.b < 0.6) last.b = b; else speaking.push({ a, b, name: nm })
+      }))
+      const tags = screenTags(ranges, offs, known, cfg.tag_secs, speaking)
       const split: Array<[number, number]> = [
         ...teaser.pieces.filter(x => x.split).map(x => [x.a - ta, x.b - ta] as [number, number]),
         ...ranges.flatMap((r, ri) => r.pieces.filter(x => x.split).map(x => [toShort(ri, x.a), toShort(ri, x.b)] as [number, number])),
       ]
       const tp = teaser.pieces[0]
       const plan: ShortPlan = {
-        v: 1, teaser, ranges, trans: TRANS, dur: { teaser: td, main: mainDur, total }, tags, split, hook: p.hook.slice(0, 80), keyword: p.keyword ?? '',
+        v: 1, teaser, ranges, trans: TRANS, dur: { teaser: td, main: mainDur, total }, tags, tags_wide: tagsWide, split, hook: p.hook.slice(0, 80), keyword: p.keyword ?? '',
         rewind: { a: fr(Math.max(ranges[0].a, ta - 3)), b: tb, cropX: tp && !tp.split ? tp.crops[0].keys[0].x : null, cropW: tp && !tp.split ? tp.crops[0].w : null },
       }
       const sp = speakers.find(s => s.name.toLowerCase() === (p.speaker ?? '').toLowerCase())

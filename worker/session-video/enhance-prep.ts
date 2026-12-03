@@ -7,7 +7,9 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { downloadToFile, uploadFile } from '@/app/lib/session-videos/storage'
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { ffmpegThreads, lowPriority, threadUsage, makeScratch, probe, loudnorm, run, workerCores } from './ffmpeg-utils'
-import { analysePicture, detectFilter, enhanceAudio, hasVidstab, motionFromHalf, stabiliseFilter } from './enhance'
+import { analysePicture, detectFilter, hasVidstab, motionFromHalf, stabiliseFilter } from './enhance'
+import { audioModeFor, cleanSessionAudio, saveAudioReport } from './audio-clean'
+import type { AudioMode, AudioReport } from '@/app/lib/session-videos/audio-provider'
 
 /* enhance_prep job (2026-11-27): the slow analysis behind the final's clean-up, done ONCE right after ingest (in parallel with the transcript), so
    the final render only has to encode. Stores session_videos.enhance_prep = { source_path, fps, W, H, picture_filter, picture_note, trf_path,
@@ -40,11 +42,11 @@ export function prepPieces(): number {
   return Math.max(1, Math.min(3, Number.isFinite(env) && env > 0 ? Math.round(env) : workerCores() - 1))
 }
 
-type Prepared = { pic: { filter: string | null; note: string }; stabNote: string; trf: string | null; audio: string; session: string; pieces: number; frames: number }
+type Prepared = { pic: { filter: string | null; note: string }; stabNote: string; trf: string | null; audio: string; audioReport: AudioReport; session: string; pieces: number; frames: number }
 
 /** All the clean-up work on a local copy of the session, nothing uploaded: picture measure, shake scan (split into pieces), sound clean-up, then the
     stabilised + corrected session (split at camera cuts into pieces, encoded side by side, joined without re-encoding). */
-export async function prepareCleanup(source: string, dir: string, log: (line: string) => Promise<void>): Promise<Prepared> {
+export async function prepareCleanup(source: string, dir: string, log: (line: string) => Promise<void>, audioMode: AudioMode = 'standard'): Promise<Prepared> {
   const src = await probe(source)
   const fps = src.fps
   const total = Math.max(1, Math.round(src.duration * fps))   // frames (the last piece always runs to the real end)
@@ -54,7 +56,8 @@ export async function prepareCleanup(source: string, dir: string, log: (line: st
   await log(`Measuring exposure, scanning for camera shake (${n} piece${n === 1 ? '' : 's'} side by side) and cleaning up the sound`)
 
   // Sound runs alongside everything else (one core).
-  const audioP = enhanceAudio(source, dir).then(clean => loudnorm(clean, dir))
+  let audioReport: AudioReport | null = null
+  const audioP = cleanSessionAudio(source, dir, audioMode, log).then(r => { audioReport = r.report; return loudnorm(r.file, dir) })
   const pic = await analysePicture(source, src.duration)
   await log(pic.note)
 
@@ -121,7 +124,8 @@ export async function prepareCleanup(source: string, dir: string, log: (line: st
   await run('ffmpeg', ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', session])
   const frames = Number((await run('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', session])).trim())
   if (Math.abs(frames - total) > 2) throw new Error(`The cleaned session has ${frames} frames, expected about ${total} — not using it.`)
-  return { pic, stabNote, trf, audio: await audioP, session, pieces: pieces.length, frames }
+  const audio = await audioP
+  return { pic, stabNote, trf, audio, audioReport: audioReport as unknown as AudioReport, session, pieces: pieces.length, frames }
 }
 
 export async function runEnhancePrep(job: Job): Promise<void> {
@@ -135,7 +139,9 @@ export async function runEnhancePrep(job: Job): Promise<void> {
     await downloadToFile(sourcePath, source)
     const src = await probe(source)
     const base = `session-videos/${v.event_id}/${v.id}`
-    const r = await lowPriority.run(true, () => prepareCleanup(source, dir, line => logJob(job.id, line)))
+    const mode = await audioModeFor(v.id as string)
+    const r = await lowPriority.run(true, () => prepareCleanup(source, dir, line => logJob(job.id, line), mode))
+    await saveAudioReport(v.id as string, r.audioReport)
 
     await logJob(job.id, 'Saving the results for the final render')
     const audioKey = `${base}/prep_audio.m4a`, sessionKey = `${base}/prep_session.mp4`

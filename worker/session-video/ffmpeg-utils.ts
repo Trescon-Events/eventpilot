@@ -41,6 +41,8 @@ export async function asJob<T>(fn: () => Promise<T>): Promise<T> {
 /** Background work (the clean-up prep) runs its ffmpeg at lower CPU priority, so a preview or final requested meanwhile isn't starved by it.
     Scoped per job with AsyncLocalStorage — two jobs run in the same process. */
 export const lowPriority = new AsyncLocalStorage<boolean>()
+/** Runs `fn` with this job's ffmpeg at low CPU priority (background work), without the caller needing AsyncLocalStorage. */
+export const lowPriorityRun = <T>(fn: () => Promise<T>): Promise<T> => lowPriority.run(true, fn)
 /** The container may run at most 1000 threads in total (cgroup pids.max, read on the worker 28 Nov 2026); a lone inline final was using ~730
     of them, because every input decoder took the full budget and vid.stab's OpenMP pool sized itself to the host's 48 cores. Shown in logs. */
 export function threadUsage(): string {

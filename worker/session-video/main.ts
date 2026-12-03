@@ -12,6 +12,7 @@ import { runRenderPreview } from './render-preview'
 import { runRender } from './render'
 import { runCueScan } from './cue-scan'
 import { runEnhancePrep } from './enhance-prep'
+import { runAudioPrep } from './audio-prep'
 import { getYoutubeClient } from '@/app/lib/youtube/oauth'
 import { runShortsPlan } from './shorts-plan'
 import { runShortCover, runShortExport, runShortRender } from './shorts-render'
@@ -86,6 +87,7 @@ async function loop(slot: number) {
           else if (job.kind === 'cue_scan') await runCueScan(job)
           else if (job.kind === 'youtube_upload') await runYoutubeUpload(job)
           else if (job.kind === 'enhance_prep') await runEnhancePrep(job)
+          else if (job.kind === 'audio_prep') await runAudioPrep(job)
           else if (job.kind === 'shorts_plan') await runShortsPlan(job)
           else throw new Error(`Unknown job kind ${job.kind}`)
           })

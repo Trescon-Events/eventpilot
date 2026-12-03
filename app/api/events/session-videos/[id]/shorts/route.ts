@@ -71,6 +71,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         status: r.status, error: r.error, edited: r.edited, feedback: r.feedback, captions: r.captions, captions_rev: r.captions_rev,
         progress: rj && rj.status === 'running' ? ((rj.log as Array<{ line: string }> | null)?.slice(-1)[0]?.line ?? 'Rendering') : null,
         plan: { dur: plan.dur, split: plan.split, trans: plan.trans, teaser: { a: plan.teaser.a, b: plan.teaser.b }, ranges: plan.ranges.map(x => ({ a: x.a, b: x.b })) },
+        tags: { vert: (plan.tags ?? []).map(x => ({ name: x.name, role: x.role, t: x.t })), wide: (plan.tags_wide ?? plan.tags ?? []).map(x => ({ name: x.name, role: x.role, t: x.t })), off: plan.tags_off ?? [] },
         preview: { '9x16': await sign('preview_9x16'), '16x9': await sign('preview_16x9') },
         cover: { '9x16': await sign('cover_9x16'), '16x9': await sign('cover_16x9') },
         cover_download: { '9x16': await sign('cover_9x16', `${safeName(r.title as string)} cover 9x16.jpg`), '16x9': await sign('cover_16x9', `${safeName(r.title as string)} cover 16x9.jpg`) },
@@ -170,6 +171,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
     if (b.action === 'shortlist') {
       await supabaseAdmin.from('session_video_shorts').update({ shortlisted: b.on !== false, updated_at: new Date().toISOString() }).eq('id', shortId)
+      return NextResponse.json({ ok: true })
+    }
+    if (b.action === 'tags') {
+      // Switch name tags off/on per person. The tags are burned into the master, so the clip is rendered again (a few minutes).
+      if (!Array.isArray(b.off) || b.off.length > 12 || b.off.some(n => typeof n !== 'string')) throw new VideoError('off must be a list of names.')
+      if (s.status === 'queued' || s.status === 'rendering') throw new VideoError('This clip is rendering. Try again when it has finished.', 409)
+      const plan = { ...(s.plan as ShortPlan), tags_off: [...new Set((b.off as string[]).map(n => n.trim().toLowerCase().slice(0, 120)).filter(Boolean))] }
+      await supabaseAdmin.from('session_video_shorts').update({ plan, status: 'queued', error: null, updated_at: new Date().toISOString() }).eq('id', shortId)
+      await enqueueShortJob(shortId, 'render')
       return NextResponse.json({ ok: true })
     }
     if (b.action === 'retry') {
