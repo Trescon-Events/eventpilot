@@ -76,6 +76,9 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
   const [thumbBusy, setThumbBusy] = useState(false)
   const [titleBusy, setTitleBusy] = useState(false)   // the title card has its own flag, so the thumbnail button does not say "Regenerating" while only the title card is being made
+  // "Find clearer sample clips": the old clips are hidden the moment it starts (so they are never mistaken for the new ones), a progress line shows
+  // while the worker runs, and a green tick says when the new clips are in.
+  const [clipsRefresh, setClipsRefresh] = useState<{ baseId: string | null; phase: 'running' | 'done' | 'failed'; error?: string } | null>(null)
   const [thumbMsg, setThumbMsg] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
@@ -198,6 +201,21 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
     const t = setInterval(() => { void reload({ thumb: false }) }, 5000)
     return () => clearInterval(t)
   }, [list, sessionId, reload])
+
+  // Sample clips being found again: look at the job every few seconds (it is not a video status, so the polling above does not cover it)
+  const identifyJob = detail?.jobs?.find(j => j.kind === 'identify') ?? null
+  const clipsBusy = clipsRefresh?.phase === 'running' || identifyJob?.status === 'queued' || identifyJob?.status === 'running'
+  const detailId = detail?.video.id ?? null
+  useEffect(() => {
+    if (!clipsBusy || !detailId) return
+    const t = setInterval(() => { void loadDetail(detailId) }, 4000)
+    return () => clearInterval(t)
+  }, [clipsBusy, detailId, loadDetail])
+  useEffect(() => {
+    if (clipsRefresh?.phase !== 'running' || !identifyJob || identifyJob.id === clipsRefresh.baseId) return
+    if (identifyJob.status === 'done') setClipsRefresh({ baseId: clipsRefresh.baseId, phase: 'done' })   // eslint-disable-line react-hooks/set-state-in-effect -- a job finishing is an external event
+    else if (identifyJob.status === 'failed') setClipsRefresh({ baseId: clipsRefresh.baseId, phase: 'failed', error: identifyJob.error ?? 'The worker could not finish.' })
+  }, [identifyJob, clipsRefresh])
 
   // The cleaned video is finished in the background after processing: check now and then until its download link appears.
   const cleanPending = !!detail && !detail.clean_download_url && (detail.jobs ?? []).some(j => j.kind === 'enhance_prep' && (j.status === 'queued' || j.status === 'running'))
@@ -699,11 +717,31 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
           ) : (
             <div style={{ display: 'grid', gap: 16 }}>
               {!tr.named_at && (
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {(detail?.jobs ?? []).some(j => j.kind === 'identify' && (j.status === 'queued' || j.status === 'running'))
-                    ? <span style={{ fontSize: 12.5, color: 'var(--teal-mid)', fontWeight: 600 }}>● Finding clearer sample clips…</span>
-                    : <Button variant="ghost" disabled={busy} onClick={() => { setActionErr(null); setBusy(true); vpost({ action: 'refresh_clips', id: video!.id }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) }}>Find clearer sample clips</Button>}
-                  <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Each sample is a stretch where only that voice speaks, with a close-up of the person when the footage has one.</span>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <style>{'@keyframes sv-spin { to { transform: rotate(360deg) } }'}</style>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Button variant="ghost" disabled={busy || clipsBusy} onClick={() => {
+                      setActionErr(null); setBusy(true); setClipsRefresh({ baseId: identifyJob?.id ?? null, phase: 'running' })
+                      vpost({ action: 'refresh_clips', id: video!.id }).then(() => reload()).catch(e => { setClipsRefresh(null); setActionErr(e instanceof Error ? e.message : 'Failed.') }).finally(() => setBusy(false))
+                    }}>{clipsBusy ? 'Finding clips…' : 'Find clearer sample clips'}</Button>
+                    <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Each sample is a stretch where only that voice speaks, with that person on screen.</span>
+                  </div>
+                  {clipsBusy && (
+                    <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 12px', borderRadius: 8, border: '1px solid var(--teal-mid)', fontSize: 13, color: 'var(--ink)' }}>
+                      <span aria-hidden style={{ width: 16, height: 16, borderRadius: '50%', border: '2px solid var(--border-light)', borderTopColor: 'var(--teal-mid)', animation: 'sv-spin .9s linear infinite', flexShrink: 0 }} />
+                      <span><b>Finding clearer sample clips…</b> {identifyJob?.log?.length ? identifyJob.log[identifyJob.log.length - 1].line : 'waiting for a free worker'}. This takes a minute or two; the old clips are hidden until the new ones are ready.</span>
+                    </div>
+                  )}
+                  {!clipsBusy && clipsRefresh?.phase === 'done' && (
+                    <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 12px', borderRadius: 8, border: '1.5px solid var(--success)', fontSize: 13, color: 'var(--ink)' }}>
+                      <span aria-hidden style={{ width: 20, height: 20, borderRadius: '50%', background: 'var(--success)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, flexShrink: 0 }}>✓</span>
+                      <span><b>New sample clips found.</b> Each voice below now shows a new clip.</span>
+                      <Button variant="ghost" onClick={() => setClipsRefresh(null)}>Dismiss</Button>
+                    </div>
+                  )}
+                  {!clipsBusy && clipsRefresh?.phase === 'failed' && (
+                    <div role="alert" style={{ padding: '8px 12px', borderRadius: 8, border: '1.5px solid var(--red)', fontSize: 13, color: 'var(--red)' }}>The clips could not be found again: {clipsRefresh.error}. The previous clips are shown.</div>
+                  )}
                 </div>
               )}
               {(voices ?? tr.voices).map(v => {
@@ -716,6 +754,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                   <div key={v.voice_id} style={{ background: 'var(--card)', border: '1px solid var(--border-light)', borderRadius: 10, padding: 14, display: 'grid', gap: 10 }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 14, fontWeight: 800 }}>{v.voice_id}</span>
+                      {!clipsBusy && clipsRefresh?.phase === 'done' && <span style={{ fontSize: 11.5, padding: '2px 8px', borderRadius: 20, border: '1px solid var(--success)', color: 'var(--success)', fontWeight: 700 }}>✓ New clip</span>}
                       {summary && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{Math.floor(summary.seconds / 60)}m {summary.seconds % 60}s · {summary.segments} segments</span>}
                       {aiSug?.suggested_speaker_id && aiSug.confidence !== 'low' && (
                         <span style={{ fontSize: 11.5, padding: '2px 8px', borderRadius: 20, background: 'var(--teal-mid)', color: 'white', fontWeight: 700 }}>
@@ -725,8 +764,13 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                     </div>
 
                     {/* Video clip (best for identification) */}
-                    {clipUrl && (
-                      <video controls src={clipUrl} style={{ width: '100%', maxHeight: 220, borderRadius: 6, background: '#000', display: 'block' }}>
+                    {clipsBusy ? (
+                      <div style={{ height: 120, borderRadius: 6, border: '1px dashed var(--border-light)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontSize: 13, color: 'var(--ink3)' }}>
+                        <span aria-hidden style={{ width: 16, height: 16, borderRadius: '50%', border: '2px solid var(--border-light)', borderTopColor: 'var(--teal-mid)', animation: 'sv-spin .9s linear infinite' }} />
+                        Finding a clearer sample for {v.voice_id}…
+                      </div>
+                    ) : clipUrl && (
+                      <video key={clipUrl} controls src={clipUrl} style={{ width: '100%', maxHeight: 220, borderRadius: 6, background: 'black', display: 'block' }}>
                         Your browser does not support video playback.
                       </video>
                     )}

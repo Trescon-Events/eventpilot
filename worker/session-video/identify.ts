@@ -9,7 +9,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { downloadToFile, clipKeyFor, uploadFile } from '@/app/lib/session-videos/storage'
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
-import { bestWindow, isIdeal, voiceWindows, type ClipCheck, type ClipWindow } from '@/app/lib/session-videos/voice-clips'
+import { chooseSamples, voiceWindows, type ClipCheck, type ClipWindow } from '@/app/lib/session-videos/voice-clips'
 
 /* Identify (Phase 2): after transcription, extract a short clip and a frame for each detected voice,
    upload them to R2, then optionally use Gemini Vision + speaker photos to pre-assign each voice to a speaker.
@@ -29,22 +29,24 @@ function run(cmd: string, args: string[]): Promise<string> {
 }
 
 /** Listens to and looks at one candidate window: how many different people speak, and what the shot is. Null if the check could not be made. */
-export async function checkWindow(model: ReturnType<GoogleGenerativeAI['getGenerativeModel']>, proxy: string, dir: string, w: ClipWindow, tag: string): Promise<ClipCheck | null> {
-  const len = w.end - w.start, wav = join(dir, `chk_${tag}.wav`), frames = [0.3, 0.7].map((f, k) => ({ f, file: join(dir, `chk_${tag}_${k}.jpg`) }))
-  await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start), '-t', String(len), '-i', proxy, '-vn', '-ac', '1', '-ar', '16000', wav])
-  for (const fr of frames) await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start + len * fr.f), '-i', proxy, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', fr.file])
-  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
-    { text: 'This is a short clip from a recorded conference session: first its sound, then two frames from it. Reply ONLY JSON {"voices_heard": N, "shot": "close"|"medium"|"wide"|"none", "people_visible": N}.\n' +
-      'voices_heard = how many DIFFERENT people you hear speaking in the clip (a question from one person and an answer from another is 2; a short remark or laugh from someone else also counts; one person talking the whole time is 1).\n' +
-      'shot: "close" = one person fills the frame (head and shoulders or tighter); "medium" = one or two people framed from the waist up; "wide" = the stage or several people; "none" = slides, audience or graphics.\n' +
-      'people_visible = how many people on stage are clearly visible in the frames.' },
-    { inlineData: { mimeType: 'audio/wav', data: (await readFile(wav)).toString('base64') } },
-    ...(await Promise.all(frames.map(async fr => ({ inlineData: { mimeType: 'image/jpeg', data: (await readFile(fr.file)).toString('base64') } })))),
-  ]
-  const j = JSON.parse((await model.generateContent({ contents: [{ role: 'user', parts }] })).response.text()) as { voices_heard?: unknown; shot?: unknown; people_visible?: unknown }
+export async function checkWindow(model: ReturnType<GoogleGenerativeAI['getGenerativeModel']>, proxy: string, dir: string, w: ClipWindow, tag: string, refs: Array<{ name: string; data: string; mime: string }> = []): Promise<ClipCheck | null> {
+  // the model gets the clip itself (picture and sound together), so it can judge whose lips move with the voice it hears
+  const len = w.end - w.start, clip = join(dir, `chk_${tag}.mp4`)
+  await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start), '-t', String(len), '-i', proxy, '-vf', 'scale=480:-2,fps=12', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', clip])
+  const prompt = 'This is a short clip from a recorded conference session (picture and sound together). Reply ONLY JSON {"voices_heard": N, "speaker_on_screen": true|false, "shot": "close"|"medium"|"wide"|"none", "people_visible": N}.\n' +
+    'voices_heard = how many DIFFERENT people you hear speaking in the clip (a question from one person and an answer from another is 2; a short remark or laugh from someone else also counts; one person talking the whole time is 1).\n' +
+    'speaker_on_screen = true only if the person you hear speaking is clearly visible on screen and their mouth moves in time with the voice. False if the camera shows someone else (for example a listener), or a slide, the audience or nobody.\n' +
+    'shot: "close" = one person fills the frame (head and shoulders or tighter); "medium" = one or two people framed from the waist up; "wide" = the stage or several people; "none" = slides, audience or graphics.\n' +
+    'people_visible = how many people on stage are clearly visible.' +
+    (refs.length ? '\nspeaker_name = the name, exactly as listed, of the person who is speaking on screen, chosen by comparing their face with the reference photos (' + refs.map(r => r.name).join('; ') + '); null if the speaker is not on screen or you are not sure. Add speaker_name to the JSON.' : '')
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [{ text: prompt }]
+  for (const r of refs) parts.push({ text: `Reference photo: ${r.name}` }, { inlineData: { mimeType: r.mime, data: r.data } })
+  parts.push({ text: 'The clip:' }, { inlineData: { mimeType: 'video/mp4', data: (await readFile(clip)).toString('base64') } })
+  const j = JSON.parse((await model.generateContent({ contents: [{ role: 'user', parts }] })).response.text()) as { voices_heard?: unknown; speaker_on_screen?: unknown; shot?: unknown; people_visible?: unknown; speaker_name?: unknown }
   const n = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) && v >= 0 ? Math.round(v) : d)
   const shot = (['close', 'medium', 'wide', 'none'] as const).find(x => x === j.shot) ?? 'none'
-  return { voices_heard: Math.max(1, n(j.voices_heard, 2)), shot, people_visible: n(j.people_visible, 2) }
+  const who = typeof j.speaker_name === 'string' ? refs.find(r => r.name.trim().toLowerCase() === (j.speaker_name as string).trim().toLowerCase())?.name ?? null : null
+  return { voices_heard: Math.max(1, n(j.voices_heard, 2)), speaker_on_screen: j.speaker_on_screen === true, shot, people_visible: n(j.people_visible, 2), who }
 }
 
 export async function runIdentify(job: Job): Promise<void> {
@@ -68,25 +70,48 @@ export async function runIdentify(job: Job): Promise<void> {
     const frameSets: Record<string, string[]> = {}
 
     // A sample clip and frames per voice. The producer tells the voices apart by looking and listening, so each sample must be a stretch where ONLY
-    // that voice speaks, ideally with the camera on that person (a close-up, also when a single camera operator zooms in on whoever is talking).
-    // Candidate windows come from the transcript (trimmed away from turn changes), and are checked by listening and looking (a quick model check).
-    const checker = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: GEMINI_FLASH_MODEL, generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) : null
+    // that voice speaks, the person on screen IS the one speaking, and two voices never show the same person. Candidate windows come from the
+    // transcript (trimmed away from turn changes); each is checked by a quick model look-and-listen (with the speaker photos, when there are any),
+    // then all voices choose together.
+    const geminiKey0 = process.env.GEMINI_API_KEY, sessionId0 = v.agenda_session_id as string | null
+    const checker = geminiKey0 ? new GoogleGenerativeAI(geminiKey0).getGenerativeModel({ model: GEMINI_FLASH_MODEL, generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) : null
+    let refPhotos: Photo[] = []
+    if (checker && sessionId0) { try { const sps = await sessionSpeakers(v.event_id as string, sessionId0); refPhotos = await speakerPhotos(sps.map(s => s.id)) } catch { /* names are then simply not used */ } }
+    const refs = refPhotos.map(p => ({ name: p.name, data: p.data, mime: p.mime }))
+    // The transcript alone already says a lot (the moderator asks the questions and names the guests): a text-only guess of who each voice is, used
+    // as the expected person for the clip choice. Judging whose lips move is the least reliable part, so this outranks what a picture check seems to show.
+    const expected: Record<string, string | null> = {}
+    if (checker && sessionId0) {
+      try {
+        const sps = await sessionSpeakers(v.event_id as string, sessionId0)
+        if (sps.length) {
+          const prior = await matchVoices({ apiKey: geminiKey0!, speakers: sps, photos: [], frameSets: Object.fromEntries(voiceIds.map(x => [x, [] as string[]])), segments })
+          for (const sg of prior) if (sg.suggested_speaker_id && sg.confidence !== 'low') expected[sg.voice_id] = sps.find(x => x.id === sg.suggested_speaker_id)?.name ?? null
+          await logJob(job.id, `From the transcript: ${Object.entries(expected).map(([k, n]) => `${k} is ${n}`).join(', ') || 'no voice could be matched to a person'}`)
+        }
+      } catch (e) { await logJob(job.id, `Transcript guess skipped: ${e instanceof Error ? e.message : String(e)}`) }
+    }
+    const perVoice: Record<string, Array<{ window: ClipWindow; check: ClipCheck | null }>> = {}
+    const safeOf = (voiceId: string) => voiceId.replace(/\s+/g, '_').toLowerCase()
     for (const voiceId of voiceIds) {
       try {
-        const wins = voiceWindows(segments, voiceId)
+        const wins = voiceWindows(segments, voiceId, { limit: 10 })
         if (!wins.length) { await logJob(job.id, `${voiceId}: no stretch of 5 s or more where only this voice speaks, skipping clip`); continue }
-        const safe = voiceId.replace(/\s+/g, '_').toLowerCase()
-        const checked: Array<{ window: ClipWindow; check: ClipCheck | null }> = []
-        if (checker) {
-          for (let k = 0; k < wins.length; k += 3) {   // three windows at a time; stop at the first one-speaker close-up
-            const batch = wins.slice(k, k + 3)
-            const res = await Promise.all(batch.map((w, j) => checkWindow(checker, proxyLocal, dir, w, `${safe}_${k + j}`).catch(() => null)))
-            batch.forEach((w, j) => checked.push({ window: w, check: res[j] }))
-            if (res.some(isIdeal)) break
-          }
-        } else checked.push({ window: wins[0], check: null })
-        const best = bestWindow(checked)!, w = best.pick.window, clipDur = w.end - w.start, c = best.pick.check
-        await logJob(job.id, `${voiceId}: sample at ${fmt(w.start)} (${Math.round(clipDur)} s), ${c ? `${c.voices_heard} speaker${c.voices_heard === 1 ? '' : 's'} heard, ${c.shot} shot` : 'not checked'}${best.clean ? '' : ' — no clip with a single speaker was found'}`)
+        perVoice[voiceId] = []
+        if (!checker) { perVoice[voiceId].push({ window: wins[0], check: null }); continue }
+        for (let k = 0; k < wins.length; k += 3) {   // three windows at a time
+          const batch = wins.slice(k, k + 3)
+          const res = await Promise.all(batch.map((w, j) => checkWindow(checker, proxyLocal, dir, w, `${safeOf(voiceId)}_${k + j}`, refs).catch(() => null)))
+          batch.forEach((w, j) => perVoice[voiceId].push({ window: w, check: res[j] }))
+        }
+      } catch (e) { await logJob(job.id, `${voiceId}: checking the clips failed — ${e instanceof Error ? e.message : String(e)}`) }
+    }
+    const chosen = chooseSamples(perVoice, expected)
+    for (const voiceId of voiceIds) {
+      try {
+        const best = chosen[voiceId]; if (!best) continue
+        const w = best.pick.window, clipDur = w.end - w.start, c = best.pick.check, safe = safeOf(voiceId)
+        await logJob(job.id, `${voiceId}: sample at ${fmt(w.start)} (${Math.round(clipDur)} s), ${c ? `${c.voices_heard} speaker${c.voices_heard === 1 ? '' : 's'} heard, ${c.shot} shot, ${c.speaker_on_screen ? `speaker on screen${best.who ? ` (${best.who})` : ''}` : 'speaker NOT on screen'}` : 'not checked'}${best.clean ? '' : ' — no clip with a single speaker was found'}`)
         const clipLocal = join(dir, `${safe}_clip.mp4`), frameLocal = join(dir, `${safe}_frame.jpg`)
 
         // Cut exactly (re-encoded: a stream copy starts at the keyframe BEFORE the chosen moment and would bring the other person's words in).
