@@ -422,6 +422,18 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
     finally { setThumbBusy(false) }
   }
 
+  /** The title card (the picture shown at the start of the final video) is made here too, not only in the Video Kit. */
+  async function titleGenerate() {
+    setThumbBusy(true); setThumbMsg(null)
+    try {
+      const r = await tpost({ action: 'generate_title_cards', session_ids: [sessionId] }) as { failed?: Array<{ id: string; error: string }> }
+      const f = r.failed?.find(x => x.id === sessionId) ?? r.failed?.[0]
+      if (f) setThumbMsg(`The title card was not generated: ${f.error}`)
+      await loadThumb()
+    } catch (e) { setThumbMsg(e instanceof Error ? e.message : 'Failed.') }
+    finally { setThumbBusy(false) }
+  }
+
   async function thumbApproveAct(action: 'approve' | 'unapprove') {
     setThumbBusy(true); setThumbMsg(null)
     try { await tpost({ action: action === 'approve' ? 'approve_all' : 'unapprove_all', session_id: sessionId }); await loadThumb() }
@@ -494,7 +506,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
       )}
       {actionErr && <div style={{ fontSize: 13, color: 'var(--red)', padding: '8px 14px', background: 'var(--card)', border: '1px solid var(--border-light)', borderRadius: 8, margin: '0 0 12px' }}>{actionErr}</div>}
 
-      {video && !list.on_youtube?.[sessionId] && (
+      {video && (
         <PrepareCard eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()}
           audio={{ mode: ((detail?.video as VideoRec | undefined)?.audio_cleanup ?? null) as 'standard' | 'studio' | null, report: ((detail?.video as VideoRec | undefined)?.audio_cleanup_report ?? null) as AudioReport | null, seconds: (detail?.video as VideoRec | undefined)?.duration_s ?? null, busy,
             onSet: m => { setActionErr(null); setBusy(true); vpost({ action: 'set_audio', id: video.id, mode: m }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) },
@@ -522,7 +534,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                 {thumb?.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, color: i.level === 'attention' ? 'var(--red)' : i.level === 'warning' ? 'var(--amber)' : 'var(--ink3)' }}>{i.text}</div>)}
                 {thumbMsg && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{thumbMsg}</div>}
                 {thumbMissing.length > 0 && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Templates not configured — set them in Admin Console → Thumbnails.</div>}
-                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — generate it in the Video Kit.</div>}
+                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — press “Generate title card” below.</div>}
                 <div style={{ fontSize: 12, color: 'var(--ink3)' }}>One approval covers the thumbnail, title card and lower thirds. <a href={`/admin/events/${eventId}/session-videos?tab=kit`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the Video Kit</a> to review the lower thirds or regenerate the title card.</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {thumbCanEdit && (
@@ -530,6 +542,13 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                       disabled={thumbBusy || thumbMissing.length > 0 || (thumb?.issues ?? []).some(i => i.level === 'attention')}
                       onClick={() => void thumbGenerate()}>
                       {thumbBusy ? 'Generating…' : thumb?.png_url ? 'Regenerate' : 'Generate'}
+                    </Button>
+                  )}
+                  {thumbCanEdit && (
+                    <Button variant={!titleCard || titleCard.state === 'new' || titleCard.state === 'changed' ? 'teal' : 'ghost'}
+                      disabled={thumbBusy || thumbMissing.length > 0}
+                      onClick={() => void titleGenerate()}>
+                      {thumbBusy ? 'Generating…' : titleCard?.png_url ? 'Regenerate title card' : 'Generate title card'}
                     </Button>
                   )}
                   {thumbCanEdit && thumb?.state === 'ready' && <Button variant="lime" disabled={thumbBusy || !titleCard || titleCard.state === 'new' || titleCard.state === 'changed'} onClick={() => void thumbApproveAct('approve')}>Approve video kit</Button>}
