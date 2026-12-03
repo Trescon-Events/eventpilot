@@ -161,6 +161,17 @@ export async function createVideoFromDrive(eventId: string, b: { drive_file_id?:
   } catch (e) { await supabaseAdmin.from('session_videos').delete().eq('id', data.id); throw e }
 }
 
+/** Find the sample clips of the Name voices step again (a stretch where only that voice speaks, a close-up when there is one). Only before the voices are named. */
+export async function refreshVoiceClips(eventId: string, id: string) {
+  await videoOf(id, eventId)
+  const { data: tr } = await supabaseAdmin.from('session_video_transcripts').select('voices_named_at').eq('session_video_id', id).maybeSingle()
+  if (!tr) throw new VideoError('There is no transcript yet.', 409)
+  if (tr.voices_named_at) throw new VideoError('The voices are already named for this video.', 409)
+  const { data: busy } = await supabaseAdmin.from('video_jobs').select('id').eq('session_video_id', id).eq('kind', 'identify').in('status', ['queued', 'running']).limit(1).maybeSingle()
+  if (busy) throw new VideoError('The sample clips are already being found again.', 409)
+  await enqueueJob(id, 'identify')
+}
+
 /** The producer's choice of sound clean-up for one video: 'standard' (built-in), 'studio' (Audo), or null = follow the worker's default. */
 export async function setAudioCleanup(eventId: string, id: string, mode: unknown) {
   await videoOf(id, eventId)

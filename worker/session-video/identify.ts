@@ -4,11 +4,12 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GoogleGenerativeAI } from '@google/generative-ai'
-import { GEMINI_PRO_MODEL } from '@/app/lib/ai/models'
+import { GEMINI_FLASH_MODEL, GEMINI_PRO_MODEL } from '@/app/lib/ai/models'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { downloadToFile, clipKeyFor, uploadFile } from '@/app/lib/session-videos/storage'
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
+import { bestWindow, isIdeal, voiceWindows, type ClipCheck, type ClipWindow } from '@/app/lib/session-videos/voice-clips'
 
 /* Identify (Phase 2): after transcription, extract a short clip and a frame for each detected voice,
    upload them to R2, then optionally use Gemini Vision + speaker photos to pre-assign each voice to a speaker.
@@ -27,22 +28,23 @@ function run(cmd: string, args: string[]): Promise<string> {
   })
 }
 
-/** The longest consecutive run of a single voice in the transcript. Returns null if under minSecs. */
-function longestCleanRun(segments: Segment[], voiceId: string, minSecs = 5): { start: number; end: number; duration: number } | null {
-  let best: { start: number; end: number; duration: number } | null = null
-  let runStart: number | null = null; let runEnd = 0
-  for (const seg of segments) {
-    if (seg.voice_id === voiceId) {
-      if (runStart === null) runStart = seg.start
-      runEnd = seg.end
-    } else if (runStart !== null) {
-      const dur = runEnd - runStart
-      if (!best || dur > best.duration) best = { start: runStart, end: runEnd, duration: dur }
-      runStart = null
-    }
-  }
-  if (runStart !== null) { const dur = runEnd - runStart; if (!best || dur > best.duration) best = { start: runStart, end: runEnd, duration: dur } }
-  return best && best.duration >= minSecs ? best : null
+/** Listens to and looks at one candidate window: how many different people speak, and what the shot is. Null if the check could not be made. */
+export async function checkWindow(model: ReturnType<GoogleGenerativeAI['getGenerativeModel']>, proxy: string, dir: string, w: ClipWindow, tag: string): Promise<ClipCheck | null> {
+  const len = w.end - w.start, wav = join(dir, `chk_${tag}.wav`), frames = [0.3, 0.7].map((f, k) => ({ f, file: join(dir, `chk_${tag}_${k}.jpg`) }))
+  await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start), '-t', String(len), '-i', proxy, '-vn', '-ac', '1', '-ar', '16000', wav])
+  for (const fr of frames) await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start + len * fr.f), '-i', proxy, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', fr.file])
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+    { text: 'This is a short clip from a recorded conference session: first its sound, then two frames from it. Reply ONLY JSON {"voices_heard": N, "shot": "close"|"medium"|"wide"|"none", "people_visible": N}.\n' +
+      'voices_heard = how many DIFFERENT people you hear speaking in the clip (a question from one person and an answer from another is 2; a short remark or laugh from someone else also counts; one person talking the whole time is 1).\n' +
+      'shot: "close" = one person fills the frame (head and shoulders or tighter); "medium" = one or two people framed from the waist up; "wide" = the stage or several people; "none" = slides, audience or graphics.\n' +
+      'people_visible = how many people on stage are clearly visible in the frames.' },
+    { inlineData: { mimeType: 'audio/wav', data: (await readFile(wav)).toString('base64') } },
+    ...(await Promise.all(frames.map(async fr => ({ inlineData: { mimeType: 'image/jpeg', data: (await readFile(fr.file)).toString('base64') } })))),
+  ]
+  const j = JSON.parse((await model.generateContent({ contents: [{ role: 'user', parts }] })).response.text()) as { voices_heard?: unknown; shot?: unknown; people_visible?: unknown }
+  const n = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) && v >= 0 ? Math.round(v) : d)
+  const shot = (['close', 'medium', 'wide', 'none'] as const).find(x => x === j.shot) ?? 'none'
+  return { voices_heard: Math.max(1, n(j.voices_heard, 2)), shot, people_visible: n(j.people_visible, 2) }
 }
 
 export async function runIdentify(job: Job): Promise<void> {
@@ -65,26 +67,36 @@ export async function runIdentify(job: Job): Promise<void> {
     const clips: Record<string, string> = {}
     const frameSets: Record<string, string[]> = {}
 
-    // Extract clips and frames per voice
+    // A sample clip and frames per voice. The producer tells the voices apart by looking and listening, so each sample must be a stretch where ONLY
+    // that voice speaks, ideally with the camera on that person (a close-up, also when a single camera operator zooms in on whoever is talking).
+    // Candidate windows come from the transcript (trimmed away from turn changes), and are checked by listening and looking (a quick model check).
+    const checker = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY).getGenerativeModel({ model: GEMINI_FLASH_MODEL, generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) : null
     for (const voiceId of voiceIds) {
       try {
-        const run_ = longestCleanRun(segments, voiceId)
-        if (!run_) { await logJob(job.id, `${voiceId}: no clean run ≥5s, skipping clip`); continue }
-        const clipDur = Math.min(28, run_.duration)
+        const wins = voiceWindows(segments, voiceId)
+        if (!wins.length) { await logJob(job.id, `${voiceId}: no stretch of 5 s or more where only this voice speaks, skipping clip`); continue }
         const safe = voiceId.replace(/\s+/g, '_').toLowerCase()
-        const clipLocal = join(dir, `${safe}_clip.mp4`)
-        const frameLocal = join(dir, `${safe}_frame.jpg`)
+        const checked: Array<{ window: ClipWindow; check: ClipCheck | null }> = []
+        if (checker) {
+          for (let k = 0; k < wins.length; k += 3) {   // three windows at a time; stop at the first one-speaker close-up
+            const batch = wins.slice(k, k + 3)
+            const res = await Promise.all(batch.map((w, j) => checkWindow(checker, proxyLocal, dir, w, `${safe}_${k + j}`).catch(() => null)))
+            batch.forEach((w, j) => checked.push({ window: w, check: res[j] }))
+            if (res.some(isIdeal)) break
+          }
+        } else checked.push({ window: wins[0], check: null })
+        const best = bestWindow(checked)!, w = best.pick.window, clipDur = w.end - w.start, c = best.pick.check
+        await logJob(job.id, `${voiceId}: sample at ${fmt(w.start)} (${Math.round(clipDur)} s), ${c ? `${c.voices_heard} speaker${c.voices_heard === 1 ? '' : 's'} heard, ${c.shot} shot` : 'not checked'}${best.clean ? '' : ' — no clip with a single speaker was found'}`)
+        const clipLocal = join(dir, `${safe}_clip.mp4`), frameLocal = join(dir, `${safe}_frame.jpg`)
 
-        // Extract clip (fast seek before -i, then re-encode to fix seek inaccuracies is not needed; -c copy is fine for samples)
-        await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(run_.start), '-t', String(clipDur), '-i', proxyLocal, '-c', 'copy', clipLocal])
-        // Frames at a quarter, half and three quarters of the clip: the frame the producer sees is the middle one; all three go to the matcher
-        // (on a wide stage shot one frame often shows the whole panel; several frames + the transcript narrow it down).
-        const frameSec = run_.start + clipDur / 2
-        await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(frameSec), '-i', proxyLocal, '-frames:v', '1', '-q:v', '2', frameLocal])
+        // Cut exactly (re-encoded: a stream copy starts at the keyframe BEFORE the chosen moment and would bring the other person's words in).
+        await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start), '-t', String(clipDur), '-i', proxyLocal, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', clipLocal])
+        // Frames at a quarter, half and three quarters of the clip: the frame the producer sees is the middle one; all three go to the matcher.
+        await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start + clipDur / 2), '-i', proxyLocal, '-frames:v', '1', '-q:v', '2', frameLocal])
         const extra: string[] = []
         for (const f of [0.25, 0.75]) {
           const p = join(dir, `${safe}_frame_${f}.jpg`)
-          try { await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(run_.start + clipDur * f), '-i', proxyLocal, '-frames:v', '1', '-q:v', '3', p]); extra.push(p) } catch { /* the middle frame is enough */ }
+          try { await run('ffmpeg', ['-y', '-v', 'error', '-ss', String(w.start + clipDur * f), '-i', proxyLocal, '-frames:v', '1', '-q:v', '3', p]); extra.push(p) } catch { /* the middle frame is enough */ }
         }
         frameSets[voiceId] = [frameLocal, ...extra]
 
@@ -92,7 +104,6 @@ export async function runIdentify(job: Job): Promise<void> {
         await uploadFile(keys.clip, clipLocal, 'video/mp4')
         await uploadFile(keys.frame, frameLocal, 'image/jpeg')
         clips[voiceId] = keys.clip
-        await logJob(job.id, `${voiceId}: clip ${Math.round(clipDur)}s extracted and uploaded`)
       } catch (e) {
         await logJob(job.id, `${voiceId}: clip extraction failed — ${e instanceof Error ? e.message : String(e)}`)
       }

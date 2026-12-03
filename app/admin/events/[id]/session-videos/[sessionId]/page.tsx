@@ -75,6 +75,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false)   // import / retry / remove in flight: no double clicks
 
   const [thumbBusy, setThumbBusy] = useState(false)
+  const [titleBusy, setTitleBusy] = useState(false)   // the title card has its own flag, so the thumbnail button does not say "Regenerating" while only the title card is being made
   const [thumbMsg, setThumbMsg] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
@@ -424,14 +425,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
   /** The title card (the picture shown at the start of the final video) is made here too, not only in the Video Kit. */
   async function titleGenerate() {
-    setThumbBusy(true); setThumbMsg(null)
+    setTitleBusy(true); setThumbMsg(null)
     try {
       const r = await tpost({ action: 'generate_title_cards', session_ids: [sessionId] }) as { failed?: Array<{ id: string; error: string }> }
       const f = r.failed?.find(x => x.id === sessionId) ?? r.failed?.[0]
       if (f) setThumbMsg(`The title card was not generated: ${f.error}`)
       await loadThumb()
     } catch (e) { setThumbMsg(e instanceof Error ? e.message : 'Failed.') }
-    finally { setThumbBusy(false) }
+    finally { setTitleBusy(false) }
   }
 
   async function thumbApproveAct(action: 'approve' | 'unapprove') {
@@ -519,44 +520,49 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         <StepCard n={1} active={active === 1} done={stepDone[1]} lockedBy={null}
           title="Video kit" summary={thumb ? `${THUMB_LABEL[thumb.state]} — thumbnail, title card, lower thirds` : 'Not generated'}
           onToggle={() => toggle(1)}>
-          <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              {([['Thumbnail', thumb?.jpg_url ?? null], ['Title card', titleCard?.png_url ?? null]] as const).map(([label, url]) => (
-                <div key={label} style={{ display: 'grid', gap: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--ink3)' }}>{label}</span>
-                  <a href={url ?? undefined} target="_blank" rel="noreferrer" style={{ width: 240, aspectRatio: '16/9', background: 'var(--surface)', border: '1px solid var(--border-light)', borderRadius: 6, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {url ? <img src={url} alt="" style={{ width: '100%', display: 'block' }} /> : <span style={{ color: 'var(--ink3)', fontSize: 11 }}>Not generated</span>}
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              {([
+                { key: 'thumb', label: 'Thumbnail', url: thumb?.jpg_url ?? null, download: thumb?.jpg_url ? `/api/events/thumbnails/download?event_id=${eventId}&session_id=${sessionId}&format=jpg` : null,
+                  exists: !!thumb?.png_url, stale: !thumb || thumb.state === 'new' || thumb.state === 'changed', busy: thumbBusy, blocked: thumbMissing.length > 0 || (thumb?.issues ?? []).some(i => i.level === 'attention'), go: () => void thumbGenerate() },
+                { key: 'title', label: 'Title Card', url: titleCard?.png_url ?? null, download: titleCard?.png_url ? `/api/events/title-cards/download?event_id=${eventId}&session_id=${sessionId}` : null,
+                  exists: !!titleCard?.png_url, stale: !titleCard || titleCard.state === 'new' || titleCard.state === 'changed', busy: titleBusy, blocked: thumbMissing.length > 0, go: () => void titleGenerate() },
+              ] as const).map(it => (
+                <div key={it.key} style={{ display: 'grid', gap: 6, width: 240 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--ink3)' }}>{it.label}</span>
+                  <a href={it.url ?? undefined} target="_blank" rel="noreferrer" style={{ width: 240, aspectRatio: '16/9', background: 'var(--surface)', border: '1px solid var(--border-light)', borderRadius: 6, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {it.url ? <img src={it.url} alt="" style={{ width: '100%', display: 'block' }} /> : <span style={{ color: 'var(--ink3)', fontSize: 11 }}>Not generated</span>}
                   </a>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {thumbCanEdit && (
+                      <Button variant={it.stale ? 'teal' : 'ghost'} disabled={it.busy || it.blocked} onClick={it.go}>
+                        {it.busy ? (it.exists ? 'Regenerating…' : 'Generating…') : `${it.exists ? 'Regenerate' : 'Generate'} ${it.label}`}
+                      </Button>
+                    )}
+                    {it.download && (
+                      <a href={it.download} aria-label={`Download ${it.label}`} title={`Download ${it.label}`}
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', color: 'var(--ink2)', flexShrink: 0 }}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
+                      </a>
+                    )}
+                  </div>
                 </div>
               ))}
-              <div style={{ display: 'grid', gap: 6 }}>
+              <div style={{ display: 'grid', gap: 6, flex: '1 1 260px', minWidth: 0 }}>
                 {thumb && <div style={{ fontSize: 13, fontWeight: 800, color: THUMB_COLOR[thumb.state] }}>● {THUMB_LABEL[thumb.state]}</div>}
                 {thumb?.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, color: i.level === 'attention' ? 'var(--red)' : i.level === 'warning' ? 'var(--amber)' : 'var(--ink3)' }}>{i.text}</div>)}
                 {thumbMsg && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{thumbMsg}</div>}
                 {thumbMissing.length > 0 && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Templates not configured — set them in Admin Console → Thumbnails.</div>}
-                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — press “Generate title card” below.</div>}
-                <div style={{ fontSize: 12, color: 'var(--ink3)' }}>One approval covers the thumbnail, title card and lower thirds. <a href={`/admin/events/${eventId}/session-videos?tab=kit`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the Video Kit</a> to review the lower thirds or regenerate the title card.</div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {thumbCanEdit && (
-                    <Button variant={thumb?.state === 'new' || thumb?.state === 'changed' ? 'teal' : 'ghost'}
-                      disabled={thumbBusy || thumbMissing.length > 0 || (thumb?.issues ?? []).some(i => i.level === 'attention')}
-                      onClick={() => void thumbGenerate()}>
-                      {thumbBusy ? 'Generating…' : thumb?.png_url ? 'Regenerate' : 'Generate'}
-                    </Button>
-                  )}
-                  {thumbCanEdit && (
-                    <Button variant={!titleCard || titleCard.state === 'new' || titleCard.state === 'changed' ? 'teal' : 'ghost'}
-                      disabled={thumbBusy || thumbMissing.length > 0}
-                      onClick={() => void titleGenerate()}>
-                      {thumbBusy ? 'Generating…' : titleCard?.png_url ? 'Regenerate title card' : 'Generate title card'}
-                    </Button>
-                  )}
-                  {thumbCanEdit && thumb?.state === 'ready' && <Button variant="lime" disabled={thumbBusy || !titleCard || titleCard.state === 'new' || titleCard.state === 'changed'} onClick={() => void thumbApproveAct('approve')}>Approve video kit</Button>}
-                  {thumbCanEdit && thumb?.state === 'approved' && <Button variant="ghost" disabled={thumbBusy} onClick={() => void thumbApproveAct('unapprove')}>Remove approval</Button>}
-                  {thumb?.jpg_url && <Button variant="ghost" href={`/api/events/thumbnails/download?event_id=${eventId}&session_id=${sessionId}&format=jpg`}>Download JPG</Button>}
-                </div>
+                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — press “Generate Title Card” under it.</div>}
               </div>
             </div>
+            {thumbCanEdit && (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-light)' }}>
+                {thumb?.state === 'ready' && <Button variant="lime" disabled={thumbBusy || titleBusy || !titleCard || titleCard.state === 'new' || titleCard.state === 'changed'} onClick={() => void thumbApproveAct('approve')}>Approve Video Kit</Button>}
+                {thumb?.state === 'approved' && <Button variant="ghost" disabled={thumbBusy || titleBusy} onClick={() => void thumbApproveAct('unapprove')}>Remove approval</Button>}
+                <span style={{ fontSize: 12, color: 'var(--ink3)' }}>One approval covers the thumbnail, title card and lower thirds. <a href={`/admin/events/${eventId}/session-videos?tab=kit`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the Video Kit</a> to review the lower thirds.</span>
+              </div>
+            )}
           </div>
         </StepCard>
 
@@ -692,6 +698,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
             <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Waiting for transcript…</div>
           ) : (
             <div style={{ display: 'grid', gap: 16 }}>
+              {!tr.named_at && (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {(detail?.jobs ?? []).some(j => j.kind === 'identify' && (j.status === 'queued' || j.status === 'running'))
+                    ? <span style={{ fontSize: 12.5, color: 'var(--teal-mid)', fontWeight: 600 }}>● Finding clearer sample clips…</span>
+                    : <Button variant="ghost" disabled={busy} onClick={() => { setActionErr(null); setBusy(true); vpost({ action: 'refresh_clips', id: video!.id }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) }}>Find clearer sample clips</Button>}
+                  <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Each sample is a stretch where only that voice speaks, with a close-up of the person when the footage has one.</span>
+                </div>
+              )}
               {(voices ?? tr.voices).map(v => {
                 const summary = tr.summaries?.find(s => s.voice_id === v.voice_id)
                 const clipUrl = tr.voice_clip_urls?.[v.voice_id] ?? null
