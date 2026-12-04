@@ -47,7 +47,7 @@ const ICON: Record<State, string> = { done: '✓', running: '●', waiting: '○
 const TONE: Record<State, string> = { done: 'var(--success)', running: 'var(--teal-mid)', waiting: 'var(--ink4)', failed: 'var(--red)', needs: 'var(--amber)' }
 
 /** The sound clean-up choice for this video: Standard (built-in) or Studio (Audo, paid per minute), what the last run did, and the redo. */
-export type AudioControl = { mode: 'standard' | 'studio' | null; report: AudioReport | null; seconds: number | null; busy: boolean; onSet: (m: 'standard' | 'studio') => void; onRedo: () => void }
+export type AudioControl = { mode: 'standard' | 'studio' | null; report: AudioReport | null; seconds: number | null; busy: boolean; onSet: (m: 'standard' | 'studio') => void; onRedo: () => void; downloadUrl?: string | null }
 
 function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; firstPassDone: boolean }) {
   const redo = jobs.find(j => j.kind === 'audio_prep' && (j.status === 'queued' || j.status === 'running'))
@@ -76,6 +76,7 @@ function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; fi
           {a.report.fell_back ? `Studio was requested but Standard was used: ${a.report.reason ?? 'unknown reason'}.` : a.report.used === 'studio' ? `Last run: Studio audio, ${a.report.credits} credits (about $${(a.report.credits / 100).toFixed(2)}).` : 'Last run: Standard audio.'}
         </div>
       )}
+      {a.downloadUrl && !redo && <div style={{ fontSize: 12.5 }}><a href={a.downloadUrl} style={{ color: 'var(--teal-mid)', fontWeight: 600 }}>⬇ Download the cleaned video (to listen to the new sound)</a></div>}
       {redo && <div style={{ fontSize: 12.5, color: 'var(--teal-mid)', fontWeight: 600 }}>● Redoing the sound{redo.log?.length ? `: ${redo.log[redo.log.length - 1].line}` : ' (waiting for a free worker)'}</div>}
       {failed && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>The last sound redo failed: {(failed.error ?? 'unknown error').slice(0, 200)}</div>}
       {firstPassDone && differs && !redo && (
@@ -89,27 +90,27 @@ function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; fi
   )
 }
 
-export default function PrepareCard({ eventId, sessionId, video, jobs, cleanReady, voicesNamed, onRetry, audio }: { eventId: string; sessionId: string; video: VideoLite; jobs: Job[]; cleanReady: boolean; voicesNamed: boolean; onRetry: () => void; audio?: AudioControl }) {
+export default function PrepareCard({ eventId, sessionId, video, jobs, cleanReady, voicesNamed, onRetry, audio, embedded }: { eventId: string; sessionId: string; video: VideoLite; jobs: Job[]; cleanReady: boolean; voicesNamed: boolean; onRetry: () => void; audio?: AudioControl; embedded?: boolean }) {
   const p = prepareState(video, jobs, cleanReady, voicesNamed)
   const border = p.ready ? 'var(--success)' : p.failed ? 'var(--red)' : 'var(--teal-mid)'
   const live = p.steps.find(s => s.state === 'running' || s.state === 'needs')
   return (
-    <section aria-label="Prepare" style={{ display: 'grid', gap: 10, padding: '14px 16px', margin: '0 0 12px', border: `2px solid ${border}`, borderRadius: 14, background: 'var(--card)' }}>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+    <section aria-label="Prepare" style={embedded ? { display: 'grid', gap: 10, paddingTop: 4 } : { display: 'grid', gap: 10, padding: '14px 16px', margin: '0 0 12px', border: `2px solid ${border}`, borderRadius: 14, background: 'var(--card)' }}>
+      {!embedded && <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)', flex: 1 }}>
           Prepare <span style={{ fontWeight: 500, color: 'var(--ink3)', fontSize: 12.5 }}>· shared by the full video and the shorts</span>
         </div>
         <div style={{ fontSize: 13, fontWeight: 800, color: p.ready ? 'var(--success)' : p.failed ? 'var(--red)' : 'var(--teal-mid)' }}>
           {p.ready ? '✓ Ready' : p.failed ? 'Needs attention' : `${p.pct}%`}
         </div>
-      </div>
-      {!p.ready && (
+      </div>}
+      {!embedded && !p.ready && (
         <div style={{ height: 8, borderRadius: 4, background: 'var(--surface)', overflow: 'hidden', border: '1px solid var(--border-light)' }}>
           <div style={{ width: `${Math.max(2, p.pct)}%`, height: '100%', background: p.failed ? 'var(--red)' : 'var(--teal-mid)', transition: 'width .6s ease' }} />
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
-        {p.steps.map(s => (
+        {p.steps.filter(s => !embedded || s.name !== 'Name voices').map(s => (
           <div key={s.name} style={{ display: 'grid', gap: 2, padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-light)', minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: TONE[s.state] }}>{ICON[s.state]} {s.name}</div>
             <div style={{ fontSize: 12, color: 'var(--ink3)', overflowWrap: 'anywhere' }}>{s.note}</div>
@@ -123,7 +124,7 @@ export default function PrepareCard({ eventId, sessionId, video, jobs, cleanRead
           <Button variant="ghost" onClick={onRetry}>Retry</Button>
         </div>
       )}
-      {p.ready ? (
+      {embedded ? null : p.ready ? (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13, color: 'var(--ink2)' }}>Choose what to make from this video:</span>
           <Link href={`/admin/events/${eventId}/session-videos/${sessionId}/shorts`} style={{ textDecoration: 'none' }}><Button variant="teal">Make shorts</Button></Link>

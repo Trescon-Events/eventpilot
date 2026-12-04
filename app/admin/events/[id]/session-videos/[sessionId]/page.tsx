@@ -84,6 +84,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const [actionErr, setActionErr] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<string | null>(null)
   const [openStep, setOpenStep] = useState<number | null>(null)
+  const [sectionSel, setSectionSel] = useState<'prepare' | 'full' | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
 
   // Cues + render
@@ -256,14 +257,27 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
     7: !!pub.st && pub.st.youtube.upToDate && pub.st.internal.satisfied && pub.st.client.satisfied,
     8: !!pub.st && (pub.st.published || pub.st.scheduled),
   }
-  // Step 1 (video kit) only gates the render (Step 6): uploading and the work after the final do not depend on it, and a kit that goes
-  // "changed" later (e.g. a speaker's name edited) must not lock a finished video out of approval and publishing.
-  const gates = (k: number, n: number) => k < n && (k !== 1 || n === 6)
-  const lockedBy = (n: number) => [1, 2, 3, 4, 5, 6, 7].find(k => gates(k, n) && !stepDone[k]) ?? null
-  const firstOpen = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !stepDone[n] && lockedBy(n) === null) ?? [1, 2, 3, 4, 5, 6, 7, 8].find(n => !stepDone[n]) ?? 8
+  // Order of the steps on the page: PREPARE = upload (2), video kit (1), name voices (3), title & description (4), lower thirds (5);
+  // FULL VIDEO = render (6), YouTube & approval (7), publish (8). The numbers are the long-standing internal ids; DISP is what the page shows.
+  // The video kit gates the steps after it up to the render only: a kit that goes "changed" later (e.g. a speaker's name edited) must not
+  // lock a finished video out of approval and publishing.
+  const ORDER = [2, 1, 3, 4, 5, 6, 7, 8]
+  const DISP: Record<number, number> = { 2: 1, 1: 2, 3: 3, 4: 4, 5: 5, 6: 1, 7: 2, 8: 3 }
+  const PREPARE_IDS = [2, 1, 3, 4, 5], FULL_IDS = [6, 7, 8]
+  const gates = (k: number, n: number) => ORDER.indexOf(k) < ORDER.indexOf(n) && (k !== 1 || [3, 4, 5, 6].includes(n))
+  const lockedBy = (n: number) => ORDER.find(k => gates(k, n) && !stepDone[k]) ?? null
+  const lockedText = (n: number): string | undefined => { const k = lockedBy(n); return k === null ? undefined : PREPARE_IDS.includes(k) !== PREPARE_IDS.includes(n) ? 'Finish Prepare first' : `Finish step ${DISP[k]} first` }
+  const firstOpen = ORDER.find(n => !stepDone[n] && lockedBy(n) === null) ?? ORDER.find(n => !stepDone[n]) ?? 8
   const toggle = (n: number) => { if (lockedBy(n) === null) setOpenStep(p => p === n ? null : n) }
-
-  const active = openStep !== null && lockedBy(openStep) === null ? openStep : firstOpen
+  const prepareDone = PREPARE_IDS.every(k => stepDone[k])
+  const prepareLeft = PREPARE_IDS.filter(k => !stepDone[k]).length
+  const section: 'prepare' | 'full' = sectionSel ?? (prepareDone ? 'full' : 'prepare')
+  const audioRunning = (detail?.jobs ?? []).some(j => j.kind === 'audio_prep' && (j.status === 'queued' || j.status === 'running'))
+  // the step that is open: the one the user clicked, else the sound redo while it runs, else the first one still to do
+  const inSection = (n: number) => (section === 'prepare' ? PREPARE_IDS : FULL_IDS).includes(n)
+  const wanted = openStep !== null && lockedBy(openStep) === null ? openStep : audioRunning && section === 'prepare' ? 2 : firstOpen
+  const active = inSection(wanted) ? wanted : -1
+  const shortsReady = !!detail?.clean_download_url && !!detail?.transcript?.named_at   // all the shorts need: the cleaned video and the named voices
   const tr = detail?.transcript ?? null
   const spNames = new Map((detail?.speakers ?? []).map(s => [s.id, spkName(s)]))
   const voicesComplete = (voices ?? []).every(v => v.rejected || v.speaker_id !== null) && (voices?.length ?? 0) > 0
@@ -526,68 +540,22 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
       )}
       {actionErr && <div style={{ fontSize: 13, color: 'var(--red)', padding: '8px 14px', background: 'var(--card)', border: '1px solid var(--border-light)', borderRadius: 8, margin: '0 0 12px' }}>{actionErr}</div>}
 
-      {video && (
-        <PrepareCard eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()}
-          audio={{ mode: ((detail?.video as VideoRec | undefined)?.audio_cleanup ?? null) as 'standard' | 'studio' | null, report: ((detail?.video as VideoRec | undefined)?.audio_cleanup_report ?? null) as AudioReport | null, seconds: (detail?.video as VideoRec | undefined)?.duration_s ?? null, busy,
-            onSet: m => { setActionErr(null); setBusy(true); vpost({ action: 'set_audio', id: video.id, mode: m }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) },
-            onRedo: () => { setActionErr(null); setBusy(true); vpost({ action: 'redo_audio', id: video.id }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) } }} />
-      )}
 
-      <div style={{ display: 'grid', gap: 8, padding: '8px 0' }}>
-
-        {/* ── Step 1: Thumbnail ─────────────────────────────────────── */}
-        <StepCard n={1} active={active === 1} done={stepDone[1]} lockedBy={null}
-          title="Video kit" summary={thumb ? `${THUMB_LABEL[thumb.state]} — thumbnail, title card, lower thirds` : 'Not generated'}
-          onToggle={() => toggle(1)}>
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              {([
-                { key: 'thumb', label: 'Thumbnail', url: thumb?.jpg_url ?? null, download: thumb?.jpg_url ? `/api/events/thumbnails/download?event_id=${eventId}&session_id=${sessionId}&format=jpg` : null,
-                  exists: !!thumb?.png_url, stale: !thumb || thumb.state === 'new' || thumb.state === 'changed', busy: thumbBusy, blocked: thumbMissing.length > 0 || (thumb?.issues ?? []).some(i => i.level === 'attention'), go: () => void thumbGenerate() },
-                { key: 'title', label: 'Title Card', url: titleCard?.png_url ?? null, download: titleCard?.png_url ? `/api/events/title-cards/download?event_id=${eventId}&session_id=${sessionId}` : null,
-                  exists: !!titleCard?.png_url, stale: !titleCard || titleCard.state === 'new' || titleCard.state === 'changed', busy: titleBusy, blocked: thumbMissing.length > 0, go: () => void titleGenerate() },
-              ] as const).map(it => (
-                <div key={it.key} style={{ display: 'grid', gap: 6, width: 240 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--ink3)' }}>{it.label}</span>
-                  <a href={it.url ?? undefined} target="_blank" rel="noreferrer" style={{ width: 240, aspectRatio: '16/9', background: 'var(--surface)', border: '1px solid var(--border-light)', borderRadius: 6, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {it.url ? <img src={it.url} alt="" style={{ width: '100%', display: 'block' }} /> : <span style={{ color: 'var(--ink3)', fontSize: 11 }}>Not generated</span>}
-                  </a>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    {thumbCanEdit && (
-                      <Button variant={it.stale ? 'teal' : 'ghost'} disabled={it.busy || it.blocked} onClick={it.go}>
-                        {it.busy ? (it.exists ? 'Regenerating…' : 'Generating…') : `${it.exists ? 'Regenerate' : 'Generate'} ${it.label}`}
-                      </Button>
-                    )}
-                    {it.download && (
-                      <a href={it.download} aria-label={`Download ${it.label}`} title={`Download ${it.label}`}
-                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', color: 'var(--ink2)', flexShrink: 0 }}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
-              <div style={{ display: 'grid', gap: 6, flex: '1 1 260px', minWidth: 0 }}>
-                {thumb && <div style={{ fontSize: 13, fontWeight: 800, color: THUMB_COLOR[thumb.state] }}>● {THUMB_LABEL[thumb.state]}</div>}
-                {thumb?.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, color: i.level === 'attention' ? 'var(--red)' : i.level === 'warning' ? 'var(--amber)' : 'var(--ink3)' }}>{i.text}</div>)}
-                {thumbMsg && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{thumbMsg}</div>}
-                {thumbMissing.length > 0 && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Templates not configured — set them in Admin Console → Thumbnails.</div>}
-                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — press “Generate Title Card” under it.</div>}
-              </div>
-            </div>
-            {thumbCanEdit && (
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-light)' }}>
-                {thumb?.state === 'ready' && <Button variant="lime" disabled={thumbBusy || titleBusy || !titleCard || titleCard.state === 'new' || titleCard.state === 'changed'} onClick={() => void thumbApproveAct('approve')}>Approve Video Kit</Button>}
-                {thumb?.state === 'approved' && <Button variant="ghost" disabled={thumbBusy || titleBusy} onClick={() => void thumbApproveAct('unapprove')}>Remove approval</Button>}
-                <span style={{ fontSize: 12, color: 'var(--ink3)' }}>One approval covers the thumbnail, title card and lower thirds. <a href={`/admin/events/${eventId}/session-videos?tab=kit`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the Video Kit</a> to review the lower thirds.</span>
-              </div>
-            )}
-          </div>
-        </StepCard>
+      <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start', flexWrap: 'wrap', padding: '8px 0' }}>
+        <nav aria-label="Session video sections" style={{ flex: '0 0 210px', display: 'grid', gap: 8, position: 'sticky', top: 12 }}>
+          <SectionTab label="Prepare" sub={prepareDone ? 'All steps done' : `${PREPARE_IDS.length - prepareLeft} of ${PREPARE_IDS.length} steps done`} done={prepareDone} selected={section === 'prepare'} onClick={() => { setSectionSel('prepare'); setOpenStep(null) }} />
+          <SectionTab label="Full session video" sub={stepDone[8] ? 'Published' : prepareDone ? 'Render, approve, publish' : 'Finish Prepare first'} done={stepDone[8]} ready={prepareDone && !stepDone[8]} dim={!prepareDone} selected={section === 'full'} onClick={() => { setSectionSel('full'); setOpenStep(null) }} />
+          {video
+            ? <SectionTab label="Short clips" sub={shortsReady ? 'Opens the shorts editor' : 'Needs the cleaned video and named voices'} ready={prepareDone || shortsReady} dim={!shortsReady} selected={false} href={shortsReady ? `/admin/events/${eventId}/session-videos/${sessionId}/shorts` : undefined} />
+            : null}
+        </nav>
+        <div style={{ flex: '1 1 520px', minWidth: 0, display: 'grid', gap: 8 }}>
+        {section === 'prepare' && (<>
+        <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.5, padding: '0 2px' }}>Do these in order — each step opens when the one before it is done. Both the full video and the short clips start from here.</div>
 
         {/* ── Step 2: Upload ────────────────────────────────────────── */}
-        <StepCard n={2} active={active === 2} done={stepDone[2]} lockedBy={lockedBy(2)}
-          title="Upload video" summary={!video ? 'No video yet' : video.status === 'uploading' ? 'Uploading…' : video.status === 'failed' ? 'Processing failed — retry' : BUSY.has(video.status) ? `${video.source_ref ?? 'Video'} — ${STATUS_LABEL[video.status] ?? 'processing'}…` : (video.source_ref ?? 'Video uploaded')}
+        <StepCard n={DISP[2]} active={active === 2} done={stepDone[2]} lockedBy={lockedBy(2)} lockedText={lockedText(2)}
+          title="Upload & clean the video" summary={audioRunning ? 'Redoing the sound…' : !video ? 'No video yet' : video.status === 'uploading' ? 'Uploading…' : video.status === 'failed' ? 'Processing failed — retry' : BUSY.has(video.status) ? `${video.source_ref ?? 'Video'} — ${STATUS_LABEL[video.status] ?? 'processing'}…` : (video.source_ref ?? 'Video uploaded')}
           onToggle={() => toggle(2)}>
           <div style={{ display: 'grid', gap: 14 }}>
             {/* Existing video */}
@@ -706,11 +674,67 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                 </div>
               </div>
             )}
+            {video && (
+        <PrepareCard embedded eventId={eventId} sessionId={sessionId} video={video} jobs={detail?.jobs ?? []} cleanReady={!!detail?.clean_download_url} voicesNamed={!!detail?.transcript?.named_at} onRetry={() => void doRetry()}
+          audio={{ mode: ((detail?.video as VideoRec | undefined)?.audio_cleanup ?? null) as 'standard' | 'studio' | null, report: ((detail?.video as VideoRec | undefined)?.audio_cleanup_report ?? null) as AudioReport | null, seconds: (detail?.video as VideoRec | undefined)?.duration_s ?? null, busy, downloadUrl: detail?.clean_download_url ?? null,
+            onSet: m => { setActionErr(null); setBusy(true); vpost({ action: 'set_audio', id: video.id, mode: m }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) },
+            onRedo: () => { setActionErr(null); setBusy(true); vpost({ action: 'redo_audio', id: video.id }).then(() => reload()).catch(e => setActionErr(e instanceof Error ? e.message : 'Failed.')).finally(() => setBusy(false)) } }} />
+      )}
+          </div>
+        </StepCard>
+
+        {/* ── Step 1: Thumbnail ─────────────────────────────────────── */}
+        <StepCard n={DISP[1]} active={active === 1} done={stepDone[1]} lockedBy={lockedBy(1)} lockedText={lockedText(1)}
+          title="Video kit" summary={thumb ? `${THUMB_LABEL[thumb.state]} — thumbnail, title card, lower thirds` : 'Not generated'}
+          onToggle={() => toggle(1)}>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              {([
+                { key: 'thumb', label: 'Thumbnail', url: thumb?.jpg_url ?? null, download: thumb?.jpg_url ? `/api/events/thumbnails/download?event_id=${eventId}&session_id=${sessionId}&format=jpg` : null,
+                  exists: !!thumb?.png_url, stale: !thumb || thumb.state === 'new' || thumb.state === 'changed', busy: thumbBusy, blocked: thumbMissing.length > 0 || (thumb?.issues ?? []).some(i => i.level === 'attention'), go: () => void thumbGenerate() },
+                { key: 'title', label: 'Title Card', url: titleCard?.png_url ?? null, download: titleCard?.png_url ? `/api/events/title-cards/download?event_id=${eventId}&session_id=${sessionId}` : null,
+                  exists: !!titleCard?.png_url, stale: !titleCard || titleCard.state === 'new' || titleCard.state === 'changed', busy: titleBusy, blocked: thumbMissing.length > 0, go: () => void titleGenerate() },
+              ] as const).map(it => (
+                <div key={it.key} style={{ display: 'grid', gap: 6, width: 240 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--ink3)' }}>{it.label}</span>
+                  <a href={it.url ?? undefined} target="_blank" rel="noreferrer" style={{ width: 240, aspectRatio: '16/9', background: 'var(--surface)', border: '1px solid var(--border-light)', borderRadius: 6, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {it.url ? <img src={it.url} alt="" style={{ width: '100%', display: 'block' }} /> : <span style={{ color: 'var(--ink3)', fontSize: 11 }}>Not generated</span>}
+                  </a>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    {thumbCanEdit && (
+                      <Button variant={it.stale ? 'teal' : 'ghost'} disabled={it.busy || it.blocked} onClick={it.go}>
+                        {it.busy ? (it.exists ? 'Regenerating…' : 'Generating…') : `${it.exists ? 'Regenerate' : 'Generate'} ${it.label}`}
+                      </Button>
+                    )}
+                    {it.download && (
+                      <a href={it.download} aria-label={`Download ${it.label}`} title={`Download ${it.label}`}
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: 8, border: '1px solid var(--border-light)', color: 'var(--ink2)', flexShrink: 0 }}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v12" /><path d="m7 11 5 5 5-5" /><path d="M5 20h14" /></svg>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <div style={{ display: 'grid', gap: 6, flex: '1 1 260px', minWidth: 0 }}>
+                {thumb && <div style={{ fontSize: 13, fontWeight: 800, color: THUMB_COLOR[thumb.state] }}>● {THUMB_LABEL[thumb.state]}</div>}
+                {thumb?.issues.map((i, k) => <div key={k} style={{ fontSize: 12.5, color: i.level === 'attention' ? 'var(--red)' : i.level === 'warning' ? 'var(--amber)' : 'var(--ink3)' }}>{i.text}</div>)}
+                {thumbMsg && <div style={{ fontSize: 12.5, color: 'var(--red)' }}>{thumbMsg}</div>}
+                {thumbMissing.length > 0 && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Templates not configured — set them in Admin Console → Thumbnails.</div>}
+                {(!titleCard || titleCard.state === 'new' || titleCard.state === 'changed') && <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>{!titleCard || titleCard.state === 'new' ? 'The title card is not generated yet' : 'The title card is out of date'} — press “Generate Title Card” under it.</div>}
+              </div>
+            </div>
+            {thumbCanEdit && (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-light)' }}>
+                {thumb?.state === 'ready' && <Button variant="lime" disabled={thumbBusy || titleBusy || !titleCard || titleCard.state === 'new' || titleCard.state === 'changed'} onClick={() => void thumbApproveAct('approve')}>Approve Video Kit</Button>}
+                {thumb?.state === 'approved' && <Button variant="ghost" disabled={thumbBusy || titleBusy} onClick={() => void thumbApproveAct('unapprove')}>Remove approval</Button>}
+                <span style={{ fontSize: 12, color: 'var(--ink3)' }}>One approval covers the thumbnail, title card and lower thirds. <a href={`/admin/events/${eventId}/session-videos?tab=kit`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the Video Kit</a> to review the lower thirds.</span>
+              </div>
+            )}
           </div>
         </StepCard>
 
         {/* ── Step 3: Name voices ───────────────────────────────────── */}
-        <StepCard n={3} active={active === 3} done={stepDone[3]} lockedBy={lockedBy(3)}
+        <StepCard n={DISP[3]} active={active === 3} done={stepDone[3]} lockedBy={lockedBy(3)} lockedText={lockedText(3)}
           title="Name voices" summary={tr?.named_at ? 'Named' : (video?.status === 'transcribed' ? 'Ready to name' : 'Waiting for transcript')}
           onToggle={() => toggle(3)}>
           {!tr ? (
@@ -828,7 +852,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         </StepCard>
 
         {/* ── Step 4: Title & description (edit + approve) ─────────── */}
-        <StepCard n={4} active={active === 4} done={stepDone[4]} lockedBy={lockedBy(4)}
+        <StepCard n={DISP[4]} active={active === 4} done={stepDone[4]} lockedBy={lockedBy(4)} lockedText={lockedText(4)}
           title="Title & description" summary={detail?.text ? `${isApproved ? 'Approved — ' : 'To approve — '}${selTitle ?? titles[0] ?? 'no title selected'}` : (video?.status === 'text_pending' ? 'Generating…' : 'Waiting for text generation')}
           onToggle={() => toggle(4)}>
           {!detail?.text ? (
@@ -917,7 +941,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         </StepCard>
 
         {/* ── Step 5: Lower-third cues ──────────────────────────── */}
-        <StepCard n={5} active={active === 5} done={stepDone[5]} lockedBy={lockedBy(5)}
+        <StepCard n={DISP[5]} active={active === 5} done={stepDone[5]} lockedBy={lockedBy(5)} lockedText={lockedText(5)}
           title="Lower-third check" summary={cuesConfirmed ? `${cueSummary.count} confirmed` : hasCues ? `${cueSummary.count} to check` : 'Ready to find moments'}
           onToggle={() => toggle(5)}>
           {!isApproved || !video ? (
@@ -929,8 +953,12 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
           )}
         </StepCard>
 
+        </>)}
+
+        {section === 'full' && (<>
+        {!prepareDone && <div style={{ fontSize: 13, padding: '10px 14px', border: '1.5px solid var(--amber)', borderRadius: 10, background: 'var(--card)' }}>Finish <strong>Prepare</strong> first — these steps open once it is done.</div>}
         {/* ── Step 6: Render & preview ──────────────────────────── */}
-        <StepCard n={6} active={active === 6} done={stepDone[6]} lockedBy={lockedBy(6)}
+        <StepCard n={DISP[6]} active={active === 6} done={stepDone[6]} lockedBy={lockedBy(6)} lockedText={lockedText(6)}
           title="Render & preview" summary={
             renderDone ? 'Final render done' :
             renderStatus === 'rendering' ? `Rendering final… ${renderPct(detail, 'render')}` :
@@ -1002,7 +1030,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         </StepCard>
 
         {/* ── Step 7: YouTube + approval ──────────────────────────── */}
-        <StepCard n={7} active={active === 7} done={stepDone[7]} lockedBy={lockedBy(7)}
+        <StepCard n={DISP[7]} active={active === 7} done={stepDone[7]} lockedBy={lockedBy(7)} lockedText={lockedText(7)}
           title="YouTube & approval" summary={approvalSummary(pub.st)}
           onToggle={() => toggle(7)}>
           {pub.err ? <div style={{ fontSize: 13, color: 'var(--red)' }}>{pub.err}</div>
@@ -1011,23 +1039,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
         </StepCard>
 
         {/* ── Step 8: Publish ───────────────────────────────────── */}
-        <StepCard n={8} active={active === 8} done={stepDone[8]} lockedBy={lockedBy(8)}
+        <StepCard n={DISP[8]} active={active === 8} done={stepDone[8]} lockedBy={lockedBy(8)} lockedText={lockedText(8)}
           title="Publish" summary={pub.st?.published ? 'Public on YouTube' : pub.st?.scheduled ? `Scheduled for ${pub.st.youtube.publishAt ? new Date(pub.st.youtube.publishAt).toLocaleString() : ''}` : 'Make it public on YouTube'}
           onToggle={() => toggle(8)}>
           {pub.st ? <PublishStep st={pub.st} act={pub.act} /> : <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Loading…</div>}
         </StepCard>
 
-        {/* ── Short clips (separate from the full video's approval and publishing) ── */}
-        {video && (
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '14px 16px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
-            <div style={{ flex: 1, minWidth: 240 }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Short clips</div>
-              <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.5 }}>The best moments of this session as vertical and wide shorts for YouTube Shorts, Reels and LinkedIn — teaser, captions, speaker framing. Needs the voices named and the cleaned video.</div>
-            </div>
-            <Button variant="ghost" href={`/admin/events/${eventId}/session-videos/${sessionId}/shorts`}>Open short clips →</Button>
-          </div>
-        )}
-
+        </>)}
+        </div>
       </div>
     </div>
   )
@@ -1104,8 +1123,20 @@ function RenderProgress({ detail, kind }: { detail: Detail | null; kind: 'render
   )
 }
 
-function StepCard({ n, title, active, done, lockedBy, summary, onToggle, children }: {
-  n: number; title: string; active: boolean; done: boolean; lockedBy: number | null; summary: string
+function SectionTab({ label, sub, done, ready, dim, selected, onClick, href }: { label: string; sub: string; done?: boolean; ready?: boolean; dim?: boolean; selected: boolean; onClick?: () => void; href?: string }) {
+  // Prepare: red until all done, then a green tick. The two outputs light up (teal) once they can start.
+  const tone = done ? 'var(--success)' : ready ? 'var(--teal-mid)' : 'var(--ink3)'
+  const box: React.CSSProperties = { display: 'grid', gap: 2, textAlign: 'left', padding: '11px 13px', borderRadius: 12, fontFamily: 'inherit', textDecoration: 'none', cursor: dim && !href && !onClick ? 'not-allowed' : 'pointer',
+    border: `1.5px solid ${selected ? 'var(--teal-mid)' : ready ? 'var(--teal-mid)' : 'var(--border-light)'}`, background: selected ? 'var(--surface)' : 'var(--card)', opacity: dim && !selected ? 0.65 : 1 }
+  const inner = (<>
+    <span style={{ fontSize: 14, fontWeight: 800, color: selected ? 'var(--teal-mid)' : 'var(--ink1)' }}>{done ? '✓ ' : ''}{label}{href ? ' →' : ''}</span>
+    <span style={{ fontSize: 12, color: tone, fontWeight: 600 }}>{sub}</span>
+  </>)
+  return href ? <a href={href} style={box}>{inner}</a> : <button type="button" onClick={onClick} disabled={!onClick} style={box}>{inner}</button>
+}
+
+function StepCard({ n, title, active, done, lockedBy, lockedText, summary, onToggle, children }: {
+  n: number; title: string; active: boolean; done: boolean; lockedBy: number | null; lockedText?: string; summary: string
   onToggle: () => void; children: React.ReactNode
 }) {
   // Done = green tick. Not done = red (still to do). Locked = red but dimmed, and it won't open until the step before it is done.
@@ -1113,14 +1144,14 @@ function StepCard({ n, title, active, done, lockedBy, summary, onToggle, childre
   const tone = done ? 'var(--success)' : 'var(--red)'
   return (
     <div style={{ border: `1.5px solid ${active && !locked ? 'var(--teal-mid)' : 'var(--border-light)'}`, borderRadius: 12, overflow: 'hidden', opacity: locked ? 0.6 : 1 }}>
-      <button type="button" onClick={onToggle} disabled={locked} title={locked ? `Finish step ${lockedBy} first` : undefined}
+      <button type="button" onClick={onToggle} disabled={locked} title={locked ? (lockedText ?? 'Finish the step before first') : undefined}
         style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '11px 14px', width: '100%', background: 'var(--card)', border: 'none', cursor: locked ? 'not-allowed' : 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
         <div style={{ width: 26, height: 26, borderRadius: '50%', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800,
           border: `2px solid ${tone}`, background: done ? 'var(--success)' : 'transparent', color: done ? 'white' : tone }}>
           {done ? '✓' : n}
         </div>
         <span style={{ fontSize: 14, fontWeight: 800, color: active && !locked ? 'var(--teal-mid)' : 'var(--ink1)' }}>{title}</span>
-        <span style={{ fontSize: 12, color: tone, marginLeft: 4, fontWeight: 600 }}>{locked ? `🔒 Finish step ${lockedBy} first` : summary}</span>
+        <span style={{ fontSize: 12, color: tone, marginLeft: 4, fontWeight: 600 }}>{locked ? `🔒 ${lockedText ?? 'Finish the step before first'}` : summary}</span>
         <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ink3)' }}>{locked ? '' : '▼'}</span>
       </button>
       {active && !locked && (
