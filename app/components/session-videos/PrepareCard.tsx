@@ -53,7 +53,8 @@ function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; fi
   const redo = jobs.find(j => j.kind === 'audio_prep' && (j.status === 'queued' || j.status === 'running'))
   const failed = !redo && jobs.find(j => j.kind === 'audio_prep')?.status === 'failed' ? jobs.find(j => j.kind === 'audio_prep') : null
   const cost = a.seconds ? `about $${audoDollars(a.seconds).toFixed(2)} for this ${Math.round(a.seconds / 60)}-minute video` : 'about $0.05 a minute'
-  const used = a.report?.used ?? null
+  // A video prepared before Studio audio existed has no report: its sound was made by the Standard chain (the only one then).
+  const used = a.report?.used ?? (firstPassDone ? 'standard' : null)
   const differs = a.mode !== null && used !== null && a.mode !== used
   const pill = (m: 'standard' | 'studio', label: string, sub: string) => (
     <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '7px 10px', borderRadius: 10, border: `1.5px solid ${a.mode === m ? 'var(--teal-mid)' : 'var(--border-light)'}`, cursor: a.busy || !!redo ? 'not-allowed' : 'pointer', flex: '1 1 220px', minWidth: 0 }}>
@@ -69,6 +70,7 @@ function AudioRow({ a, jobs, firstPassDone }: { a: AudioControl; jobs: Job[]; fi
         {pill('studio', 'Studio (Audo)', `Removes noise and echo for a dry, podcast sound. ${cost}.`)}
       </div>
       {a.mode === null && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Not chosen for this video: the server default applies{used ? ` (the last run used ${used === 'studio' ? 'Studio' : 'Standard'})` : ''}.</div>}
+      {!a.report && firstPassDone && <div style={{ fontSize: 12.5, color: 'var(--ink2)' }}>Sound so far: Standard (this video was prepared before Studio audio existed).</div>}
       {a.report && (
         <div style={{ fontSize: 12.5, color: a.report.fell_back ? 'var(--amber)' : 'var(--ink2)', overflowWrap: 'anywhere' }}>
           {a.report.fell_back ? `Studio was requested but Standard was used: ${a.report.reason ?? 'unknown reason'}.` : a.report.used === 'studio' ? `Last run: Studio audio, ${a.report.credits} credits (about $${(a.report.credits / 100).toFixed(2)}).` : 'Last run: Standard audio.'}
