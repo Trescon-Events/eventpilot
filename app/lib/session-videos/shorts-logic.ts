@@ -15,18 +15,18 @@ export type Sent = { i0: number; i1: number; a: number; b: number; voice: string
 export type CropKey = { t: number; x: number; y: number }
 export type Crop = { w: number; h: number; keys: CropKey[] }
 /** A stretch of the vertical picture: one crop (a face) or a split screen (two crops stacked). Times in the session. */
-export type Piece = { a: number; b: number; split: boolean; crops: Crop[]; who?: string[] }   // who: the people the picture shows (names matched to the speaker photos), when known
+export type Piece = { a: number; b: number; split: boolean; crops: Crop[]; who?: string[]; seen?: string[] }   // who: the people the 9:16 crop shows; seen: everyone whose face is in the camera's picture during this shot (what the 16:9 shows) — names matched to the speaker photos, when known
 export type Range = { a: number; b: number; pieces: Piece[] }
 export type NameTag = { name: string; role: string; t: number; dur?: number }
 
-/** Name tags for the VERTICAL picture, the same rule as the full video's lower thirds: the voice AND the picture must agree. A person is
+/** Name tags for a picture, `field` says which people it shows ('who' = the 9:16 crop, 'seen' = the whole camera picture of the 16:9). The same rule as the full video's lower thirds: the voice AND the picture must agree. A person is
     named only while THEY are on screen AND speaking (so a listener in a close-up never gets a tag, and never gets the speaker's). The tag
     starts 0.3 s into the first stretch where both hold and ends when the picture leaves them or after `maxSecs`; a stretch shorter than
     1.4 s is skipped; two tags never overlap (the second waits for the first, if its person is still shown). `speaking` = who is speaking when,
     on the main timeline. Times on the main timeline. */
-export function screenTags(ranges: Range[], offs: number[], known: Map<string, { name: string; role: string }>, maxSecs: number, speaking: Array<{ a: number; b: number; name: string }>): NameTag[] {
+export function screenTags(ranges: Range[], offs: number[], known: Map<string, { name: string; role: string }>, maxSecs: number, speaking: Array<{ a: number; b: number; name: string }>, field: 'who' | 'seen' = 'who'): NameTag[] {
   const segs: Array<{ a: number; b: number; people: string[] }> = []
-  ranges.forEach((r, ri) => { for (const p of r.pieces) { const a = offs[ri] + (p.a - r.a), b = offs[ri] + (p.b - r.a); if (b > a) segs.push({ a, b, people: [...new Set((p.who ?? []).map(n => n.toLowerCase()).filter(n => known.has(n)))] }) } })
+  ranges.forEach((r, ri) => { for (const p of r.pieces) { const a = offs[ri] + (p.a - r.a), b = offs[ri] + (p.b - r.a); if (b > a) segs.push({ a, b, people: [...new Set(((field === 'seen' ? (p.seen ?? p.who) : p.who) ?? []).map(n => n.toLowerCase()).filter(n => known.has(n)))] }) } })
   const cands: Array<{ key: string; t: number; end: number }> = []
   for (const key of known.keys()) {
     const runs: Array<{ a: number; b: number }> = []

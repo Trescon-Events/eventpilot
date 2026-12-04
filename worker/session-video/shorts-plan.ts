@@ -205,14 +205,6 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
           if (ws.length) lines.push({ id: `m${si}_${ri}`, part: 'main', words: ws.map(w => ({ w: w.w, a: +toShort(ri, Math.max(w.a, r.a)).toFixed(3), b: +toShort(ri, Math.min(w.b, r.b)).toFixed(3) })) })
         }
       })
-      // name tags. 16:9 shows everyone, so it names whoever speaks (the first time each person speaks in the main clip)
-      const tagsWide: NameTag[] = []
-      for (const person of speakers) {
-        for (const [ri, r] of ranges.entries()) {
-          const i = words.findIndex((w, k) => w.a >= r.a && w.a < r.b && speakerAt(k) === person.name)
-          if (i >= 0) { const t = offs[ri] + (words[i].a - r.a); if (t < mainDur - 3) tagsWide.push({ name: person.name, role: [person.title, person.company].filter(Boolean).join(', '), t: Math.max(0.5, t + 0.3) }); break }
-        }
-      }
       // 9:16 follows the crop, so it names whoever is ON SCREEN (a listener in a close-up gets their own tag, not the speaker's)
       const known = new Map(speakers.map(s => [s.name.toLowerCase(), { name: s.name, role: [s.title, s.company].filter(Boolean).join(', ') }] as const))
       const speaking: Array<{ a: number; b: number; name: string }> = []
@@ -222,6 +214,9 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
         if (last && last.name === nm && a - last.b < 0.6) last.b = b; else speaking.push({ a, b, name: nm })
       }))
       const tags = screenTags(ranges, offs, known, cfg.tag_secs, speaking)
+      // 16:9 is the camera's own picture, so a person is named while they are IN that picture and speaking. If the camera never shows the moderator
+      // (a single camera on the guest), she is not named over the guest's face.
+      const tagsWide = screenTags(ranges, offs, known, cfg.tag_secs, speaking, 'seen')
       const split: Array<[number, number]> = [
         ...teaser.pieces.filter(x => x.split).map(x => [x.a - ta, x.b - ta] as [number, number]),
         ...ranges.flatMap((r, ri) => r.pieces.filter(x => x.split).map(x => [toShort(ri, x.a), toShort(ri, x.b)] as [number, number])),

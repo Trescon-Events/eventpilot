@@ -331,7 +331,7 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (coverOpen) setCoverOpen(false); else onClose() } }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose, coverOpen])
 
   const activeId = lines.find(l => l.words.length && now >= l.words[0].a - 0.05 && now <= l.words[l.words.length - 1].b + 0.3)?.id
-  useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeId])
+  useEffect(() => { if (/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName ?? '')) return; activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeId])   // not while the producer is typing (the column is one scroll now)
   const vert = fmt === '9x16'
 
   return (
@@ -357,13 +357,15 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
           <div style={{ fontSize: 11.5, color: 'var(--ink4)', lineHeight: 1.5 }}>Captions here are drawn live, exactly as they will be burned into the HD file — your corrections show straight away.</div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateRows: 'auto auto auto 1fr auto', gap: 10, minHeight: 0, maxHeight: 'calc(94vh - 36px)' }}>
+        <div style={{ display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr) auto', gap: 10, minHeight: 0, maxHeight: 'calc(94vh - 36px)' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input value={title} onChange={e => { setTitle(e.target.value); queueSave(texts, e.target.value) }} aria-label="Title"
               style={{ flex: 1, fontSize: 16, fontWeight: 800, color: 'var(--ink)', border: '1px solid transparent', borderRadius: 8, padding: '6px 8px', background: 'var(--surface)', fontFamily: 'inherit' }} />
             <span style={{ fontSize: 12, color: saveState === 'error' ? 'var(--red)' : 'var(--ink3)', width: 90, textAlign: 'right' }}>{saveState === 'saved' ? 'All saved' : saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved!' : 'Editing…'}</span>
             <Button variant="ghost" onClick={onClose}>Close</Button>
           </div>
+          {/* everything between the title and the download buttons scrolls as ONE column (title stays on top, downloads stay at the bottom) */}
+          <div style={{ overflowY: 'auto', display: 'grid', gap: 10, alignContent: 'start', minHeight: 0, paddingRight: 6 }}>
           <div style={{ display: 'grid', gap: 4 }}>
             <Findings list={s.text_findings?.title} />
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -410,7 +412,7 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
               </div>
             )
           })()}
-          <div style={{ overflowY: 'auto', display: 'grid', gap: 4, alignContent: 'start', paddingRight: 4, minHeight: 0 }}>
+          <div style={{ display: 'grid', gap: 4, alignContent: 'start' }}>
             <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)', padding: '4px 0' }}>CAPTIONS — click a time to jump there; type to correct a word</div>
             {s.captions.map(l => {
               const t0 = l.words[0]?.a ?? 0, active = l.id === activeId
@@ -425,6 +427,7 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
                 </div>
               )
             })}
+          </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--border-light)', paddingTop: 10 }}>
             {(['9x16', '16x9'] as Fmt[]).map(f => (

@@ -53,6 +53,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   const [detail, setDetail] = useState<Detail | null>(null)
   const [thumb, setThumb] = useState<ThumbSess | null>(null)
   const [thumbMissing, setThumbMissing] = useState<string[]>([])
+  const [thumbLoad, setThumbLoad] = useState<'loading' | 'ok' | 'error'>('loading')
   const [titleCard, setTitleCard] = useState<{ state: string; png_url: string | null } | null>(null)
   const [thumbCanEdit, setThumbCanEdit] = useState(false)
 
@@ -134,14 +135,15 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
   }, [eventId])
 
   const loadThumb = useCallback(async () => {
-    const r = await fetch(`/api/events/thumbnails?event_id=${eventId}`, { cache: 'no-store' })
-    const j = await r.json().catch(() => null) as { sessions: ThumbSess[]; missing?: string[]; can_edit?: boolean; title_cards?: { sessions: Array<{ id: string; state: string; png_url: string | null }> } } | null
-    if (r.ok && j) {
+    const r = await fetch(`/api/events/thumbnails?event_id=${eventId}`, { cache: 'no-store' }).catch(() => null)
+    const j = r ? await r.json().catch(() => null) as { sessions: ThumbSess[]; missing?: string[]; can_edit?: boolean; title_cards?: { sessions: Array<{ id: string; state: string; png_url: string | null }> } } | null : null
+    if (r?.ok && j) {
+      setThumbLoad('ok')
       setThumb((j.sessions ?? []).find(s => s.id === sessionId) ?? null)
       setTitleCard(j.title_cards?.sessions.find(s => s.id === sessionId) ?? null)
       setThumbMissing(j.missing ?? [])
       setThumbCanEdit(!!j.can_edit)
-    }
+    } else setThumbLoad(prev => prev === 'ok' ? 'ok' : 'error')   // a failed load is said as such, never shown as "Not generated"
   }, [eventId, sessionId])
 
   const reloading = useRef(false)
@@ -685,7 +687,7 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
 
         {/* ── Step 1: Thumbnail ─────────────────────────────────────── */}
         <StepCard n={DISP[1]} active={active === 1} done={stepDone[1]} lockedBy={lockedBy(1)} lockedText={lockedText(1)}
-          title="Video kit" summary={thumb ? `${THUMB_LABEL[thumb.state]} — thumbnail, title card, lower thirds` : 'Not generated'}
+          title="Video kit" summary={thumb ? `${THUMB_LABEL[thumb.state]} — thumbnail, title card, lower thirds` : thumbLoad === 'loading' ? 'Loading…' : thumbLoad === 'error' ? 'Could not load the kit — reload the page' : 'Not generated'}
           onToggle={() => toggle(1)}>
           <div style={{ display: 'grid', gap: 12 }}>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -1124,15 +1126,17 @@ function RenderProgress({ detail, kind }: { detail: Detail | null; kind: 'render
 }
 
 function SectionTab({ label, sub, done, ready, dim, selected, onClick, href }: { label: string; sub: string; done?: boolean; ready?: boolean; dim?: boolean; selected: boolean; onClick?: () => void; href?: string }) {
-  // Prepare: red until all done, then a green tick. The two outputs light up (teal) once they can start.
+  // The SELECTED section is the one thing that is filled in (tinted, thick teal edge on the left, bold). "Ready"/"done" are only said in words and a coloured
+  // dot on the second line, never with a border, so the two can't be mistaken for each other.
   const tone = done ? 'var(--success)' : ready ? 'var(--teal-mid)' : 'var(--ink3)'
   const box: React.CSSProperties = { display: 'grid', gap: 2, textAlign: 'left', padding: '11px 13px', borderRadius: 12, fontFamily: 'inherit', textDecoration: 'none', cursor: dim && !href && !onClick ? 'not-allowed' : 'pointer',
-    border: `1.5px solid ${selected ? 'var(--teal-mid)' : ready ? 'var(--teal-mid)' : 'var(--border-light)'}`, background: selected ? 'var(--surface)' : 'var(--card)', opacity: dim && !selected ? 0.65 : 1 }
+    border: '1.5px solid var(--border-light)', borderLeft: `5px solid ${selected ? 'var(--teal-mid)' : 'transparent'}`,
+    background: selected ? 'color-mix(in srgb, var(--teal-mid) 20%, var(--card))' : 'var(--card)', boxShadow: selected ? '0 0 0 1.5px var(--teal-mid)' : 'none', opacity: dim && !selected ? 0.65 : 1 }
   const inner = (<>
-    <span style={{ fontSize: 14, fontWeight: 800, color: selected ? 'var(--teal-mid)' : 'var(--ink1)' }}>{done ? '✓ ' : ''}{label}{href ? ' →' : ''}</span>
-    <span style={{ fontSize: 12, color: tone, fontWeight: 600 }}>{sub}</span>
+    <span style={{ fontSize: 14, fontWeight: selected ? 900 : 700, color: selected ? 'var(--teal-mid)' : 'var(--ink1)' }}>{done ? '✓ ' : ''}{label}{href ? ' →' : ''}</span>
+    <span style={{ fontSize: 12, color: tone, fontWeight: 600 }}>{ready && !done ? '● ' : ''}{sub}</span>
   </>)
-  return href ? <a href={href} style={box}>{inner}</a> : <button type="button" onClick={onClick} disabled={!onClick} style={box}>{inner}</button>
+  return href ? <a href={href} style={box}>{inner}</a> : <button type="button" onClick={onClick} disabled={!onClick} aria-current={selected ? 'page' : undefined} style={box}>{inner}</button>
 }
 
 function StepCard({ n, title, active, done, lockedBy, lockedText, summary, onToggle, children }: {

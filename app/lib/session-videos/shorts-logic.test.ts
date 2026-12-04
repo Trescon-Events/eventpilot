@@ -107,3 +107,12 @@ test('screenTags: a person who answers on screen is tagged when they start speak
   assert.ok(tags[0].t >= 3.3 && tags[1].t >= tags[0].t + tags[0].dur!, 'the second tag waits for the first')
   assert.deepEqual(screenTags(ranges, [0], known, 4, []), [], 'nobody speaking, nobody tagged')
 })
+
+test('screenTags (16:9, field seen): a moderator the camera never shows is not named over the guest; both are named when both are in the picture', () => {
+  const known = new Map([['farah', { name: 'Farah', role: 'Moderator' }], ['saad', { name: 'Saad', role: 'CEO' }]])
+  const speaking = [{ a: 0, b: 8, name: 'Saad' }, { a: 8, b: 16, name: 'Farah' }]
+  const guestOnly = [{ a: 100, b: 116, pieces: [{ a: 100, b: 116, split: false, crops: [], who: ['Saad'], seen: ['Saad'] }] }]
+  assert.deepEqual(screenTags(guestOnly, [0], known, 4, speaking, 'seen').map(t => t.name), ['Saad'])
+  const both = [{ a: 100, b: 116, pieces: [{ a: 100, b: 116, split: false, crops: [], who: ['Saad'], seen: ['Saad', 'Farah'] }] }]
+  assert.deepEqual(screenTags(both, [0], known, 4, speaking, 'seen').map(t => t.name), ['Saad', 'Farah'])
+})

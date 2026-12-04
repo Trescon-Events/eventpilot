@@ -77,6 +77,7 @@ export async function layoutRange(ctx: LayoutCtx, p0: number, p1: number): Promi
   shots.forEach(([a, b], si) => {
     const fs = samples[si].map(t => ({ t, faces: ctx.faces.get(t.toFixed(2)) ?? [] }))
     const multi = fs.filter(f => f.faces.length >= 2).length * 2 > fs.length
+    const seen = [...new Set(fs.flatMap(f => f.faces.map(x => x.name)).filter(Boolean))]   // everyone in the camera's picture during this shot
     const exch = changes.some(t => t > a - 1.5 && t < b + 1.5)
     if (ctx.cfg.split_enabled && multi && b - a >= ctx.cfg.split_min_shot && (exch || b - a >= ctx.cfg.split_long_wide)) {
       const involved = new Set<string>()
@@ -84,7 +85,7 @@ export async function layoutRange(ctx: LayoutCtx, p0: number, p1: number): Promi
       const faces = fs.find(f => f.faces.length >= 2)!.faces
       const named = faces.filter(f => involved.has(f.name.toLowerCase()))
       const pair = [...named, ...bigFirst(faces).filter(f => !named.includes(f))].slice(0, 2).sort((x, y) => x.box[1] - y.box[1])
-      out.push({ a, b, split: true, who: pair.map(f => f.name), crops: pair.map(face => { const c = around(face, 1080 / 960, 2.5, 240, 0.42); return { w: c.w, h: c.h, keys: [{ t: 0, x: c.x, y: c.y }] } }) })
+      out.push({ a, b, split: true, who: pair.map(f => f.name), seen, crops: pair.map(face => { const c = around(face, 1080 / 960, 2.5, 240, 0.42); return { w: c.w, h: c.h, keys: [{ t: 0, x: c.x, y: c.y }] } }) })
       return
     }
     const sub = [a, ...changes.filter(t => t > a + 0.8 && t < b - 0.8), b]
@@ -106,9 +107,9 @@ export async function layoutRange(ctx: LayoutCtx, p0: number, p1: number): Promi
       // who the picture shows in this stretch: the face the crop follows most often
       const counts = new Map<string, number>(); for (const n of shown) counts.set(n, (counts.get(n) ?? 0) + 1)
       const who = [...counts.entries()].sort((p, q) => q[1] - p[1])[0]?.[0]
-      if (!keys.length) { const prev = out[out.length - 1]; out.push({ a: sa, b: sb, split: false, crops: prev && !prev.split ? prev.crops : [{ w: 608, h: 1080, keys: [{ t: 0, x: 656, y: 0 }] }], ...(prev && !prev.split && prev.who ? { who: prev.who } : {}) }); continue }
+      if (!keys.length) { const prev = out[out.length - 1]; out.push({ a: sa, b: sb, split: false, crops: prev && !prev.split ? prev.crops : [{ w: 608, h: 1080, keys: [{ t: 0, x: 656, y: 0 }] }], ...(prev && !prev.split && prev.who ? { who: prev.who } : {}), seen }); continue }
       if (!own.length) keys.splice(1)
-      out.push({ a: sa, b: sb, split: false, ...(who ? { who: [who] } : {}), crops: [{ w, h, keys: keys.map(q => ({ t: q.t, x: Math.round(clamp(q.x - w / 2, 0, SRC_W - w)), y: Math.round(clamp(q.y - h * 0.36, 0, SRC_H - h)) })) }] })
+      out.push({ a: sa, b: sb, split: false, ...(who ? { who: [who] } : {}), seen, crops: [{ w, h, keys: keys.map(q => ({ t: q.t, x: Math.round(clamp(q.x - w / 2, 0, SRC_W - w)), y: Math.round(clamp(q.y - h * 0.36, 0, SRC_H - h)) })) }] })
     }
   })
   return out
