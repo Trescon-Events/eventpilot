@@ -9,6 +9,7 @@ import { enqueueJob, PIPELINE_KINDS, type JobKind } from './jobs'
 import { checkChapters, cleanTags, eventFigureHits, titleProblems, unresolvedPlaceholders, voiceSummaries, suggestSessions, type Chapter, type Segment, type VoiceRow } from './logic'
 import { sessionSpeakers } from './speakers'
 import { abortMultipart, completeMultipart, deleteObject, deletePrefix, keysFor, videoPrefix, listParts, presignGet, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
+import { playlistStatus } from './playlists'
 import { cuesFingerprint, loadCues } from './cues'
 import { getKit } from './kit'
 import { deleteVideo, eventChannel, tokenFor } from './youtube'
@@ -245,6 +246,9 @@ export async function requestTextPack(eventId: string, id: string) {
   if (!v.agenda_session_id) throw new VideoError('Pick the agenda session first.')
   const { data: t } = await supabaseAdmin.from('session_video_transcripts').select('voices_named_at').eq('session_video_id', id).maybeSingle()
   if (!t?.voices_named_at) throw new VideoError('Name the voices first (choose "Not a speaker" for anyone who is not on the panel).', 409)
+  // The description carries the link to the stage's playlist, so the playlist must exist and be chosen BEFORE the text is written (the link is filled in then).
+  const pl = await playlistStatus(eventId, v.agenda_session_id)
+  if (!pl.ok) throw new VideoError(`Set the YouTube playlist for ${pl.group ?? 'this session'} first (Session Videos → YouTube), then generate the text.`, 409)
   await supabaseAdmin.from('session_videos').update({ status: 'text_pending', error: null, updated_at: new Date().toISOString() }).eq('id', id)
   await enqueueJob(id, 'text_pack')
 }
@@ -438,5 +442,6 @@ export async function videoDetail(eventId: string, id: string) {
     text: text ?? null,
     thumbnail: thumb ? { png_url: thumb.image_png_path as string | null, jpg_url: thumb.image_jpg_path as string | null, approved: thumb.status === 'approved' } : null,
     footer_approved: !!text && (text.findings as { footer?: string } | null)?.footer === 'ok',
+    playlist: await playlistStatus(eventId, v.agenda_session_id),
   }
 }

@@ -39,6 +39,28 @@ export async function resolvePlaylist(eventId: string, agendaSessionId: string |
   return ev?.default_playlist_id ? { id: ev.default_playlist_id as string, title: (ev.default_playlist_title as string | null) ?? null, source: 'event' } : null
 }
 
+/** "Day 2 · 3 Nov · Plenary 1": the day and stage a session's playlist is chosen by (the same words as the Session Videos → YouTube tab). */
+export async function describePlaylistGroup(eventId: string, agendaSessionId: string): Promise<string> {
+  const tz = await eventTz(eventId)
+  const [{ data: s }, { data: all }] = await Promise.all([
+    supabaseAdmin.from('event_agenda_sessions').select('start_timestamp, track_id').eq('id', agendaSessionId).maybeSingle(),
+    supabaseAdmin.from('event_agenda_sessions').select('start_timestamp').eq('event_id', eventId).eq('session_type', 'speaker_session'),
+  ])
+  const day = localDay((s?.start_timestamp as string | null) ?? null, tz)
+  const days = [...new Set((all ?? []).map(x => localDay(x.start_timestamp as string | null, tz)))].sort()
+  let stage = 'No stage'
+  if (s?.track_id) { const { data: t } = await supabaseAdmin.from('event_agenda_tracks').select('name').eq('id', s.track_id as string).maybeSingle(); stage = (t?.name as string | undefined) ?? 'Unknown stage' }
+  const nice = day === 'undated' ? 'No date' : `Day ${days.indexOf(day) + 1} · ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`
+  return `${nice} · ${stage}`
+}
+
+/** For the Name voices step: is a playlist set for this session's day and stage (or a fallback), which, and where to set it. */
+export async function playlistStatus(eventId: string, agendaSessionId: string | null): Promise<{ ok: boolean; id: string | null; title: string | null; source: 'session' | 'stage' | 'event' | null; group: string | null }> {
+  if (!agendaSessionId) return { ok: false, id: null, title: null, source: null, group: null }
+  const [pl, group] = await Promise.all([resolvePlaylist(eventId, agendaSessionId), describePlaylistGroup(eventId, agendaSessionId)])
+  return { ok: !!pl, id: pl?.id ?? null, title: pl?.title ?? null, source: pl?.source ?? null, group }
+}
+
 export type SettingsGroup = {
   key: string; day: string; dayLabel: string; trackId: string | null; trackName: string
   playlist: PlaylistRef | null

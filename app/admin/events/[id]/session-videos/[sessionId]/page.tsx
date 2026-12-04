@@ -28,6 +28,7 @@ type Detail = {
   text: TextRec | null
   thumbnail: { png_url: string | null; jpg_url: string | null; approved: boolean } | null
   footer_approved: boolean
+  playlist?: { ok: boolean; id: string | null; title: string | null; source: 'session' | 'stage' | 'event' | null; group: string | null }
 }
 type ListVideo = { id: string; status: string; agenda_session_id: string | null; source_ref: string | null; size_bytes: number | null; bytes_transferred: number | null; drive_file_id: string | null; error: string | null }
 type SessItem = { id: string; title: string; content_type: string | null; speakers: string[] }
@@ -804,8 +805,20 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                 )
               })}
 
+              {detail?.playlist && (detail.playlist.ok ? (
+                <div style={{ fontSize: 12.5, color: 'var(--ink2)', display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                  <span style={{ color: 'var(--success)', fontWeight: 800 }}>✓ YouTube playlist set</span>
+                  <span>{detail.playlist.title ?? detail.playlist.id}{detail.playlist.group ? ` (${detail.playlist.group})` : ''}. Its link goes into the description.</span>
+                  {detail.playlist.source === 'event' && <span style={{ color: 'var(--amber)' }}>This is the event&apos;s general playlist: no playlist is set for this stage.</span>}
+                </div>
+              ) : (
+                <div role="alert" style={{ display: 'grid', gap: 8, padding: '10px 14px', borderRadius: 10, border: '1.5px solid var(--amber)', fontSize: 13, color: 'var(--ink)' }}>
+                  <div><b>Set the YouTube playlist first.</b> The description links to the playlist for {detail.playlist.group ?? 'this session'}, so it has to exist before the text is written. Choose it under Session Videos → YouTube, then come back here: the button below unlocks by itself.</div>
+                  <div><Button variant="teal" href={`/admin/events/${eventId}/session-videos?tab=youtube`}>Open YouTube playlists</Button></div>
+                </div>
+              ))}
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button variant="teal" disabled={!voicesComplete || voiceSaving} onClick={() => void saveVoicesAndRequest()}>
+                <Button variant="teal" disabled={!voicesComplete || voiceSaving || (!!detail?.playlist && !detail.playlist.ok)} onClick={() => void saveVoicesAndRequest()}>
                   {voiceSaving ? 'Saving…' : tr.named_at ? 'Re-save & regenerate text →' : 'Save & generate text →'}
                 </Button>
                 {!voicesComplete && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Assign each voice or mark "Not a speaker"</span>}
@@ -824,8 +837,9 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
             </div>
           ) : (
             <div style={{ display: 'grid', gap: 16 }}>
-              {/* Titles */}
-              <div>
+              {/* Titles on the left, description on the right (stacked on a narrow screen) */}
+              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div style={{ flex: '1 1 340px', minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>YouTube titles <span style={{ fontWeight: 400, color: 'var(--ink3)', fontSize: 12 }}>(select one to use)</span></div>
                 <div style={{ display: 'grid', gap: 8 }}>
                   {titles.map((t, i) => (
@@ -851,13 +865,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
               </div>
 
               {/* Description */}
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 6 }}>Description</div>
+              <div style={{ flex: '2 1 480px', minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 10 }}>Description</div>
                 <textarea value={desc}
                   onChange={e => { setDesc(e.target.value); setTextEdited(true) }}
-                  rows={10}
+                  rows={16}
                   style={{ width: '100%', fontSize: 15, lineHeight: 1.65, padding: '10px 12px', border: '1px solid var(--border-light)', borderRadius: 8, background: 'var(--surface)', fontFamily: 'inherit', color: 'var(--ink1)', resize: 'vertical', boxSizing: 'border-box' }}
                 />
+              </div>
               </div>
 
               {/* Findings */}
@@ -870,6 +885,13 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                   </div>
                 ) : null
               })()}
+
+              {desc.includes('{playlist_link}') && detail.playlist?.id && (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Button variant="teal" onClick={() => { setDesc(d => d.split('{playlist_link}').join(`https://www.youtube.com/playlist?list=${detail.playlist!.id}`)); setTextEdited(true) }}>Insert the playlist link</Button>
+                  <span style={{ fontSize: 12, color: 'var(--ink3)' }}>This text was written before the playlist was set. This puts the link of {detail.playlist.title ?? 'the playlist'} where the placeholder is; then press Save.</span>
+                </div>
+              )}
 
               {!detail.footer_approved && (
                 <div style={{ fontSize: 12.5, color: 'var(--amber)' }}>Note: the YouTube footer in the description may need a final review.</div>

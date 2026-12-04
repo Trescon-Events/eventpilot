@@ -5,7 +5,8 @@ import { getCopyItem, referenceForTools } from '@/app/lib/content/copy-library'
 import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
 import { validateText, type ValidationFinding } from '@/app/lib/content/validate'
 import { logJob, type Job } from '@/app/lib/session-videos/jobs'
-import { buildDescription, checkChapters, cleanTags, eventFigureHits, titleProblems, transcriptForPrompt, unresolvedPlaceholders, type Chapter, type Segment, type VoiceRow } from '@/app/lib/session-videos/logic'
+import { resolvePlaylist } from '@/app/lib/session-videos/playlists'
+import { buildDescription, checkChapters, fillPlaylistLink, cleanTags, eventFigureHits, titleProblems, transcriptForPrompt, unresolvedPlaceholders, type Chapter, type Segment, type VoiceRow } from '@/app/lib/session-videos/logic'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 import { shortNameHits } from '@/app/lib/content/copy-event-name'
 
@@ -108,10 +109,13 @@ export async function runTextPack(job: Job): Promise<void> {
     supabaseAdmin.from('events').select('name, public_name, public_dates_display, public_venue_display').eq('id', eventId).single(), getCopyItem(eventId, 'youtube_footer'),
   ])
   const segments = t.segments as Segment[]
+  // {playlist_link} in the event footer becomes the real link of this stage's playlist right now (the producer sets the playlist before this step).
+  const playlist = await resolvePlaylist(eventId, v.agenda_session_id as string)
+  const footerFilled = footer?.text?.trim() ? { ...footer, text: fillPlaylistLink(footer.text, playlist?.id ?? null) } : null
   const r = await generatePack({
     eventName: (ev?.public_name as string | null) || (ev?.name as string | null) || '', dates: (ev?.public_dates_display as string | null) ?? null, venue: (ev?.public_venue_display as string | null) ?? null,
     sessionTitle: String(ses?.title ?? ''), contentType: (ses?.content_type as string | null) ?? null, speakers, docBlock: ref.docBlock, noteBlock: ref.noteBlock, rules,
-    segments, voices: t.voices as VoiceRow[], durationS: (v.duration_s as number | null) ?? (segments.at(-1)?.end ?? 0), footer: footer?.text?.trim() ? footer : null,
+    segments, voices: t.voices as VoiceRow[], durationS: (v.duration_s as number | null) ?? (segments.at(-1)?.end ?? 0), footer: footerFilled,
   }, m => logJob(job.id, m))
   await supabaseAdmin.from('session_video_text').upsert({
     session_video_id: v.id, titles: r.pack.titles, selected_title: r.pack.titles[0], description_working: r.description, description_approved: null, chapters: r.chapters, tags: r.pack.tags,
