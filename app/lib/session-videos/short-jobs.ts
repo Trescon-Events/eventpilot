@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
    'export' burns the current captions onto a stored master — the fast path after a caption edit. Any worker replica claims them, so a
    session's shorts render side by side. Same claim / heartbeat / requeue rules as video_jobs. */
 
-export type ShortJob = { id: string; short_id: string; kind: 'render' | 'export' | 'cover'; format: '9x16' | '16x9' | null; rev: number | null; attempts: number }
+export type ShortJob = { id: string; short_id: string; kind: 'render' | 'export' | 'cover' | 'publish'; format: '9x16' | '16x9' | null; rev: number | null; attempts: number; publication_id?: string | null }
 const MAX_ATTEMPTS = 2, STALE_MS = 5 * 60 * 1000
 const dup = (e: { code?: string; message?: string } | null) => !!e && (e.code === '23505' || /duplicate key|uq_short_jobs_one_queued/.test(e.message ?? ''))
 
@@ -44,7 +44,7 @@ export async function claimNextShortJob(kind?: ShortJob['kind']): Promise<ShortJ
   for (const next of [...queued.filter(r => r.kind !== 'render'), ...renders]) {
     const now = new Date().toISOString()
     const { data: got } = await supabaseAdmin.from('short_jobs').update({ status: 'running', started_at: now, heartbeat_at: now }).eq('id', next.id).eq('status', 'queued')
-      .select('id, short_id, kind, format, rev, attempts').maybeSingle()
+      .select('id, short_id, kind, format, rev, attempts, publication_id').maybeSingle()
     if (!got) continue
     await supabaseAdmin.from('short_jobs').update({ attempts: (got.attempts as number) + 1 }).eq('id', got.id)
     return { ...(got as ShortJob), attempts: (got.attempts as number) + 1 }
@@ -63,6 +63,7 @@ export async function failShortJob(job: ShortJob, message: string): Promise<'req
     if (!dup(error)) return 'requeued'
   }
   await supabaseAdmin.from('short_jobs').update({ status: 'failed', error: msg, finished_at: new Date().toISOString() }).eq('id', job.id)
+  if (job.kind === 'publish' && job.publication_id) await supabaseAdmin.from('short_publications').update({ status: 'failed', error: msg, updated_at: new Date().toISOString() }).eq('id', job.publication_id)
   if (job.kind === 'render') await supabaseAdmin.from('session_video_shorts').update({ status: 'failed', error: msg, updated_at: new Date().toISOString() }).eq('id', job.short_id)
   return 'failed'
 }

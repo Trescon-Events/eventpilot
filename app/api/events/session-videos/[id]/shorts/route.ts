@@ -8,6 +8,7 @@ import { applyCaptionEdits, mergeShortsConfig, type CapLine, type ShortPlan } fr
 import { checkShortText, writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
 import { senderFor } from '@/app/lib/badges/client-approval'
+import { advancePublications, cancelPublication, publicationsFor, publishChannels, publishShort, PublishError, type PublishInput } from '@/app/lib/session-videos/shorts-publish'
 import { sendShortsRound, setShortsExempt, shortsApprovalState, ShortsApprovalError, withdrawShortsRound, type Layer } from '@/app/lib/session-videos/shorts-approval'
 
 /* Short clips of one session video. Permission sae.videos.manage. Nothing here publishes anything.
@@ -22,7 +23,9 @@ import { sendShortsRound, setShortsExempt, shortsApprovalState, ShortsApprovalEr
    POST { event_id, action: 'cover', short_id, cover_title, cover_keyword } → new cover text; both covers are redrawn on the kept frame
    POST { event_id, action: 'retry', short_id }    → render a failed short again
    POST { event_id, action: 'shortlist', short_id, on }                       → shortlist a clip for approval
-   POST { event_id, action: 'send_round' | 'withdraw' | 'exempt', layer, ids?, message?, on? } → approval rounds (shorts-approval.ts) */
+   POST { event_id, action: 'send_round' | 'withdraw' | 'exempt', layer, ids?, message?, on? } → approval rounds (shorts-approval.ts)
+   POST { event_id, action: 'publish', short_id, channels: [{kind,id,caption,title?,format?:'9x16'|'16x9'}], schedule_at? } → publish an APPROVED clip (HD, 9:16 by default) to the chosen channels (shorts-publish.ts)
+   POST { event_id, action: 'cancel_publication', publication_id } → cancel one that has not gone out yet */
 
 const UUID = /^[0-9a-f-]{36}$/i
 type Fmt = '9x16' | '16x9'
@@ -81,14 +84,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         cover_busy: !!cj && cj.status !== 'failed', cover_error: cj?.status === 'failed' ? (cj.error as string) : null,
       }
     }))
-    const approval = await shortsApprovalState(eventId, id)
+    await advancePublications(eventId, id).catch(() => undefined)
+    const [approval, pubs, pc] = await Promise.all([shortsApprovalState(eventId, id), publicationsFor(id), publishChannels(eventId)])
     return NextResponse.json({
-      approval,
+      approval, publish: { channels: pc.channels, problems: pc.problems, publications: pubs },
       status: (v.shorts_status as string | null) ?? null, error: (v.shorts_error as string | null) ?? null, not_ready: await readiness(v),
       plan_job: planJob ? { status: planJob.status, error: planJob.error, created_at: planJob.created_at, started_at: planJob.started_at ?? null, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-40) } : null,
       style: { accent: cfg.accent, panel: cfg.panel }, template_saved: !!st?.shorts_config, shorts,
     })
-  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError ? e.status : 500 }) }
+  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError || e instanceof PublishError ? e.status : 500 }) }
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -118,6 +122,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       await supabaseAdmin.from('session_videos').update({ shorts_status: count ? 'ready' : null, shorts_error: null, updated_at: now }).eq('id', id)
       return NextResponse.json({ ok: true, stopped_renders: ids.length })
     }
+    if (b.action === 'cancel_publication') { await cancelPublication(eventId, String(b.publication_id ?? '')); return NextResponse.json({ ok: true }) }
     const layer: Layer | null = b.layer === 'internal' || b.layer === 'client' ? b.layer : null
     if (b.action === 'send_round') {
       if (!layer) throw new VideoError('layer required')
@@ -148,6 +153,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const { data: out } = await supabaseAdmin.from('session_video_shorts').select('title, summary').eq('id', shortId).single()
       const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
       return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(String(out?.title ?? ''), (out?.summary as string | null) ?? null, rules) } })
+    }
+    if (b.action === 'publish') {
+      const r = await publishShort(eventId, id, String(b.short_id ?? ''), { channels: b.channels as PublishInput['channels'], scheduleAt: typeof b.schedule_at === 'string' ? b.schedule_at : null }, (await senderFor(a.session.sid)).name ?? null)
+      return NextResponse.json({ ok: true, ...r })
     }
     if (b.action === 'export') {
       const f = b.format === '16x9' ? '16x9' : '9x16'
@@ -188,6 +197,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return NextResponse.json({ ok: true })
     }
     throw new VideoError('Unknown action.')
-  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError ? e.status : 500 }) }
+  } catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: e instanceof VideoError || e instanceof ShortsApprovalError || e instanceof PublishError ? e.status : 500 }) }
 }
 

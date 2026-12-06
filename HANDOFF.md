@@ -11,6 +11,15 @@ Railway's auto-deploy silently stopped working from **2026-07-17 to 2026-07-21**
 
 ---
 
+## Short clips: publishing to Instagram / LinkedIn / X / YouTube (6 Dec 2026) — Claude Code with Madhu. PUSHED to main
+
+Approved clips can now be published from the clip editor (Publish panel, under the review block). Manual only: pick channels (all ticked by default), edit the text per channel, choose vertical 9:16 or wide 16:9 per channel (default 9:16), post now or schedule in the event's clock. A clip needs BOTH approval layers approved or "Not required", and unchanged since approval.
+- Code: `app/lib/session-videos/shorts-publish.ts` (+ `shorts-publish-logic.ts`, pure), actions `publish` / `cancel_publication` in `app/api/events/session-videos/[id]/shorts/route.ts`, UI `components/session-videos/shorts/PublishPanel.tsx`, worker `worker/session-video/short-publish.ts` (short_jobs kind `publish` = YouTube upload as public, via the event's own channel). Instagram (instagram-standalone) / LinkedIn page / X go through the event's Postiz group; YouTube is NOT a Postiz channel for DFS. Table `short_publications` + `short_jobs.publication_id` (migration `supabase/short_publications_migration.sql`, APPLIED).
+- Status: Postiz posts are checked at most once per 45 s per video (30 calls/hour limit) on every board load; a failed Postiz post gives no reason through the API (Postiz emails the account owner; most often the channel needs reconnecting in Postiz).
+- Live-tested on DFS 6 Dec: YouTube (is a Short; `/shorts/<id>` returns 200), LinkedIn (9:16 shows side bars on DESKTOP only, normal; per-channel 16:9 added for this), Instagram Reel (first try failed because the Postiz Instagram connection had expired; reconnected, then fine). All test posts and rows were deleted. **X is untested**: Madhu's access is pending, expected 7 Dec; built and ticked by default.
+- DEPLOY ORDER: the worker (shorts-worker / video-worker) must run the new code before anyone clicks Publish, else the OLD worker takes a `publish` job and treats it as an HD export (YouTube never uploaded; seen in the test).
+- Open: the 9:16 crop cuts the source footage's own name strap at the top ("…utive Officer / …Emirates"), not investigated; Postiz API shows a broken channel as `disabled:false`, so the panel can't warn before posting.
+
 ## Session Videos — DFS 2026 YouTube title/description refresh + Studio audio + page redesign (3–6 Dec 2026) — Claude Code with Madhu. Handed off to: next session (resume below)
 
 **Pushed to main (CI green):** cd02a4f9 + cea86ea5 — session page split into Prepare (5 numbered steps) / Full session video / Short clips with a left menu; 16:9 shorts name tags only for people in the camera's picture (`Piece.seen`); shorts editor right column scrolls as one; clear selected-section highlight; Video kit shows Loading/Could not load. Studio audio (Audo) is now applied to all 36 DFS videos (3,449 credits left). KonfHub moderator listings pushed (10 session updates, 0 errors; a dry run still shows 6 harmless diffs: Lunch Break ×3, Closing Remarks ×2, Registration & Networking — not investigated).

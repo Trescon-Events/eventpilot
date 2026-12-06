@@ -9,6 +9,7 @@ import { editLine, fmtClock, lineText, type CapLine } from '@/app/lib/session-vi
 import ShortPlayer, { type Fmt, type PlayerHandle } from './ShortPlayer'
 import ShortsApproval, { clipBadge, STATE_LABEL, type Approval } from './ShortsApproval'
 import ShortsProgress from './ShortsProgress'
+import PublishPanel, { type PublishData } from './PublishPanel'
 
 /* A session's short clips, laid out like Opus Clip: a grid (or list) of clips with score/chronological sort and liked/disliked/edited
    filters; a clip opens in an editor with the low-res preview (captions drawn live), the exact caption text to correct, and the HD downloads.
@@ -26,7 +27,7 @@ type Short = {
   tags?: { vert: Array<{ name: string; role: string; t: number }>; wide: Array<{ name: string; role: string; t: number }>; off: string[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
-type Data = { approval: Approval; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
+type Data = { approval: Approval; publish: PublishData; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const iconBtn: React.CSSProperties = { background: 'none', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', color: 'var(--ink2)', fontSize: 13, fontFamily: 'inherit' }
@@ -68,7 +69,7 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount
   useEffect(() => { void load() }, [load])
 
-  const working = !!data && (['queued', 'planning'].includes(data.status ?? '') || data.shorts.some(s => s.status === 'queued' || s.status === 'rendering' || s.hd['9x16'].exporting || s.hd['16x9'].exporting || s.cover_busy))
+  const working = !!data && (['queued', 'planning'].includes(data.status ?? '') || data.shorts.some(s => s.status === 'queued' || s.status === 'rendering' || s.hd['9x16'].exporting || s.hd['16x9'].exporting || s.cover_busy)) || Object.values(data?.publish?.publications ?? {}).flat().some(p => p.status === 'preparing' || p.status === 'queued')
   useEffect(() => { if (!working) return; const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [working, load])
 
   const download = useCallback(async (s: Short, f: Fmt) => {
@@ -192,7 +193,7 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
       )}
       {filter.size > 0 && shown.length === 0 && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No clips match the filter.</div>}
 
-      {open && <Editor key={open.id} s={open} accent={accent} review={data.approval.clips[open.id]} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
+      {open && <Editor key={open.id} s={open} accent={accent} review={data.approval.clips[open.id]} publish={data.publish} api={api} reload={load} notify={(text, ok) => setMsg({ text, ok })} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
         onRewrite={async () => { const j = await api({ action: 'rewrite_text', short_id: open.id }); const out = j.short as Partial<Short>; setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === open.id ? { ...x, ...out } : x)) } : d)); return { title: out.title ?? open.title, summary: out.summary ?? '' } }}
         onTags={async off => { try { await api({ action: 'tags', short_id: open.id, off }); setOpenId(null); setMsg({ text: 'Rendering the clip again without those tags. It appears in the list when it is done.', ok: true }); await load() } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not start the render.', ok: false }) } }}
         onCover={async (title, keyword) => { await api({ action: 'cover', short_id: open.id, cover_title: title, cover_keyword: keyword }); await load() }} />}
@@ -296,7 +297,7 @@ function Row({ s, accent, badge, onShortlist, onOpen, onDownload, onFeedback }: 
 
 /* The clip editor: preview (captions live) + the exact caption text, line by line. Edits save as you type; the HD file is only re-made
    when someone downloads, and then only the captions are burned in again. */
-function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRewrite, onTags }: { onTags: (off: string[]) => Promise<void>; s: Short; accent: string; review: Approval['clips'][string] | undefined; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
+function Editor({ s, accent, review, publish, api, reload, notify, onClose, onSave, onDownload, onCover, onRewrite, onTags }: { onTags: (off: string[]) => Promise<void>; s: Short; accent: string; review: Approval['clips'][string] | undefined; publish: PublishData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; reload: () => Promise<void> | void; notify: (text: string, ok: boolean) => void; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
   const [coverOpen, setCoverOpen] = useState(false)
   const [fmt, setFmt] = useState<Fmt>('9x16')
   const [title, setTitle] = useState(s.title)
@@ -386,6 +387,7 @@ function Editor({ s, accent, review, onClose, onSave, onDownload, onCover, onRew
               </div>
             ) : null)}
           </div>
+          <PublishPanel shortId={s.id} title={title} summary={summary} approved={!!review?.approved} hd={{ '9x16': s.hd['9x16'].ready, '16x9': s.hd['16x9'].ready }} data={publish} api={api} onChanged={reload} onMsg={notify} />
           {(() => {
             // name tags: switch a person's tag off if it is on the wrong person; the clip is then rendered again
             const people = [...new Map([...(s.tags?.vert ?? []), ...(s.tags?.wide ?? [])].map(x => [x.name.toLowerCase(), x])).values()]

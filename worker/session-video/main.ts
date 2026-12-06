@@ -16,6 +16,7 @@ import { runAudioPrep } from './audio-prep'
 import { getYoutubeClient } from '@/app/lib/youtube/oauth'
 import { runShortsPlan } from './shorts-plan'
 import { runShortCover, runShortExport, runShortRender } from './shorts-render'
+import { runShortPublish } from './short-publish'
 import { claimNextShortJob, failShortJob, finishShortJob, logShortJob, requeueStaleShortJobs, shortHeartbeat } from '@/app/lib/session-videos/short-jobs'
 
 /* The session video worker (a second Railway service from this repo, see worker/session-video/Dockerfile): polls video_jobs and creative_render_jobs and runs up to VIDEO_WORKER_CONCURRENCY jobs at once (default 2: much of
@@ -48,11 +49,11 @@ async function main() {
 async function exportLoop() {
   for (;;) {
     try {
-      const sj = (await claimNextShortJob('export')) ?? (await claimNextShortJob('cover'))
+      const sj = (await claimNextShortJob('export')) ?? (await claimNextShortJob('cover')) ?? (await claimNextShortJob('publish'))
       if (!sj) { if (process.env.VIDEO_WORKER_ONCE) return; await sleep(POLL_MS); continue }
       console.log(`[video-worker] quick-slot short/${sj.kind} ${sj.format ?? ''} ${sj.short_id}`)
       const beat = setInterval(() => { shortHeartbeat(sj.id).catch(() => undefined) }, 60_000)
-      try { await asJob(() => (sj.kind === 'cover' ? runShortCover(sj) : runShortExport(sj))); await finishShortJob(sj.id) }
+      try { await asJob(() => (sj.kind === 'cover' ? runShortCover(sj) : sj.kind === 'publish' ? runShortPublish(sj) : runShortExport(sj))); await finishShortJob(sj.id) }
       catch (e) { const msg = e instanceof Error ? e.message : String(e); await logShortJob(sj.id, `Failed: ${msg}`).catch(() => undefined); console.log(`[video-worker] ${await failShortJob(sj, msg)}`) }
       finally { clearInterval(beat) }
     } catch (e) { console.error('[video-worker] export loop error:', e instanceof Error ? e.message : e); await sleep(POLL_MS) }
@@ -107,7 +108,7 @@ async function loop(slot: number) {
         console.log(`[video-worker] #${slot} short/${sj.kind}${sj.format ? ` ${sj.format}` : ''} ${sj.short_id} (attempt ${sj.attempts})`)
         const beat = setInterval(() => { shortHeartbeat(sj.id).catch(() => undefined) }, 60_000)
         try {
-          await asJob(async () => { if (sj.kind === 'render') await runShortRender(sj); else if (sj.kind === 'cover') await runShortCover(sj); else await runShortExport(sj) })
+          await asJob(async () => { if (sj.kind === 'render') await runShortRender(sj); else if (sj.kind === 'cover') await runShortCover(sj); else if (sj.kind === 'publish') await runShortPublish(sj); else await runShortExport(sj) })
           await finishShortJob(sj.id); console.log(`[video-worker] short/${sj.kind} done`)
         } catch (e) {
           if (e instanceof JobCancelled) { console.log(`[video-worker] short/${sj.kind} cancelled`); continue }
