@@ -155,7 +155,7 @@ export async function requireModuleAccess(moduleKey: string, redirectTo?: string
   const ok = await checkAccess(mod.access, session, { moduleKey })
   if (!ok) {
     // /no-access's TOOL_LABEL map (and the "Request Access" flow that
-    // notifies Durga) key off the underscored tool_grants-style name, not
+    // notifies the former developer) key off the underscored tool_grants-style name, not
     // this registry's hyphenated key — use the module's own grantKey when
     // it has one so the page shows the right label and request-access works.
     const toolParam =

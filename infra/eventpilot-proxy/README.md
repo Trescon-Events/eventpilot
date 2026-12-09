@@ -6,7 +6,7 @@ Railway/git deploy flow — this is a separate, tiny Worker deployed directly to
 Cloudflare, and until 03 Jul 2026 its source wasn't checked in anywhere. It's
 here now for durability.
 
-**Never touch this without explicit instruction from Durga** — it fronts the
+**Never touch this without explicit instruction from Madhu** — it fronts the
 entire domain, not just one tool. See root `CLAUDE.md` hard rules.
 
 ## What it does
@@ -19,11 +19,9 @@ see `tools/smartexcel/vite.config.ts`). No other path rewriting happens.
 
 ## Account
 
-Deployed under the `reachcharan@gmail.com` Cloudflare identity (the platform
-owner account), not `md@tresconglobal.com`'s. A Cloudflare API token for that
-identity is in EventPilot's `.env.local` (`CF_API_TOKEN` — gitignored, never
-commit it) — that's what authenticates the commands below, separate from the
-`wrangler login` OAuth session used for everything else in this repo.
+An `eventpilot-proxy` Worker is in Cloudflare account `f882f15ce6139a7fc11a37583782f02c`. A Cloudflare API token for that account is in
+EventPilot's `.env.local` (`CF_API_TOKEN` — gitignored, never commit it) — that's what authenticates the commands below. Check the account's
+members in the Cloudflare dashboard before relying on who can reach it.
 
 ## Deploy
 

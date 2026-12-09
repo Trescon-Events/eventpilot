@@ -17,7 +17,7 @@
   - `login` is the account to sign in with. If you do not know, write
     'confirm' and fix it the first time someone signs in.
   - As of 2026-10-22 Madhu (md@tresconglobal.com) is the only EventPilot
-    admin and builder. dc@tresconglobal.com (Durga) no longer owns anything.
+    admin and builder. [former developer address] (the former developer) no longer owns anything.
 */
 
 export type CredentialStore = 'railway' | 'github-actions' | 'database' | 'external'
@@ -75,7 +75,7 @@ export const CREDENTIALS: Credential[] = [
     vars: ['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_DB_PASSWORD'], stores: ['railway', 'github-actions'],
     alsoSet: 'GitHub Actions secrets SUPABASE_SERVICE_ROLE_KEY and SUPABASE_URL',
     consoleUrl: 'https://supabase.com/dashboard/project/yuyxfxoevztugtfgduks/settings/api-keys',
-    login: 'confirm (CLAUDE.md says dc@ — stale)',
+    login: 'confirm (CLAUDE.md says [former developer address] — stale)',
     rotate: 'Settings → API Keys → New secret key (new sb_secret_ style). DB password: Settings → Database → Reset password (used live by SmartExcel, so only at deploy time).',
     mode: 'old-stays',
     note: 'The new-style secret key may not work with every client library — test one deploy before revoking the legacy key.',

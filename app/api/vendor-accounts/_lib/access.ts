@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { getSession as verifiedGetSession } from '@/app/lib/access/session'
 
 // Vendor account creation/deletion/module-grants is platform-admin-only
-// (Madhu/Durga) — a deliberately narrower bar than the general
+// (Madhu) — a deliberately narrower bar than the general
 // admin-or-HR-dept staff-creation check in app/api/hr/staff/route.ts, since
 // this decides which EventPilot modules an external agency's login can
 // reach. Task Manager's own vendor-contacts roster (who at the agency a

@@ -33,11 +33,11 @@ ALTER TABLE pilot_project_members ADD COLUMN IF NOT EXISTS role_label TEXT;
 ALTER TABLE pilot_project_members ADD COLUMN IF NOT EXISTS role_color TEXT;
 
 -- 3 Jul 2026: builder_id (pilot_projects) — who fields Build Requests for this
--- project (staff_members.id). Previously implicit/hardcoded to Durga everywhere;
+-- project (staff_members.id). Previously implicit/hardcoded to the former developer everywhere;
 -- now per-project data so e.g. the SmartExcel pilot project can route to Madhu
--- instead. Existing 3 projects backfilled to Durga's staff id. See
+-- instead. Existing 3 projects backfilled to the former developer's staff id. See
 -- app/api/admin/pilots (ensureColumns + upsert) and app/api/build-requests
--- (alert email routing, falls back to dc@tresconglobal.com if unset).
+-- (alert email routing, falls back to [former developer's address] if unset).
 ALTER TABLE pilot_projects ADD COLUMN IF NOT EXISTS builder_id UUID;
 
 CREATE TABLE IF NOT EXISTS pilot_checklist_items (

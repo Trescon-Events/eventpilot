@@ -55,7 +55,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 /* PATCH /api/build-requests/[id]
    Body: { status?, reply? }
-   Accessible by admin session OR x-setup-key (Durga's CLI)
+   Accessible by admin session OR x-setup-key (the former developer's CLI)
 */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session  = getSession(req)

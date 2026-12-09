@@ -24,12 +24,12 @@ tracker with a per-task timer, table/Kanban views, timesheets, admin oversight c
   needed. This was a deliberate call, not an oversight.
 - **Admin Console** (`/admin/task-manager/console`) — gated separately by a
   `task_manager_admin` grant. Khalifa has it. He can grant/revoke it for
-  anyone else himself, without needing Madhu/Durga, via **Admin Console →
+  anyone else himself, without needing Madhu, via **Admin Console →
   Manage Access** (`/admin/task-manager/console/access`). This reuses
   EventPilot's existing delegated-admin mechanism (`module_access` table +
   `AccessTab` component) — the same pattern Knowledge Base/DocuHub use.
 - **PR Approvals** (`/admin/dev-approvals`) — decision-making (Approve &
-  Ship / Send Back) stays restricted to Madhu and Durga, same as always.
+  Ship / Send Back) stays restricted to Madhu and the former developer, same as always.
   As of 2026-09-01, Khalifa (`khalifa@tresconglobal.com`) has **view-only**
   access to the same page — he can see whether his PR is pending, approved,
   or sent back, and read any "Send Back" note directly there, without
@@ -41,7 +41,7 @@ tracker with a per-task timer, table/Kanban views, timesheets, admin oversight c
   (`cactus@tresconglobal.com`, `pixelate@tresconglobal.com`), restricted to
   an admin-chosen allow-list of modules instead of the normal broad-by-default
   staff access. Managed entirely at `/admin/vendor-accounts` — **this is a
-  platform-wide admin surface, Madhu/Durga only, not part of the isolated
+  platform-wide admin surface, Madhu only, not part of the isolated
   task-manager paths below and not Khalifa's to touch.** What *is* inside
   task-manager's own console (Khalifa's territory): each vendor's **contact
   roster** (`/admin/task-manager/console/vendor-contacts`) — named people at
@@ -84,7 +84,7 @@ regardless of who's changing them.
 
 **Not part of this isolation, even though it's related:** `app/admin/vendor-accounts/**`
 and `app/api/vendor-accounts/**` (creating/disabling vendor logins, deciding
-which modules they can see) are platform-wide, Madhu/Durga only — see
+which modules they can see) are platform-wide, Madhu only — see
 "Access model" above. If you're only ever working inside the two prefixes
 above, you'll never need to touch those.
 
@@ -128,7 +128,7 @@ protocol replaces:**
      dependent on GitHub notification settings) with an AI summary and a
      link straight to `/admin/dev-approvals`.
    - `main` is branch-protected — nothing merges without Madhu's (or
-     Durga's) approval there. Khalifa has Write access but cannot push
+     The former developer's) approval there. Khalifa has Write access but cannot push
      directly to `main`.
    - Once approved, EventPilot merges it via the GitHub API and Railway
      auto-deploys — no separate deploy step.
@@ -350,7 +350,7 @@ follow-on feature requests from using it. Changed:
 
 Purpose: Khalifa was ending up at "go open a PR on github.com yourself" as
 a manual step from Antigravity — this closes that gap so a plain "Go live"
-in Antigravity chat is enough, while keeping Madhu (or Durga) as the only
+in Antigravity chat is enough, while keeping Madhu (or the former developer) as the only
 one who can actually merge to `main`. Changed:
 
 - `middleware.ts` — `/admin/dev-approvals` added to the auth-only
@@ -359,7 +359,7 @@ one who can actually merge to `main`. Changed:
 - `app/lib/github/dev-approvals-access.ts` — added
   `requireDevApprovalsViewAccess()`; Khalifa (`khalifa@tresconglobal.com`)
   can now `GET` the PR list read-only. `approve`/`reject` still require the
-  original, stricter `requireDevApprovalsAccess()` — unchanged, Madhu/Durga
+  original, stricter `requireDevApprovalsAccess()` — unchanged, Madhu
   only.
 - `app/admin/dev-approvals/page.tsx` — hides Approve & Ship / Send Back for
   view-only visitors, shows a "view-only" banner, and surfaces the

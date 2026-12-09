@@ -5,7 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 /*
   Lets a Task Manager admin console admin (Khalifa, initially) grant or
   revoke that same access for other staff, without needing a platform admin
-  (Madhu/Durga) involved every time. Reuses the app-wide delegated-admin
+  (Madhu) involved every time. Reuses the app-wide delegated-admin
   mechanism (AccessTab + module_access table) already built for Knowledge
   Base/DocuHub — same self-check + grant/revoke UI, parameterized to this
   module's own moduleAccessKey. Nested under console/, so it inherits that

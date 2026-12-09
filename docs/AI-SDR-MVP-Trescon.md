@@ -1,6 +1,6 @@
 # Trescon AI-SDR — MVP Product Requirements Document
 
-**Owner:** Durga Charan
+**Owner:** the former developer
 **Status:** Draft v1 · 2026-07-28
 **Home:** New EventPilot module at `/admin/toolkit/lead-response`
 
@@ -371,7 +371,7 @@ Rules:
 
 ### 7.3 Voicemail escalation SLA
 
-**Decision needed from Durga.** Standard options:
+**Decision needed from the former developer.** Standard options:
 - "Within 1 business hour" — commits delegate team to fast turnaround, best conversion
 - "Within 4 business hours" — safer for team, still competitive
 - "Within one business day" — safe but weak signal
@@ -434,7 +434,7 @@ Assumes 3-minute average call, English:
 
 ### 8.3 One-time build cost
 
-Zero external spend — this is engineering time, absorbed in existing Claude Code / Durga time. No new SaaS subscriptions until go-live.
+Zero external spend — this is engineering time, absorbed in existing Claude Code / the former developer time. No new SaaS subscriptions until go-live.
 
 ---
 
@@ -450,14 +450,14 @@ Zero external spend — this is engineering time, absorbed in existing Claude Co
 
 ## 10. Timeline
 
-| Phase | Weeks | Milestones | Gating decisions from Durga |
+| Phase | Weeks | Milestones | Gating decisions from the former developer |
 |---|:---:|---|---|
 | **Phase 1 — MVP** | Week 1–2 | Scaffolded module + 6 tool endpoints + Vapi config + English system prompt + one dummy calendar + one dummy HubSpot portal; end-to-end demo with test callers | HubSpot API key, real calendar Gmail, real carrier for Trescon number |
 | **Phase 2 — Live + multi-channel** | Week 3–4 | Live on real Trescon number, real HubSpot, dashboard shipped, WhatsApp confirmation live, Arabic prompt tested with 20 real Trescon-team-simulated calls | Sign-off from delegate team lead on qualification script accuracy |
 | **Phase 3 — Two-way sync + dead lead revival** | Week 5–6 | HubSpot two-way sync (state changes flow back), dead lead re-engagement drip campaigns (WhatsApp + email), delegate team training | Trescon dead lead list export |
 | **Phase 4 — Scale** | Week 7+ | Concurrency provisioning for 5000/day, Meta Business verification, Arabic auto-detect A/B test complete, Vapi Zero-Data-Retention if EU callers appear | Go/no-go decision on marketing spend increase |
 
-**Phase 1 goes live in 5–7 working days from Durga's `go`**, minus any external dependency delays (Vapi signup, HubSpot key rotation).
+**Phase 1 goes live in 5–7 working days from the former developer's `go`**, minus any external dependency delays (Vapi signup, HubSpot key rotation).
 
 ---
 
@@ -476,7 +476,7 @@ Zero external spend — this is engineering time, absorbed in existing Claude Co
 
 ---
 
-## 12. Open Items — Need Durga's Input
+## 12. Open Items — Need the former developer's Input
 
 None of these block Phase 1 kickoff. Each is needed by the point noted.
 
@@ -493,7 +493,7 @@ None of these block Phase 1 kickoff. Each is needed by the point noted.
 
 ## 13. Success Metrics — KPIs
 
-Track weekly in the admin dashboard, review with Durga + Trescon delegate team lead every Monday:
+Track weekly in the admin dashboard, review with the former developer + Trescon delegate team lead every Monday:
 
 - **Response time median** (target: < 60s)
 - **Contact rate** (target: ≥ 70%)

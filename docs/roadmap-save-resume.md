@@ -3,7 +3,7 @@
 **Status:** In build — Phase 1 + 2 + 3 shipping in the 02 Jul 2026 session.
 **Requested by:** Khalifatur Rahman (Pilot on Website Builder & Brand Studio) via
 platform review `fcdbcbff-53e4-43a5-bbce-0c1cfa3aed3b` on 02 Jul 2026.
-**Confirmed intent by Durga:** Every tool in the toolkit that has multi-step work
+**Confirmed intent by the former developer:** Every tool in the toolkit that has multi-step work
 must save-as-draft. When a staff member returns to that tool for the same event,
 the tool asks "Resume the saved task, or Start a new one?". A shared **Resume
 Work** section in the toolkit sidebar surfaces the user's active drafts so they

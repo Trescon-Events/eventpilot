@@ -1,6 +1,6 @@
 # Trescon Digest — Fortnightly all-staff newsletter
 
-**From:** Durga
+**From:** the former developer
 **To:** Madhu
 **Date:** 02 Jul 2026
 
@@ -17,7 +17,7 @@ The core idea: **a fortnightly newsletter from us to all 127 staff across Dubai,
 | **Name** | **Trescon Digest** (working name — also considering "The Event Digest") |
 | **Cadence** | Every second Friday, 11:00 IST |
 | **Sender** | `Trescon Digest <noreply@eventpilot.tresconglobal.com>` |
-| **Signed by** | Durga (CAIO) — my voice as the recurring signature |
+| **Signed by** | The former developer (CAIO) — my voice as the recurring signature |
 | **Audience** | All 127 staff, all 4 offices, personalized `firstName` only |
 | **Delivery** | **Dual channel:** email (Resend, same pipeline as the Bangalore rollout) + in-app **News Corner** section on Event Pilot itself |
 
@@ -76,14 +76,14 @@ What's on the build roadmap for the next fortnight. Not commitments — directio
 
 | Section | Owner | Source | Effort |
 |---|---|---|---|
-| AI This Week | Durga (I write) | Activity + AI news | ~20 min |
-| What shipped | Durga + Claude | HANDOFF.md + commits | ~10 min |
+| AI This Week | The former developer (I write) | Activity + AI news | ~20 min |
+| What shipped | The former developer + Claude | HANDOFF.md + commits | ~10 min |
 | Events pulse | Nicholas or Thulasi | events table + brief | ~15 min |
 | Learning corner | — | leaderboard + completions | **auto** |
 | New joiners | — | staff_members.joined_at | **auto** |
-| Staff spotlight | Durga to nominate + HR/Marketing to write | 5-Q form | ~20 min |
+| Staff spotlight | The former developer to nominate + HR/Marketing to write | 5-Q form | ~20 min |
 | You said, we did | — | platform_reviews resolved | **auto** |
-| Coming up next | Durga | product roadmap | ~5 min |
+| Coming up next | The former developer | product roadmap | ~5 min |
 
 **Half auto-generated, half manual. ~70 min per fortnight, split across 3 people.**
 
@@ -111,7 +111,7 @@ Status lifecycle: `draft` → `ready` → `sending` → `sent`.
 - List of past issues + a "Compose next issue" button
 - Split view: manual sections on the left (edit) + auto sections on the right (pre-populated + refreshable)
 - "Preview as email" button that renders the full issue in the branded template
-- "Send test to me" button (fires to Durga + Madhu only) before real send
+- "Send test to me" button (fires to the former developer + Madhu only) before real send
 - "Send to all staff" button — gated by a confirmation modal + management CC per the rule I saved
 
 **3. A branded email template** — same look as the Bangalore rollout, plus per-section styling
@@ -122,7 +122,7 @@ Status lifecycle: `draft` → `ready` → `sending` → `sent`.
 - `getNewJoiners(fortnightStart)` — 14-day rolling window on `joined_at`
 - `getResolvedReviews(fortnightStart)` — top 3 by severity + resolved recency
 
-**5. Scheduled cron** — every 2nd Friday at 10:00 IST fires an in-app reminder to Durga to review the pre-populated draft; at 11:00 IST if `status='ready'` it fires the send. Won't send `status='draft'` — guard against silent misfires.
+**5. Scheduled cron** — every 2nd Friday at 10:00 IST fires an in-app reminder to the former developer to review the pre-populated draft; at 11:00 IST if `status='ready'` it fires the send. Won't send `status='draft'` — guard against silent misfires.
 
 **6. Delivery — dual channel:**
    - **Email** — reuses the Resend infra we already have. Static snapshot at send time.
@@ -189,4 +189,4 @@ Total: probably **3-4 days of focused work** (the News Corner viewing surface ad
 6. **The auto-populator scope** — anything you'd add or trim from that helper list?
 7. **Ship target** — realistic for us to send Issue #1 by Friday 17 Jul (two fortnights out from today)?
 
-Let's talk when you have 15 minutes. — Durga
+Let's talk when you have 15 minutes. — the former developer

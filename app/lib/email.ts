@@ -264,7 +264,7 @@ export async function sendToolAccessRequest({
 
   return getResend().emails.send({
     from:    FROM,
-    // Madhu only (2026-10-31): Durga's access was removed on 28 Oct 2026, so his address no longer receives these.
+    // Madhu only (2026-10-31): the former developer's access was removed on 28 Oct 2026, so his address no longer receives these.
     to:      ['md@tresconglobal.com'],
     subject: `Access request: ${staffName} → ${tool}`,
     html,

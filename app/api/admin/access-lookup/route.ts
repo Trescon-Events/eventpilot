@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
   if (staffErr || !staff) return NextResponse.json({ error: 'Staff member not found' }, { status: 404 })
 
   // THREE different "is platform admin" signals exist in this codebase,
-  // confirmed live 2026-08-16 while building this route (Durga Charan's
+  // confirmed live 2026-08-16 while building this route (the former developer's
   // own staff_members row has job_level='staff' and access_roles=
   // {hr,project_manager,project_director} — none of the usual signals —
   // yet he's unconditionally a platform admin because his login email

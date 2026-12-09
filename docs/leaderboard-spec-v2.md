@@ -1,6 +1,6 @@
 # Leaderboard v2 — Percentile-based Learning Leaderboard
 
-**From:** Durga
+**From:** the former developer
 **To:** Madhu
 **Date:** 02 Jul 2026
 
@@ -174,4 +174,4 @@ trust_flags_json      JSONB (per completion)
 4. **Manager attestation workflow** — feels heavy or fine as a quarterly click-through?
 5. **Ship target** — realistic for Mon 13 Jul percentile v2 launch?
 
-Talk when you have 15 min. — Durga
+Talk when you have 15 min. — the former developer

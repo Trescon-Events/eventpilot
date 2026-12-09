@@ -2304,7 +2304,7 @@ function AdminPageInner() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {[
                     'Staff Review System — floating "Report Issue" button on every page. Staff report bugs by tool, type, severity and can attach a screenshot. Admin triages at /admin/reviews with status tracking, notes, and screenshot preview',
-                    'Auto Build Log — What\'s Next panel pulls live from GitHub commits. Zero manual updates. Every push by Durga or Madhu auto-appears, grouped by date and author',
+                    'Auto Build Log — What\'s Next panel pulls live from GitHub commits. Zero manual updates. Every push by the former developer or Madhu auto-appears, grouped by date and author',
                     'SSO-only login — Microsoft 365 is the only sign-in method. Email/password form removed. Access-pending gate for staff without access_enabled',
                     'Profile menu — unified nav bar component across all pages. Favicon, OG image, and page metadata set for correct link previews',
                     'Persistent sessions — SSO sessions persist 30 days. Microsoft handles re-auth silently',
@@ -2393,7 +2393,7 @@ function AdminPageInner() {
                     { done: true,  title: 'Microsoft 365 SSO ✓',               desc: 'Staff log in with @tresconglobal.com Microsoft credentials. No platform password needed.' },
                     { done: true,  title: 'User Management + Access Roles ✓',   desc: 'Backend schema, Staff Portal sync, and admin UI all complete. 6-role system visible and editable in People tab.' },
                     { done: true,  title: 'Staff Review System ✓',              desc: 'Floating Report Issue button on every page. Staff report bugs by tool, type, severity. Admin triages at /admin/reviews.' },
-                    { done: true,  title: 'Auto Build Log ✓',                   desc: 'What\'s Next panel now pulls live from GitHub commits. No manual updates needed. Both commit styles (Durga + Madhu) supported.' },
+                    { done: true,  title: 'Auto Build Log ✓',                   desc: 'What\'s Next panel now pulls live from GitHub commits. No manual updates needed. Both commit styles (the former developer + Madhu) supported.' },
                     { done: true,  title: 'Smart Data — 100% complete ✓',         desc: 'Pipeline Kanban, Email Guesser API, Data Quality dashboard, Saved Audiences, Contact Scoring, Enrichment Audit, live credit bar — all live.' },
                     { done: false, title: 'Khalifa — Brand Book test',           desc: 'Khalifa (branding head) has Website Builder access. Needs to test brand book section under Website Builder for AI2047.' },
                     { done: false, title: 'Website Builder test — AI2047',       desc: 'Prashant + Khalifa to fully test the website builder for AI2047 event. Prashant has WB + Market Intel + Outreach access.' },

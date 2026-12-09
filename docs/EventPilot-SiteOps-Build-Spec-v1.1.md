@@ -320,7 +320,7 @@ scoping it.
    scoped to the site's zone (`event_sites.cf_zone_id`/`cf_account_id`,
    already in schema), intercepting them ahead of the branding site's own
    build. **This is Cloudflare Worker routing — CLAUDE.md's hard rule 3 named
-   Durga as the required sign-off; Madhu has since confirmed his own
+   The former developer as the required sign-off; Madhu has since confirmed his own
    sign-off is sufficient project-wide, superseding that line.** Cleared to
    build. One remaining check before building it broadly: confirm which
    hosting providers the actual target sites run on (Site Registry's
@@ -585,7 +585,7 @@ never had write access. The schema-consistent option is edge-serving these
 three paths via a Cloudflare Worker route bound to the site's existing
 `cf_zone_id`, intercepting them ahead of the branding site's own build and
 serving EventPilot-generated content instead — no repo access needed. **This
-touches Cloudflare Worker routing, which requires Durga's explicit
+touches Cloudflare Worker routing, which requires the former developer's explicit
 sign-off per this project's hard rules — not assumed by this spec.** Build
 the detection/verification half of this step first; hold the publish
 mechanism until that sign-off exists.
@@ -834,7 +834,7 @@ already accepts arbitrary `check_key` values (the new rows added to 5.6's
 table above need no migration), and `site_connections.provider` already
 anticipates `bing` and `indexnow`. The one open item is *not* a schema
 question — it's whether `robots.txt`/`sitemap.xml`/`llms.txt` get published
-via Cloudflare Worker routing (Step 4's flagged decision, pending Durga's
+via Cloudflare Worker routing (Step 4's flagged decision, pending the former developer's
 sign-off) or some other mechanism; either way it doesn't change this schema.
 
 ---

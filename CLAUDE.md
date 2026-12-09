@@ -56,11 +56,6 @@ Railway internal URL: eventpilot-production-90c6.up.railway.app
 
 ---
 
-## ACCESS REMOVAL NOTE
-Durga Charan (dc@tresconglobal.com and reachcharan@gmail.com) was removed from the system on 28 Oct 2026. This was done in the wake of the recent Railway.com global outage, as part of tightening up all our loose ends and rotating all our env vars.
-
----
-
 ## COLLEAGUES
 - Madhu (Madhukar Dudda) — md@tresconglobal.com — Bangalore — sole admin and builder
 

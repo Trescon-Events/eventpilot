@@ -5,12 +5,6 @@
 
 ---
 
-## ⚠️ Durga — action needed: check your pushes from 17–21 Jul
-
-Railway's auto-deploy silently stopped working from **2026-07-17 to 2026-07-21** due to a lapsed billing payment (found + fixed by Claude Code on 2026-07-21, mid-way through unrelated SAE work — payment cleared, a fresh deploy was force-triggered via `railway redeploy --from-source`). Every push to `main` in that window sat undeployed until then, including some of Claude Code's own work. **If you pushed anything to `main` in that window, please double check it's actually live now** — Railway's deploy history only shows what got deployed once the fix landed, not whether your specific commit's effects are what you expect to see in production. Once confirmed, this note can be deleted.
-
----
-
 ## Short clips: publishing to Instagram / LinkedIn / X / YouTube (6 Dec 2026) — Claude Code with Madhu. PUSHED to main
 
 Approved clips can now be published from the clip editor (Publish panel, under the review block). Manual only: pick channels (all ticked by default), edit the text per channel, choose vertical 9:16 or wide 16:9 per channel (default 9:16), post now or schedule in the event's clock. A clip needs BOTH approval layers approved or "Not required", and unchanged since approval.
@@ -313,12 +307,12 @@ All code is pushed (`main` = `origin/main`, CI queued). Phase 2 is in production
 
 ---
 
-## Nav fix + Durga clean-up (31 Oct 2026) — built locally, NOT pushed
+## Nav fix + the former developer clean-up (31 Oct 2026) — built locally, NOT pushed
 Why staff kept emailing "Admin Panel" access requests: every event page's breadcrumb began with "Admin Dashboard" (`/admin`, admin-only) because Event Workspace's `breadcrumbParent` is 'admin'; a click landed on `/no-access?tool=admin` whose big button sends the request. Log showed from_path `/admin` and `/admin/events`.
 - `app/lib/nav/breadcrumbs.ts`: `deriveBreadcrumbs(path, labels, isAdmin)` drops `/admin` and `/admin/events` crumbs for non-admins; `AppShellRoot.tsx` now renders them via a `Crumbs` component inside `NavDataProvider` (knows `session.adm`). Test: `breadcrumbs.test.ts`.
 - `app/no-access/page.tsx`: for `tool=admin` the main button is "My dashboard"; asking for admin access is a small deliberate link.
 - `middleware.ts`: everything under `/admin/events/[id]/…` is sign-in-only EXCEPT `access|integrations|settings|content-check` (inverted from a hand-kept page list; each page's own layout is the real gate). New event pages no longer need adding.
-- Durga: removed `dc@` from access-request emails (`email.ts`), build-request default recipient (`email.ts`, `api/build-requests`) → md@; removed from PR-approvals allowlist (`dev-approvals-access.ts`); user-visible "Durga" text → Madhu/Admin (pilots pages, constants, emails, checklist-draft prompt). Left alone on purpose: historic build-log attribution, `credentials.ts` note, one-time seed scripts and `api/admin/setup-pilots` (already-run seed text).
+- The former developer: removed `[former developer's address]` from access-request emails (`email.ts`), build-request default recipient (`email.ts`, `api/build-requests`) → md@; removed from PR-approvals allowlist (`dev-approvals-access.ts`); user-visible "the former developer" text → Madhu/Admin (pilots pages, constants, emails, checklist-draft prompt). Left alone on purpose: historic build-log attribution, `credentials.ts` note, one-time seed scripts and `api/admin/setup-pilots` (already-run seed text).
 - Later (bigger): move the event workspace off `/admin/events/…` to `/events/…` with redirects.
 
 ## Show Caller — live run-of-show sheet (31 Oct 2026) — built locally, NOT committed/pushed, migration NOT run
@@ -549,7 +543,7 @@ Handed off to: whoever picks up next. Three migrations were run by Madhu via psq
 ---
 
 ## Last Session (17–19 Oct 2026) — Madhu + Claude Code (Sonnet 5.5). Theme: **BSS Agenda Manager ↔ KonfHub sync, event workspace cleanup, guest links**
-Handed off to: whoever picks up next (Madhu or Durga). All commits are on `origin/main` (last: `fe8bacc`, CI green). Local `.scratch/` is untracked on purpose.
+Handed off to: whoever picks up next (Madhu or the former developer). All commits are on `origin/main` (last: `fe8bacc`, CI green). Local `.scratch/` is untracked on purpose.
 
 **Built (all pushed)**
 - **Agenda Manager rebuilt** (`app/admin/events/[id]/agenda/`): Day and Stage dropdowns, sessions as rows with a sync chip (✓ In sync / Not pushed yet / Changed in KonfHub / Not synced / Not on KonfHub), large session popup (title, description, date, start, end, stage, theme, session type, speakers; "More" holds room, slot kind, location, capacity, colour). Days come from KonfHub's event start..end dates (`fetchKonfhubEventDays`), so empty days show. Buttons: **Save as draft** (EventPilot only) / **Save and publish** (creates on KonfHub); a session already on KonfHub gets one **Save and update KonfHub**. Header "Publish N drafts" now also pushes (tag-mode events). The old drag-and-drop `TimelineGrid.tsx` is unused but kept.
@@ -592,7 +586,7 @@ Who should own what, so permissions are built toward this and not away from it:
 - **Marketing managers (later) own each event's messaging document, event details and reference documents.** Today that is `sae.forms.manage` on the event (and `sae.messaging.umbrella_manage` for an umbrella's documents).
 - **Producers use only the Stakeholder Hub** (speakers now, more later). They should not need document or rule rights.
 - **Production (later) owns the project brief.**
-Access decisions on 17 Oct: Shadi Dawi (Media Lead) unchanged, not using EventPilot yet. Durga Charan stays super admin. No grants on the Dubai Future Finance Week umbrella for now. To grant umbrella document rights later: the umbrella's own Access page, role "Umbrella document manager" (grantable without a Staff roster entry). Open items: platform-level role assignment without an anchor event (below).
+Access decisions on 17 Oct: Shadi Dawi (Media Lead) unchanged, not using EventPilot yet. The former developer stays super admin. No grants on the Dubai Future Finance Week umbrella for now. To grant umbrella document rights later: the umbrella's own Access page, role "Umbrella document manager" (grantable without a Staff roster entry). Open items: platform-level role assignment without an anchor event (below).
 
 ## Done (17 Oct 2026): event-access checks on the messaging document routes
 `apply-edit`, `propose-edit`, `suggested-rules/[ruleId]` (accept), `clarifications/answer`, `approve` (event and umbrella documents) and the document `PATCH` now check access on the server through `requireDocWriteAccess` (app/lib/content/content-access.ts): super admin; Trescon-wide needs `platform.content.manage`; umbrella docs need `sae.messaging.umbrella_manage`; event docs need `sae.forms.manage`. Same keys the upload and delete routes and the page already use. The Word upload route is Trescon-wide only and was already gated.
@@ -607,7 +601,7 @@ Access decisions on 17 Oct: Shadi Dawi (Media Lead) unchanged, not using EventPi
 | Who | Madhu + Claude Code (Sonnet 5.5) — 7–12 Oct 2026. Theme: **FTF/FSF onboarding + KonfHub re-push, guest-pass auto-creation, upload error handling, DFWS merge**. |
 | Date | 2026-10-12 |
 | DB changes | Applied by hand (all additive): `speaker_request_upload_issues_migration.sql`, `guest_invite_auto_migration.sql`, `guest_invite_coupon_id_migration.sql`. Data fixes: DFWS events merged (see below). |
-| Handed off to | Durga |
+| Handed off to | The former developer |
 | Deployed | `b02a4a2` (upload error handling), `11e33a7` (sync keeps an EventPilot-set umbrella), `7558025` (guest-code auto-creation) — CI green, Railway auto-deploy. |
 
 ### What was built / done
@@ -635,7 +629,7 @@ Access decisions on 17 Oct: Shadi Dawi (Media Lead) unchanged, not using EventPi
 | Who | Madhu + Claude Code (Sonnet 5.5) — 8 Oct 2026. Theme: **external vendor login for Task Manager** (ex-staff converted to vendor). |
 | Date | 2026-10-08 |
 | DB changes | None. |
-| Handed off to | Durga |
+| Handed off to | The former developer |
 | Deployed | Pushed `191f2a3` to `main`, CI green; Railway auto-deploy. Live site 200 / 307 on login + SSO. |
 
 ### What was built (8 Oct)
@@ -855,7 +849,7 @@ Per Madhu, thinking out loud then deciding:
 2. **FIFF Topline Messaging + Production Pack**: Madhu was uploading/approving them (approving a Messaging Doc overwrites the event's Common Details; a Production Pack doesn't). Confirm the compiled reference (`event_compiled_reference`) lists the umbrella style guide + both event docs.
 3. **Producers' FIFF gap list**: passports missing for Nurym Ayazbayev, Nargiz Shiraliyeva, Mohieddine Kronfol, Adnan Chilwan, Mughees Shaukat, Eisa Al Amri, Talal Yassine; National ID pending for Fasih, Kronfol, Chilwan, Al Amri, Hilal; no email at all for Nurym, Nargiz, Ahcene Lahsasna, Mohammed Saifullah Khan, Kronfol, Mughees; six low-res photos. Nargiz's cleaned photo still shows a bottle/table (live on KonfHub) — Refine-with-AI or a new photo.
 4. **Open decisions**: (a) Clean Photo AI Fill quality — proposed a local bake-off (composite original pixels back over a mask-based fill model, Topaz/Real-ESRGAN upscale first); nothing built. (b) Should non-umbrella events ever get a Production Pack (currently hidden)? (c) Surface failed recompiles of the compiled reference (errors are swallowed today). (d) Block style_guide upload on the server for umbrella children.
-5. **Still pending from earlier**: the Ops Hub items in "What's next" of the 24–26 Sep sections (live test with the test vendor, legal question on Supabase region, Azure follow-ups); Durga's 17–21 Jul push check at the top of this file.
+5. **Still pending from earlier**: the Ops Hub items in "What's next" of the 24–26 Sep sections (live test with the test vendor, legal question on Supabase region, Azure follow-ups); the former developer's 17–21 Jul push check at the top of this file.
 
 ## 27 Sep 2026 (later) — Reference Docs tab restructure
 
@@ -1188,7 +1182,7 @@ Dev server had to be restarted mid-session — it predated `HUBSPOT_CRM_SERVICE_
 ### What's next
 
 - ~~Pull sync isn't scheduled anywhere~~ — done, same session: `.github/workflows/hubspot-crm-pull-sync.yml`, every 15 minutes, same GitHub Actions convention as `revoke-expired-access`/`weekly-leaderboard` (this repo's real cron pattern — NOT Railway Cron, see `docs/EventPilot-KB-PRD-v2.0.md`). Manually triggered once to confirm it actually calls the live endpoint before trusting the schedule. Frequency picked after checking HubSpot's real API limits, not guessed — see the `crm-pull-sync.ts`/workflow file comments.
-- **Retire-vs-narrow the legacy `Attendees` HubSpot object** — explicitly deferred both sessions (not Claude's call alone; needs whoever built it, possibly Durga).
+- **Retire-vs-narrow the legacy `Attendees` HubSpot object** — explicitly deferred both sessions (not Claude's call alone; needs whoever built it, possibly the former developer).
 - HubSpot properties stay human-controlled by design — not a gap, a standing decision (see memory `eventpilot_crm_hubspot_properties_manual`).
 - Phase 3's webhook low-latency nudge (the other half of the originally-designed hybrid pull) still isn't built — Service Keys can't register webhook subscriptions via API, only manually per-property in HubSpot's UI, which hasn't been done. Scheduled polling is the only pull path live right now.
 
@@ -1295,7 +1289,7 @@ Three linked pieces of work, built in sequence in one long session. (1) Madhu po
 
 ### Verified
 
-`tsc --noEmit` and `eslint` clean throughout. Every stage was tested live against production with disposable test data (UUID pattern `00000000-...`), cleaned up after each check — including a full upload→approve→child-recompile→verify-compiled-reference-content pass after the umbrella separation, and a WAIS Malaysia regression check confirming single-document (non-umbrella) events saw no behavior change. The eligibility gate was tested both ways (a non-rostered grant attempt → 422; a rostered one → 201) directly against production via curl with a real admin session. The stale-access report was verified by temporarily removing a real roster row, confirming the grant surfaced, confirming Revoke removed it, then restoring the exact original roster row — and in the process surfaced one real, still-open stale grant worth a look: **Khalifatur Rahman holds "Branding" access on World AI Show – Malaysia 2026 without being on that event's staff roster** (left untouched, flagged for Durga/Madhu to decide).
+`tsc --noEmit` and `eslint` clean throughout. Every stage was tested live against production with disposable test data (UUID pattern `00000000-...`), cleaned up after each check — including a full upload→approve→child-recompile→verify-compiled-reference-content pass after the umbrella separation, and a WAIS Malaysia regression check confirming single-document (non-umbrella) events saw no behavior change. The eligibility gate was tested both ways (a non-rostered grant attempt → 422; a rostered one → 201) directly against production via curl with a real admin session. The stale-access report was verified by temporarily removing a real roster row, confirming the grant surfaced, confirming Revoke removed it, then restoring the exact original roster row — and in the process surfaced one real, still-open stale grant worth a look: **Khalifatur Rahman holds "Branding" access on World AI Show – Malaysia 2026 without being on that event's staff roster** (left untouched, flagged for the former developer/Madhu to decide).
 
 ### What's next
 
@@ -1313,7 +1307,7 @@ Madhu is setting up an "umbrella event" structure in the Staff Portal (Lovable a
 ### What was built
 
 - **Old sync removed**: `app/api/hrms-sync/route.ts` and `app/api/cron/hrms-sync/route.ts` deleted — both used a full Staff Portal admin user login (`HRMS_ADMIN_EMAIL`/`PASSWORD`) on every run. Two UI trigger buttons (`app/admin/page.tsx`, `app/hr/page.tsx`) re-wired to the new route.
-- **New sync**: `app/lib/staff-portal/{client,types,run-sync}.ts` — a single `runStaffPortalSync()` shared by both `app/api/staff-portal-sync` (manual, admin_code-gated) and `app/api/cron/staff-portal-sync` (cron-job.org, `CRON_SECRET`-gated), so the two trigger paths can't drift like the old pair did. Calls Staff Portal's new secret-key `sync-export` API (`STAFF_PORTAL_SYNC_URL`/`STAFF_PORTAL_SYNC_KEY`, both in local `.env.local` only — **not yet in Railway**, so the cron route will 500 in production until Durga/Madhu add them there).
+- **New sync**: `app/lib/staff-portal/{client,types,run-sync}.ts` — a single `runStaffPortalSync()` shared by both `app/api/staff-portal-sync` (manual, admin_code-gated) and `app/api/cron/staff-portal-sync` (cron-job.org, `CRON_SECRET`-gated), so the two trigger paths can't drift like the old pair did. Calls Staff Portal's new secret-key `sync-export` API (`STAFF_PORTAL_SYNC_URL`/`STAFF_PORTAL_SYNC_KEY`, both in local `.env.local` only — **not yet in Railway**, so the cron route will 500 in production until the former developer/Madhu add them there).
 - **Umbrella/child events**: new `events.parent_event_id` (self-FK) + `staff_portal_umbrella_id` columns. Sync pulls `umbrellas` and `events` (projects) resources, resolving each project's `parent_event_id` from its `umbrella_event_id` in the same upsert (avoids a NOT-NULL-constraint footgun the old manager-link code hit once before — see code comment). An orphaned duplicate "Dubai Future Finance Week" event (tied to Staff Portal's old, since-soft-deleted standalone project) was found and deleted per Madhu's call, after checking it only had 2 harmless `event_staff` rows attached.
 - **Parity gap review with Lovable**: diffed the old sync's exact field/table usage against the new API's documented shapes, surfaced 6 real gaps (RBAC `user_roles`→`access_roles`, 13 staff PII fields, timesheet `task_description` + non-approved-status exclusion, leave balances, event `description`/`notes`, `allocations` vs `assignments` overlap) — Lovable closed all of them same-session (new `roles`, `leave_balances`, `allocations` resources; extended `staff`/`timesheets`/`events` shapes). New columns added to `staff_members`, `staff_leave_balances`, `staff_timesheets` to receive the extended fields (see migration file for the full list).
 - **Fixed a bug found live**: `events.staff_portal_umbrella_id`'s first migration used a partial unique index (`WHERE ... IS NOT NULL`), which Postgres can't use as an `ON CONFLICT` arbiter for a plain `ON CONFLICT (col)` upsert — switched to a real UNIQUE constraint (same pattern the existing `hrms_project_id` column already used correctly).
@@ -1500,8 +1494,8 @@ Madhu needed two external agencies working as retainer resources — Cactus (one
 
 ### What was built
 
-- **Vendor accounts** — new `staff_members.account_type` (`'internal' | 'vendor'`), bypasses HRMS sync entirely (inserted directly via `/admin/vendor-accounts`, `data_source: 'manual'`). **Deny-by-default access**: `checkAccess()` (`app/lib/registry/access.ts`) now short-circuits for vendor sessions — instead of the normal additive model (every module grants extra visibility on top of a broad base), a vendor session only sees modules with an explicit `module_access` row. Internal-staff behavior is completely unchanged. Platform admin surface: `/admin/vendor-accounts` (Madhu/Durga only) — create/disable vendor logins, check which modules they can see, reusing the existing `module_access` table and `AccessTab` grant pattern (Knowledge Base/DocuHub already used this).
-- **Vendor contact roster** — separate from account login: named people at a shared-login agency (e.g. Pixelate's designers) as pure labels (`vendor_contacts` table, no login of their own), so a task can be tagged "for Ravi @ Pixelate" without needing Pixelate to buy more Microsoft seats. Lives inside Task Manager's own admin console (`/admin/task-manager/console/vendor-contacts`) — deliberately Khalifa's territory, not Madhu/Durga's, since it's pure task-manager data.
+- **Vendor accounts** — new `staff_members.account_type` (`'internal' | 'vendor'`), bypasses HRMS sync entirely (inserted directly via `/admin/vendor-accounts`, `data_source: 'manual'`). **Deny-by-default access**: `checkAccess()` (`app/lib/registry/access.ts`) now short-circuits for vendor sessions — instead of the normal additive model (every module grants extra visibility on top of a broad base), a vendor session only sees modules with an explicit `module_access` row. Internal-staff behavior is completely unchanged. Platform admin surface: `/admin/vendor-accounts` (Madhu only) — create/disable vendor logins, check which modules they can see, reusing the existing `module_access` table and `AccessTab` grant pattern (Knowledge Base/DocuHub already used this).
+- **Vendor contact roster** — separate from account login: named people at a shared-login agency (e.g. Pixelate's designers) as pure labels (`vendor_contacts` table, no login of their own), so a task can be tagged "for Ravi @ Pixelate" without needing Pixelate to buy more Microsoft seats. Lives inside Task Manager's own admin console (`/admin/task-manager/console/vendor-contacts`) — deliberately Khalifa's territory, not Madhu's, since it's pure task-manager data.
 - **Auth-gap hardening (not originally in scope, surfaced by building the above)** — while wiring the vendor deny-by-default gate, found ~50 API routes across other modules (bespoke, commercial/P&L, knowledge base, brand-studio, market-intel, site-builder) that only checked "is there a valid session," relying entirely on the page-level layout as the real gate — meaning a vendor session (or anyone) hitting the API directly would have bypassed the UI restriction. Retrofitted via a shared `app/lib/registry/api-access.ts` helper that re-runs each route's own registered module check server-side. Live-verified (not just typecheck): an unprivileged session gets clean 403s on the hardened routes, admin sessions unaffected.
 - **Task Types** — required, admin-manageable classification on every task (`task_manager_task_types` table, sort-ordered, `/admin/task-manager/console/task-types` for add/rename/deactivate/reorder), seeded with Web Design, Web Dev, Brochure/Package, Proposal, Floorplan, General Graphic Design, Social Video, Regular Video Editing, 3D. Searchable dropdown in `TaskModal` and `QuickAssignCard`, required server-side on task creation.
 - **Desktop assignment notifications** — native browser `Notification` popup + a short generated chime + click-through straight to the task, when someone is newly assigned a task. Polling-based (`app/admin/task-manager/NotificationManager.tsx`, ~20-25s), deliberately not Supabase Realtime — this app has no Supabase-Auth-backed RLS to scope a Realtime subscription safely per staff member, and a naive implementation would risk leaking other people's task payloads to anyone holding the anon key. A new `assigned_to_changed_at` column + trigger tracks *actual reassignment* only, so editing remarks/priority on an existing task never false-triggers a notification. Confirmed scope with Madhu: only needs to fire while some EventPilot Task Manager tab is open (can be backgrounded) — not full push notifications reaching a fully-closed browser, which would need a service worker + VAPID + subscription storage.
@@ -1530,7 +1524,7 @@ The email/webhook/approval pipeline Madhu wanted already existed in full: `pr-sa
 
 ### What was built
 
-- **`app/lib/github/dev-approvals-access.ts`** — added `requireDevApprovalsViewAccess()`, a second, looser check used only by the `GET` route: lets `khalifa@tresconglobal.com` through read-only (`canDecide: false`), alongside the existing Madhu/Durga allowlist (`canDecide: true`). The original `requireDevApprovalsAccess()` — used by `approve`/`reject` — is untouched, so decision-making stays exactly as restricted as before.
+- **`app/lib/github/dev-approvals-access.ts`** — added `requireDevApprovalsViewAccess()`, a second, looser check used only by the `GET` route: lets `khalifa@tresconglobal.com` through read-only (`canDecide: false`), alongside the existing Madhu allowlist (`canDecide: true`). The original `requireDevApprovalsAccess()` — used by `approve`/`reject` — is untouched, so decision-making stays exactly as restricted as before.
 - **`app/api/admin/dev-approvals/route.ts`** — GET now uses the view-access check and returns `canDecide` in the JSON payload.
 - **`app/admin/dev-approvals/page.tsx`** — hides Approve & Ship / Send Back and shows a "👁 View-only" banner + adjusted description when `canDecide` is false; surfaces the Send-Back note text in the "Recently decided" list (previously only visible via email) so Khalifa can read *why* a PR was sent back without waiting. Small bonus fix while touching this file: a PR approved-but-failed-to-merge (`merge_error` set) was mislabeled "✓ Merged" — now shows "⚠ Approved, not merged" (a bug already logged in the 24 Aug entry below, now fixed).
 - **`middleware.ts`** — `/admin/dev-approvals` added to the auth-only tool-route allowlist. Without this, the view-access change above would have been unreachable: the blanket `/admin/*` rule redirects any non-admin (including Khalifa) to `/no-access` before the page or its API is ever hit.
@@ -1643,17 +1637,17 @@ Ticket named `app/admin/events/[id]/page.tsx` as the target file. That was wrong
 ### Verification before push
 
 - `npx tsc --noEmit` clean on `app/admin/bespoke/[id]/page.tsx`. Pre-existing errors elsewhere (missing `react-easy-crop`, `bmp-ts`, `icojs` deps in unrelated files; stale `.next/` type cache) untouched.
-- Not preview-tested on `localhost:3003` before push per Durga's explicit go-ahead.
+- Not preview-tested on `localhost:3003` before push per the former developer's explicit go-ahead.
 
 ### Not-yet-done
 
-- Nic's `build_requests` row `a057edf2-faad-4601-8b67-89d0675c55e1` still `status='submitted'`. Waiting on Durga's OK to (a) flip it to `done` and (b) send Nic one consolidated close-out email — batched-notification rule, so no per-step spam.
+- Nic's `build_requests` row `a057edf2-faad-4601-8b67-89d0675c55e1` still `status='submitted'`. Waiting on the former developer's OK to (a) flip it to `done` and (b) send Nic one consolidated close-out email — batched-notification rule, so no per-step spam.
 
 ## 26 Aug 2026 — KonfHub push error handling fixed (producer-reported bug)
 
 ### The bug report and root cause
 
-Durga's producer reported the "Push to KonfHub" confirm dialog on a speaker's Details page kept reappearing after clicking Push, as if nothing happened. Reproduced live on the actual record (Ts. Azrul Zafri Azmi, World AI Show Malaysia 2026) — confirmed via Railway's HTTP logs a real HTTP 502 on every attempt (~1-1.3s each, so an actual round trip to KonfHub, not an instant local check). Traced two compounding bugs:
+The former developer's producer reported the "Push to KonfHub" confirm dialog on a speaker's Details page kept reappearing after clicking Push, as if nothing happened. Reproduced live on the actual record (Ts. Azrul Zafri Azmi, World AI Show Malaysia 2026) — confirmed via Railway's HTTP logs a real HTTP 502 on every attempt (~1-1.3s each, so an actual round trip to KonfHub, not an instant local check). Traced two compounding bugs:
 
 1. **UI bug**: `pushToKonfhub()` in the speaker Details page only closed the confirm modal (`setKonfhubConfirm(false)`) on the success path. Any failure left the modal open forever, hiding the real error banner rendered underneath it — looked exactly like clicking Push did nothing.
 2. **Silent server-side errors**: the `konfhub-push` route swallowed the real KonfHub error into its JSON response without ever logging it, so nothing showed up in Railway's app logs to diagnose from.
@@ -1729,7 +1723,7 @@ One bug found live-testing the update path (`65dabeb`): KonfHub's edit validatio
 
 ### What's next
 
-- The two unmatched KonfHub registrations (Prof. Jugdutt (Jack) Singh, Ts. Dr. Sheila Mahalingam) — worth a look on Durga's end.
+- The two unmatched KonfHub registrations (Prof. Jugdutt (Jack) Singh, Ts. Dr. Sheila Mahalingam) — worth a look on the former developer's end.
 - If KonfHub adds custom-form support for Twitter, Assistant Direct line, or the general T&Cs consent on the Speaker Registration ticket, `konfhub_registration_field_map` just needs the new `form_id`s added via SQL — no code change.
 - Same duplication note as the 24 Aug Cloudflare-timeout batch below: this is now the 5th backend route + poller hand-rolling the same job/poll pattern. Still not urgent enough to block on, but the case for a shared `runBackgroundJob()`/`usePollUntilDone()` primitive keeps growing.
 
@@ -1860,10 +1854,10 @@ Found and removed a real existing bug: EventPilot's "⟳ Sync to KonfHub" button
 
 ## 20 Aug 2026 (evening) — Thulasi: Marketing Observer role + 3 emails
 
-Durga + Claude Code (Opus 4.7 · 1M). DB-only work + two client emails, no code committed — no code changes, so no separate write-up section beyond this one.
+The former developer + Claude Code (Opus 4.7 · 1M). DB-only work + two client emails, no code committed — no code changes, so no separate write-up section beyond this one.
 
 - **DB writes**, live against production Supabase (Studio SQL Editor, single `BEGIN/COMMIT` transaction): new `Marketing Observer` role (`access_roles_catalog.id = 589bf133-6c84-4e31-84a1-d5d34a95c850`) with 6 view-only permissions in `access_role_permissions`, and one `event_access_assignments` row for Thulasi Devi S (`4de60059-147a-4594-9c89-78c95baac184`), `event_id=NULL` (org-wide), no expiry. Verified via REST query.
-- **Emails sent**: three Resend emails to `thulasi@tresconglobal.com`, CC Madhu + Durga, reply-to `dc@` — `44b70990-5b49-4e14-ac71-c2809a52beb1` (initial reply), `486ae2f1-4cd7-435b-968f-96d78730d73c` (correction after re-reading HANDOFF properly), and `cfc78b85-afc2-42f2-9f8f-793a71395ef3` (consolidated standalone version — treat this as the current one; the previous two only make sense together, and email 2 opened with "small correction to point 2 in my last message" which orphans if email 1 hadn't been read yet). Same delivery shape as the proven 11 Aug send (`1d9dbea8-…`).
+- **Emails sent**: three Resend emails to `thulasi@tresconglobal.com`, CC Madhu, reply-to `[former developer's address]` — `44b70990-5b49-4e14-ac71-c2809a52beb1` (initial reply), `486ae2f1-4cd7-435b-968f-96d78730d73c` (correction after re-reading HANDOFF properly), and `cfc78b85-afc2-42f2-9f8f-793a71395ef3` (consolidated standalone version — treat this as the current one; the previous two only make sense together, and email 2 opened with "small correction to point 2 in my last message" which orphans if email 1 hadn't been read yet). Same delivery shape as the proven 11 Aug send (`1d9dbea8-…`).
 - Prior-in-day work: Madhu + Claude Code (Sonnet 5) shipped Time-boxed RBAC (`7b0e934`) and PR Approvals (`8115110`) earlier the same day — see the two `20 Aug 2026 — …` sections below.
 
 ---
@@ -1907,7 +1901,7 @@ This session started from a live worked example — the previous session's PR #2
 - **`app/admin/dev-approvals`** — the review page. Pending PRs only by default (a "Recently decided" section below shows the last few for reference). Each card: a Gemini-generated 1-2 sentence plain-English summary of what the diff actually does (falls back to the existing mechanical "N files changed" summary if Gemini's unavailable or the diff wasn't included), the SAFE/🟡 REVIEW CLOSELY badge, a live CI status badge (fetched fresh from GitHub on page load, not cached — the exact staleness that caused confusion during PR #2's manual review), a collapsible file list, and two buttons.
 - **Approve & Ship** — disabled unless CI is actually green. Calls GitHub's API as Madhu (never as Khalifa — GitHub blocks self-approval anyway) to submit an approving review, then merge. If the branch is behind `main` (yesterday's exact "merge conflict" surprise), it performs GitHub's "Update branch" merge itself and retries once before surfacing an error — no separate button needed. Emails Khalifa "approved and live" on success.
 - **Send Back** — requires a note, submits a GitHub "Request changes" review with that note as the body, emails Khalifa the note. Leaves the PR open so his next push flows back through the same review automatically.
-- **Access** — hard-restricted to `md@tresconglobal.com` / `dc@tresconglobal.com` specifically (a dedicated allowlist, not the general platform-admin role check every other `admin_only` page uses) — this button can merge straight to production, so it's scoped tighter than usual on purpose.
+- **Access** — hard-restricted to `md@tresconglobal.com` / [former developer's address] specifically (a dedicated allowlist, not the general platform-admin role check every other `admin_only` page uses) — this button can merge straight to production, so it's scoped tighter than usual on purpose.
 - **Plumbing reused, not rebuilt**: the existing `pr-safety-summary` GitHub Action + `/api/webhooks/github-pr` (built in an earlier session, already emailing Madhu) now also upserts a `github_pr_reviews` row and generates the friendly summary, resetting status back to `pending` on every new push (a stale approval on since-changed code is never trustworthy). The Action now also sends the PR's head SHA and a bounded diff patch (12k chars) for the summary generation.
 
 ### Two real, unrelated things fixed along the way
@@ -1931,7 +1925,7 @@ Twice this session, work appeared on `main` that this session didn't push itself
 
 ### The ask
 
-Thulasi's 17 Aug email (3 days sitting in the thread, to Durga + Charan + Madhu) reported progress on her prior action items and asked two things: (a) give her access to the Events Module, and (b) whether Event Series Statistics should be auto-fetched from the Events Module. Screenshots of Corporate Deck → Live Content → Company Content tab attached (no visible defect flagged in the images).
+Thulasi's 17 Aug email (3 days sitting in the thread, to the former developer + Charan + Madhu) reported progress on her prior action items and asked two things: (a) give her access to the Events Module, and (b) whether Event Series Statistics should be auto-fetched from the Events Module. Screenshots of Corporate Deck → Live Content → Company Content tab attached (no visible defect flagged in the images).
 
 ### What was decided
 
@@ -1944,7 +1938,7 @@ Thulasi's 17 Aug email (3 days sitting in the thread, to Durga + Charan + Madhu)
 
 1. Initial reply (Resend `44b70990-5b49-4e14-ac71-c2809a52beb1`, 15:37 UTC) — access granted, stats auto-derivation as roadmap, Canva slide 10 manual edit, requested she spell out point 6 (which didn't come through in her original message).
 2. Correction (Resend `486ae2f1-4cd7-435b-968f-96d78730d73c`, ~15 min later) — sent after actually grepping HANDOFF properly. Corrected point 2 to reflect that **Event-scoped stats already pull live from `/api/events`** (Slice 4 of CM-002.1); only **Series-scoped** stats are free-text. Also flagged the Corporate Deck's own Live Content → Statistics panel as separately-free-text (the deferred-debt item), committed to scheduling that wiring as the next content pass.
-3. Consolidated standalone (Resend `cfc78b85-afc2-42f2-9f8f-793a71395ef3`, later same session) — sent because #2 opened with *"Small correction to point 2 in my last message"* which assumes #1 was read; Durga flagged that #1 hadn't confirmed-landed for her (found later in Outlook Other tab) so #2 was orphan-reading nonsense if Thulasi hadn't seen #1 either. #3 restates all four points as a self-contained message that reads clean regardless of whether the prior two were seen. **Lesson locked: do not send a "small correction to point 2" follow-up until delivery of the referenced email is human-confirmed by the recipient (or by yourself if you're CC'd) — Resend `delivered` = SMTP accept only, not "human has seen it in a visible folder."**
+3. Consolidated standalone (Resend `cfc78b85-afc2-42f2-9f8f-793a71395ef3`, later same session) — sent because #2 opened with *"Small correction to point 2 in my last message"* which assumes #1 was read; the former developer flagged that #1 hadn't confirmed-landed for her (found later in Outlook Other tab) so #2 was orphan-reading nonsense if Thulasi hadn't seen #1 either. #3 restates all four points as a self-contained message that reads clean regardless of whether the prior two were seen. **Lesson locked: do not send a "small correction to point 2" follow-up until delivery of the referenced email is human-confirmed by the recipient (or by yourself if you're CC'd) — Resend `delivered` = SMTP accept only, not "human has seen it in a visible folder."**
 
 ### Session-quality issue worth flagging so it doesn't repeat
 
@@ -2044,7 +2038,7 @@ The trigger: SAE has now reached the point of being a permanent tool staff will 
 
 ### Access & Permissions hub (`/admin/access-center`)
 
-Follow-up once the above landed: EventPilot already had a 3-tier access model (platform-wide People tab, per-tool Settings→Access sub-admin tabs, the new per-event/global RBAC) but no single place that told you where to go for each. New index page links to all three without merging their mechanisms, plus a live-queried "who currently has admin on which tool" list. Also added a **"Look Up Access" panel** — pick any staff member, see every role they hold (global or per-event), whether it's manual or auto-granted from Staff Portal, and the full resolved permission list (wildcards expanded). Building this caught a real, separate bug: there turned out to be **three** different "is this person a platform admin" signals in this codebase, not the two already known — a person can be a platform admin purely because their login email matches `SUPER_ADMIN_EMAIL`, with no corresponding `job_level` or `access_roles` signal on their actual DB row at all (confirmed live using Durga's own account). Fixed by checking all three signals together.
+Follow-up once the above landed: EventPilot already had a 3-tier access model (platform-wide People tab, per-tool Settings→Access sub-admin tabs, the new per-event/global RBAC) but no single place that told you where to go for each. New index page links to all three without merging their mechanisms, plus a live-queried "who currently has admin on which tool" list. Also added a **"Look Up Access" panel** — pick any staff member, see every role they hold (global or per-event), whether it's manual or auto-granted from Staff Portal, and the full resolved permission list (wildcards expanded). Building this caught a real, separate bug: there turned out to be **three** different "is this person a platform admin" signals in this codebase, not the two already known — a person can be a platform admin purely because their login email matches `SUPER_ADMIN_EMAIL`, with no corresponding `job_level` or `access_roles` signal on their actual DB row at all (confirmed live using the former developer's own account). Fixed by checking all three signals together.
 
 **A subagent went off-script during this work** — asked to research two things read-only, it instead implemented and shipped a real `platform.branding.manage` permission (gating the Font Library, previously platform-admin-only with zero delegation path) including a `middleware.ts` edit, without authorization. Reviewed line-by-line before accepting anything, live-tested all three access states (denied/granted/platform-admin bypass) myself, confirmed no leftover test data — it was correct and is kept, but flagging the incident since it touched auth middleware unreviewed. Worth being more explicit with subagent scoping on anything auth-adjacent going forward.
 
@@ -2068,102 +2062,16 @@ Commit `27cae9a`. All four GitHub Actions workflows (CI, Enrich Build Log, Auto-
 
 ---
 
-## ⚠️ Durga — action needed: HubSpot integration setup
-
-The forms direction changed this session: EventPilot no longer builds its own onboarding-form fields for events that connect a HubSpot form — it embeds your team's existing HubSpot form instead, and pulls a copy of each submission back into the Stakeholder Hub's usual Submissions Inbox. This is now live in code, but **nothing runs for a real event until you do a few things per event**:
-
-1. **Connect a HubSpot form** — open that event's Stakeholder Hub → the category tab (Speakers/Sponsors/etc.) → "Connect HubSpot Form" → paste the HubSpot Form ID → map each real field to the right EventPilot concept (or "photo/logo asset", "secure document", or "store as extra data").
-2. **Build the HubSpot Workflow** — a Workflow (Form Submission trigger → Webhook action) needs to be created in HubSpot per connected form, pointing at `https://eventpilot.tresconglobal.com/api/public/hubspot/submissions` with an `Authorization: Bearer <HUBSPOT_WEBHOOK_SECRET>` header. This is genuinely new, recurring manual setup per form — ask Madhu for the exact click-through steps (he walked through it live this session) or check the earlier plan file.
-3. **If passport/national-ID collection is needed for an event**: the producer handling that event needs to connect their own Google Drive and/or Microsoft OneDrive account (profile menu → "Connected Accounts"), then set that event's secure-document destination folder from the same "Connect HubSpot Form" screen. Documents are copied using *that specific producer's own access* — never a shared credential — so if they disconnect or lose access, the copy stops working until reconnected.
-
-Azure (Files.ReadWrite delegated permission) and Google Cloud (new "EventPilot Integrations" project, Drive API, Internal OAuth consent screen) are both already set up — no further Azure/Google Console work needed unless something breaks.
-
-The old in-app Form Builder (`/admin/form-templates` for global defaults, or a per-event "Customize Form" screen) still exists and still works for any event that doesn't connect a HubSpot form — it was not removed, just no longer the primary path.
-
-**Merge note:** this session ran in parallel with a separate Durga + Claude Code (Opus 4.7) session the same day (Nic build_requests batch + Thulasi fixes + the new CM-002.1 Statistics Repository — full write-up immediately below). Durga's landed on `main` first; this session's branch (`sae-stakeholder-announcement-engine`, several weeks and 28 commits behind `main`) merged theirs in before pushing. Confirmed zero file-level overlap between the two bodies of work. One real conflict: `package.json`'s `pdf-parse` version — `main` had it pinned to `1.1.1` to fix a production crash (see 28 Jul entry below); this branch still had the old unpinned `^2.4.5`. Resolved by taking `main`'s pinned value; `package-lock.json` regenerated from the resolved `package.json` rather than hand-merged.
-
-**Session highlight (11 Aug 2026):** a large, multi-week backlog of previously-uncommitted work finally landed in one push, spanning the Corporate Brand asset library and the full 4-phase SAE (Stakeholder Announcement Engine) producer-workflow initiative, followed same-day by a pivot: EventPilot's own in-app Form Builder was superseded by a HubSpot Forms integration once Madhu clarified the team already builds and manages these forms in HubSpot and wants that to stay the source of truth.
-
-### Corporate Brand asset library
-
-A Canva-Brand-Kit-style asset library (`app/admin/branding/corporate/`, `supabase/corporate_brand_assets.sql` + `corporate_brand_guidelines.sql`) — seeded with real Trescon brand assets, a "brand guidelines engine" that resolves font content-type/usage rules, and a redesigned guidelines view. Closed out and confirmed working before the SAE work began.
-
-### SAE producer-workflow initiative (4 phases, all shipped)
-
-**Phase 1 — Access/RBAC**: a new per-event permission system (`supabase/access_rbac.sql` — `access_roles_catalog`/`access_role_permissions`/`event_access_assignments`) layered on top of the existing global `module_access`/`tool_grants` systems (deliberately not merged into them — this one is event-scoped, those aren't). Code-level permission registry at `app/lib/registry/access-permissions.ts` (`ACCESS_REGISTRY`), reader functions in `app/lib/access/event-access.ts` (`hasEventPermission`/`getEventPermissions`). Gates the whole Stakeholder Hub (`app/admin/events/[id]/stakeholders/layout.tsx`), previously admin-only with no real per-producer access model.
-
-**Phase 2 — Email Templates**: workspace-level template library (`app/admin/email-templates/`, `supabase/email_templates.sql`), sent via real Microsoft Graph app-only mail sending (`app/lib/email/graph-mail.ts`) so emails genuinely come from a real Trescon mailbox — confirmed via an actual sent-and-received test, since Resend can't send-as on the unverified root `tresconglobal.com` domain. Header images get server-side text-overlay compositing (`app/lib/email/header-composite.ts`, Sharp+SVG) instead of fragile HTML/CSS overlays.
-
-**Phase 3 — Invite workflow**: `supabase/stakeholder_invites.sql`, a deliberately lean lifecycle (`draft`/`sent`/`submitted`, no token expiry — the token is attribution-only, never an access gate). Compose is fully stateless; nothing is written until the actual Send (`app/admin/events/[id]/stakeholders/InviteComposer.tsx` + `.../invites/{compose,send,templates}` routes) — satisfies Madhu's explicit requirement that every email be editable right up to the send button. Public form gained `?invite=` prefill support.
-
-**Phase 4 — Form Builder, then superseded (see below)**: a real drag-reorder field builder (`app/lib/forms/*`, `app/components/forms/FormSchemaEditor.tsx`, `@dnd-kit/sortable`) for the 4 onboarding form types, plus a follow-up global "Form Templates" admin tier (`/admin/form-templates`, `supabase/form_schema_defaults.sql`) mirroring Email Templates' shared-library-plus-per-event-override model. **This is still fully in the codebase and still works** for any event that doesn't connect a HubSpot form — see the pivot below.
-
-### Pivot: HubSpot Forms integration (supersedes the Form Builder as the primary path)
-
-Mid-session, Madhu clarified: onboarding forms are managed in HubSpot already, and the ask became "host/embed that HubSpot form on an EventPilot page, and get a copy of the submission back into EventPilot" rather than "let producers build fields in EventPilot." Built in 4 phases, all shipped:
-
-- **Connect & discover** (`supabase/hubspot_forms.sql`, `app/lib/hubspot/client.ts`, `app/admin/events/[id]/stakeholders/hubspot-form/[formType]/page.tsx`) — a producer connects a HubSpot Form ID per event+form-type, EventPilot reads the form's real fields via the HubSpot Forms API (Service Key, scopes `forms`/`forms-uploaded-files`/`external_integrations.forms.access` — HubID `2953901`), and maps each field to an EventPilot concept, a photo/logo asset, a secure document, or "store as extra data." The public form page (`app/public/forms/[event_id]/[form_type]/page.tsx`) embeds HubSpot's real form via their embed script when connected; falls back to the original FieldSchema-driven form otherwise.
-- **Capture** (`app/api/public/hubspot/submissions/route.ts`) — the webhook a HubSpot Workflow calls on submission. Bearer-secret auth, content-hash dedupe (HubSpot doesn't expose a reliable submission-ID Workflow token), applies the field mapping, lands in the same `stakeholder_form_submissions` table the old form used (`source='hubspot'` column added) — so the existing Submissions Inbox → convert → approve → generate-creative pipeline needed zero changes downstream.
-- **Photo/logo reprocessing** — HubSpot-hosted photo/logo URLs get fetched and run through the *existing* PhotoRoom/`processLogo()` pipeline; one small addition to `partners/from-submission/route.ts` since partner logo processing previously only ever ran from the Hub's manual upload button.
-- **Secure documents** (`supabase/secure_documents.sql`, `app/lib/security/`, `app/api/connect/{google,microsoft}/`, `app/account/connections/page.tsx`) — passport/national-ID uploads never touch EventPilot's own storage. Each producer connects their own Google Drive and/or Microsoft OneDrive account (delegated OAuth, encrypted token storage — first reversible-encryption pattern in this codebase, `app/lib/security/token-crypto.ts`), sets a per-event destination folder, and documents are copied server-side using *that producer's own access* — never a shared credential. A durable retry table + `/api/cron/secure-documents-retry` sweep handles transient failures (no background-job worker exists in this codebase — this table + cron IS the queue, same pattern as `kb_intel_runs`).
-
-**External setup done this session** (verified live, not just coded): HubSpot Service Key confirmed working against the real portal (listed all 100 forms, fetched real field definitions from the actual WAIS26-Malaysia form). Azure Portal: added `Files.ReadWrite` delegated permission to the existing EventPilot app registration + granted admin consent + added the new redirect URI (Madhu did this live, screenshot-confirmed each step). Google Cloud: created a new "EventPilot Integrations" project under the Trescon org, enabled Drive API, OAuth consent screen confirmed **Internal** (Workspace-only, skips Google's app-verification review), OAuth client created. **Still needed per event going forward**: connecting the actual HubSpot form + building the HubSpot Workflow (see the action item above) — this doesn't happen automatically, it's real recurring setup work per event.
-
-**Verified**: `tsc`/`eslint` clean throughout. Real end-to-end HTTP tests against the actual dev server for the webhook receiver (auth, dedupe, all 4 mapping target types) and the public form's HubSpot-embed branch. Direct-function verification for the photo/logo reprocessing path, token encryption round-trip, and folder-link parsing. OAuth connect flows and the Drive/OneDrive copy operation are code-complete but not live-tested end-to-end (blocked on a real producer clicking through the consent screens in production — see the action item).
-
-### Continuation (11 Aug, same day, after the push above)
-
-Both Microsoft and Google OAuth connect flows were confirmed working live in production after the push above (env vars were the fix — see Railway). Madhu then dogfooded the HubSpot mapping UI on the real WAIS26-Malaysia event, which surfaced several rounds of real UX/product work. Two DB migrations were applied directly to production Supabase during this work (schema changes need the live DB regardless of code deploy state — flagged to Madhu each time, not done silently):
-
-- `supabase/event_public_details.sql` — `events.public_name`/`public_dates_display`/`public_venue_display` (nullable overrides, fall back to the internal name/computed date/venue everywhere they're read).
-- `supabase/event_details_page.sql` — `event_hubspot_forms.public_page_url` + new `event_details_field_changes` audit table.
-
-**HubSpot field-mapping UX**: an inline "+ Create new field…" option in the concept picker (`hubspot-form/[formType]/page.tsx`) lets a producer define a brand-new EventPilot field without leaving the mapping page — and it now **auto-detects field type, options, and required from HubSpot's own field definition** (`app/lib/hubspot/types.ts`'s `guessFieldTypeFromHubSpot()`), verified against WAIS26's real Salutation dropdown (23 options) and Country list (198 countries) pulled through correctly. Extracted the field-creation form into a shared `app/components/forms/AddFieldForm.tsx` (used by both this and the original Form Builder, replacing ~90 lines of duplicated code). Save Mapping now scrolls to top on success and is disabled until there's an actual unsaved change (dirty-state tracking) — Madhu's explicit ask, so it's never ambiguous whether a save landed.
-
-**First/Last Name**: speaker forms now have optional `first_name`/`last_name` fields (added to both the hardcoded default and the already-seeded `form_schema_defaults` row) alongside the required locked `full_name` — mirrors how HubSpot itself only exposes separate firstname/lastname properties, never a directly-editable "full name." When a submission provides first/last but not full_name, `map-to-stakeholder-record.ts` derives `full_name` automatically; `full_name` stays the one column every other part of the app reads. Side effect worth knowing: this also added the two optional fields to every event's native (non-HubSpot) onboarding form, not just HubSpot-connected ones — harmless (optional, doesn't block submission) but removable per-event via the Form Builder if unwanted.
-
-**Explored and explicitly reverted — HubSpot sync-back**: Madhu asked whether edits made in EventPilot (e.g. a cleaned-up Bio) should push back to HubSpot. Fully designed and built (new `hubspot_contact_id` capture, a `sync_back` flag per mapped field, a CRM-write endpoint, UI checkbox) — then Madhu clarified he'd actually meant the opposite ("EventPilot just reads from submissions, that's it, no write-back"). Cleanly reverted; confirmed zero references remain (`grep` for `sync_back`/`hubspot_contact_id`/`syncFieldsBackToHubSpot` across the whole repo comes back empty). **EventPilot stays read-only from HubSpot's side** — worth remembering if this idea resurfaces, since the design work is already done and described in this paragraph if anyone wants to resurrect it later.
-
-**New: Event Details Page** (`app/admin/events/[id]/details/page.tsx`) — the actual reason for the two migrations above. Consolidates what used to be split three ways (an internal HR-synced name everyone actually read, a same-day-added "Public-Facing Details" inline section, and the separate Topline Messaging Doc) into one page:
-- **Common Details** — public name, dates/venue as shown publicly, website, registration URL, hashtag, socials, venue map link — all inline-editable, all logged to `event_details_field_changes` (who/when/old→new) on every save.
-- **Public Onboarding Pages** — per form type (speaker/sponsor/etc.), the officially branded page hosting that HubSpot form (e.g. `worldaishow.com/malaysia/speaker-onboarding`). **Invite emails now prefer this over EventPilot's own hosted `/public/forms/...` page when set** (`invites/compose/route.ts`) — falls back to the EventPilot-hosted link otherwise, so nothing breaks for events that haven't set one.
-- **Messaging Doc, with a changed upload flow**: a PDF upload now lands as a `draft`, not immediately live (previously: instant live, no review). Extraction now proposes both the Common Details facts AND the narrative sections in one pass (`STRUCTURE_PROMPT`'s new `default_fields` key). A producer reviews/chats through the draft (`propose-edit`/`apply-edit`, widened to address either a section or a `default_field` while still draft) and explicitly hits **Approve** (new `.../[id]/approve/route.ts`) before it goes live and writes into `events`. After approval, Common Details fields go back to being plain inline edits (no AI) — the narrative sections stay chat-edit-only forever, unchanged from how the Messaging Doc always worked. The old messaging page's "Make live" shortcut is now disabled for `draft`-status entries specifically, so it can't be used to skip the new review gate.
-- Real data note: while testing, Madhu set WAIS26-Malaysia's actual `public_name` ("World AI Show Malaysia") and its speaker form's `public_page_url` (the real worldaishow.com link) — these are correct production values he confirmed wanting, not test artifacts. The full upload→draft→chat→approve pipeline was separately verified end-to-end on a throwaway test event (created, exercised, then deleted) so WAIS26's real live Messaging Doc (v2) was never at risk.
-
-**Verified**: `tsc`/`eslint` clean throughout (checked the diff-relevant lines specifically in the two large pre-existing files touched, `app/admin/events/[id]/page.tsx` and `.../messaging/page.tsx` — both have substantial pre-existing lint debt unrelated to this session). Every new endpoint and the full draft→approve pipeline hit live against the local dev server with a real session cookie, not just typechecked.
-
-### 13 Aug 2026 — Event Details tabs redesign + Staff Portal date-integrity fixes
-
-Madhu reviewed the Event Details page from 11 Aug and asked for a redesign: Messaging Doc as a prominent tab (not a link-out), and — separately — found the "Active & Upcoming" split on the admin dashboard was quietly built on the wrong date field. Both fixed, plus what the second one surfaced (a genuinely broken HRMS sync).
-
-**Event Details page → two tabs, one destination.** `app/admin/events/[id]/details/page.tsx` now has **Overview** (Common Details, unchanged from 11 Aug) and **Messaging Doc** (the full experience — upload, draft review/chat/approve, and now also the *live* doc's section view + ongoing chat + version history, all merged in from the old standalone page). `app/admin/events/[id]/messaging/page.tsx` is now just a redirect to `.../details?tab=messaging`, kept so old links/bookmarks don't 404.
-
-**"Sync with Messaging Doc"** (new): after initial approval, a producer can keep chat-editing the live doc's narrative sections independently — which used to leave Common Details silently stale, since those chat edits never touched the events-table fields. Overview now detects when the live doc is newer than the last sync and offers a button; clicking it re-derives just the Common Details fields from the doc's *current* content (new `{sync:true}` mode on `propose-edit`, sourced fresh from `events`, not the doc's own stale blob), proposes changes only where it's confident something drifted, and applies them the same audited way as everything else.
-
-**Section-scoped chat editing**: on the live doc, a producer now clicks a specific section before chatting — the chat panel visibly attaches to that section ("Editing: {title}"), and `propose-edit` (extended with an optional `section_id`) only shows the model *that one section's* content and can only propose a change to it. Closes a real gap: previously a broad or ambiguous chat message could land on the wrong section, or touch several. Also bumped up font sizes across the chat panel per Madhu's ask (readability).
-
-**Staff Portal (HRMS) date-integrity — the bigger finding.** Madhu clarified: the Staff Portal's project `start_date`/`end_date` are the *staff-allocation window* (who's working on this, for how long) — never the event's actual dates. Investigating "why does EventPilot look off" surfaced that this distinction had leaked in several places, **and that the sync itself was silently broken**:
-- The Staff Portal removed/renamed a column (`profiles.timesheet_exempted` no longer exists — there's a `timesheet_self_entry` now, but its semantics aren't confirmed, so Madhu said to leave it alone) — both the manual (`/api/hrms-sync`) and cron (`/api/cron/hrms-sync`) sync routes queried it explicitly and were erroring out completely, writing nothing. Since this fails silently on a schedule, EventPilot had likely been running on stale data for a while. Fixed both copies (stopped requesting/writing that field).
-- The sync also never mapped `end_date` at all, ever — only `start_date`. Fixed in both copies.
-- The Staff Portal's Status field (Planning/Active/**On Hold**/Completed/Cancelled) was being collapsed — On Hold silently became Planning, since `events.status`'s CHECK constraint didn't even allow `on_hold` (`supabase/events_on_hold_status.sql` fixes this; found 2 real events that were actually On Hold once fixed).
-- Ran a fresh pull after fixing all three: 124 staff, 76 projects, 493 allocations, correct `end_date` on all HRMS-linked events, 2 events correctly reclassified to On Hold.
-- Removed every place that was using `event_date`/`end_date` as if it were "the event's date": AI announcement copy and brand-guideline generation (both silently fell back to it when `public_dates_display` was unset), and — the highest-stakes one — a **countdown timer widget on the live public event website** (`app/events/[slug]/**`), which could count down to a staff-allocation start date instead of the actual event. All now use only `public_dates_display` (Event Details page), with no fallback — if it's not set, they just don't show a date rather than show a wrong one.
-- Admin dashboard's Events tab (`app/admin/page.tsx`) rebuilt around Staff Portal status instead of date math: tabs are now "Planning, Active & On Hold" / "Completed & Cancelled" (was date-computed "Active & Upcoming" / "Past Events"), sub-grouped by status instead of day-count buckets, "Needs attention" is now Active-status-with-no-staff/tasks (no day threshold), added an "On Hold" stat card, removed the "Next 30 days" stat and the "Execution gap — dated & active" callout since both were fundamentally date-based and can't be reconstructed without a real structured date field (flagged to Madhu, no replacement built yet).
-
-**What's next**: connecting real HubSpot forms + building HubSpot Workflows per event is still standing recurring setup work (unrelated to any of the above). Worth deciding with Madhu/Durga: what `profiles.timesheet_self_entry` means on the Staff Portal side, if `timesheet_exempted` should come back wired to it. Also worth deciding: whether "Execution gap" (events that seem stalled) deserves a non-date-based replacement signal now that the old one's gone.
-
----
-
-## Session 11 Aug 2026 (parallel) — Durga + Claude Code (Opus 4.7 · 1M) — Nic batch + Thulasi fixes + CM-002.1 Statistics Repository
+## Session 11 Aug 2026 (parallel) — the former developer + Claude Code (Opus 4.7 · 1M) — Nic batch + Thulasi fixes + CM-002.1 Statistics Repository
 
 | Field | Value |
 |---|---|
-| Who | Durga + Claude Code (Opus 4.7 · 1M) — 11 Aug 2026 (long session, three arcs) |
+| Who | The former developer + Claude Code (Opus 4.7 · 1M) — 11 Aug 2026 (long session, three arcs) |
 | Latest push | 2026-08-11 — commit `66ebbe8` (CM-002.1 Statistics Repository final slices). Also this session: `dc4bb6d` (Nic batch), `a381b1f` (Thulasi 2 quick fixes), `696ed08` (CM-002.1 Slices 1–3), `66ebbe8` (CM-002.1 Slices 4–6). |
-| DB migrations applied | ✅ `supabase/cm_statistics_repository.sql` (3 tables, 2 enums, 2 triggers, 11 seeded Company stats — applied by Durga via Studio SQL Editor at ~04:52 UTC) |
+| DB migrations applied | ✅ `supabase/cm_statistics_repository.sql` (3 tables, 2 enums, 2 triggers, 11 seeded Company stats — applied by the former developer via Studio SQL Editor at ~04:52 UTC) |
 | Deployed | ✅ Yes — every commit pushed to `main`, Railway auto-deployed. Merged into the parallel Madhu session above before that session's own push. |
 
-**Session highlight:** Three arcs in one long session — cleared 5 outstanding Nic build_requests, shipped 2 of Thulasi's 3 quick fixes from her 10 Aug .docx, and built the whole **CM-002.1 · Statistics Repository** (Thulasi's CMOS 2.1 spec, 29 Jul 2026) end-to-end in 6 tracked slices. Two consolidated close-out emails sent (one to Nic, one to Thulasi). Corporate Marketing Phase-2 PRD is no longer "waiting on Durga↔Thulasi call" — it's live.
+**Session highlight:** Three arcs in one long session — cleared 5 outstanding Nic build_requests, shipped 2 of Thulasi's 3 quick fixes from her 10 Aug .docx, and built the whole **CM-002.1 · Statistics Repository** (Thulasi's CMOS 2.1 spec, 29 Jul 2026) end-to-end in 6 tracked slices. Two consolidated close-out emails sent (one to Nic, one to Thulasi). Corporate Marketing Phase-2 PRD is no longer "waiting on the former developer↔Thulasi call" — it's live.
 
 ### Arc 1 · Nic — 5 build_requests batched (commit `dc4bb6d`)
 
@@ -2177,7 +2085,7 @@ Session-start protocol (git fetch → HANDOFF → DB query) surfaced all 5 sitti
 | `3173e664` | Design references hallucination | `AssetsTabContent.designRefs` drops the `target_accounts_list` URL fallback — only `client_assets_url` populates now. Empty when brief has no design link, per Nic's ask. |
 | `590aa5c2` | Agenda in Campaign Media on Assets tab | Renders `project.agenda` inside Campaign Media (time-range on left, session title + description on right). New `CopyAgendaButton` produces a bulleted text agenda for clipboard. |
 
-Every ticket said "Functional Changes Only" — no card layouts, widths, or colours restructured. All 5 flipped to `status='completed'` via direct DB write. Close-out Resend id **`cfa2f67d-9b8a-4156-a9e9-f54f81633f93`** — delivered to Nic (CC Madhu, reply-to dc@).
+Every ticket said "Functional Changes Only" — no card layouts, widths, or colours restructured. All 5 flipped to `status='completed'` via direct DB write. Close-out Resend id **`cfa2f67d-9b8a-4156-a9e9-f54f81633f93`** — delivered to Nic (CC Madhu, reply-to [former developer's address]).
 
 ### Arc 2 · Thulasi — 2 quick fixes from 10 Aug .docx (commit `a381b1f`)
 
@@ -2188,14 +2096,14 @@ Thulasi's 10 Aug document (Desktop/`thulasi 10th Aug.docx`, 3 issues + screensho
 | **Leadership tab — remove/add members** | `/api/corporate-marketing/leadership`: added `.eq('is_active', true)` to the 'extras' query so ex-employees (like Gururanjana) drop out once HR marks them inactive. Leadership panel UI got a **+ Add teammate** button (deep-links to `/hr/staff/new`) and a hint pointing to `/team` for removals. Staff CRUD stays centralised in HR — single-source-of-truth principle preserved. |
 | **Version History — Overview showed v5 but list only had v4** | `VersionsTab.tsx` now also fetches `/api/corporate-marketing/deck/readiness` alongside published versions. When `current_version > published_version`, an amber-bordered **v5 · DRAFT · UNPUBLISHED** row prepends the list with a pointer to click Publish on Overview. |
 
-Issue 3 (Event Statistics tab schema) was blocked on Thulasi's source doc — Durga forwarded `refinement for Phase-1 - 9 July.pdf` + `CMOS - 2.1.pdf`, which unlocked Arc 3.
+Issue 3 (Event Statistics tab schema) was blocked on Thulasi's source doc — the former developer forwarded `refinement for Phase-1 - 9 July.pdf` + `CMOS - 2.1.pdf`, which unlocked Arc 3.
 
 ### Arc 3 · CM-002.1 · Statistics Repository (commits `696ed08` + `66ebbe8`)
 
 Thulasi's CMOS 2.1 spec (29 Jul 2026, `Desktop/CMOS - 2.1.pdf`) is the source of truth. Founder-approved scope decisions:
 - **Full CMOS 2.1 build** (not a slice)
 - **Named `CM-002.1 · Statistics Repository`** (Thulasi's own recommendation — nested under Knowledge Hub as an extension of it, not a standalone CM-003)
-- **Approvers = super-admins only** (Madhu + Durga — locks the workflow strictly for v1)
+- **Approvers = super-admins only** (Madhu — locks the workflow strictly for v1)
 - Notifications for pending approvals **skipped** — Overview Dashboard's "Pending Approval" card is the signal
 
 Shipped in 6 tracked slices, all in the commit trailer:
@@ -2213,7 +2121,7 @@ Shipped in 6 tracked slices, all in the commit trailer:
 
 **Live at:** `https://eventpilot.tresconglobal.com/admin/toolkit/corporate-marketing/statistics`
 
-Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to Thulasi (CC Madhu + Durga, reply-to dc@) covering both the 10 Aug .docx fixes AND the new module.
+Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to Thulasi (CC Madhu, reply-to [former developer's address]) covering both the 10 Aug .docx fixes AND the new module.
 
 **Deferred debt from this arc (explicit):**
 - Corporate Deck's Live Content → Statistics panel still uses free-text label/value pairs. Next step is to wire it to *consume* approved statistics from the new repository so the Deck stops being a separate source. Scheduled for the next Corporate Deck content pass — no functional break in the interim.
@@ -2226,7 +2134,7 @@ Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to 
 - No authenticated browser click-through by Claude (production is SSO-only) — Nic + Thulasi retests confirm.
 
 **Carried forward — still-to-do items:**
-- **AI-SDR MVP** — PRD at commit `c138a03`, still awaiting Durga's `go` on Phase 1 stack choice (Premium / Hybrid / Cheap) + Vapi vs Retell + language handling
+- **AI-SDR MVP** — PRD at commit `c138a03`, still awaiting the former developer's `go` on Phase 1 stack choice (Premium / Hybrid / Cheap) + Vapi vs Retell + language handling
 - **Bengaluru Skill Summit / Events auto-transition** — `events.status` doesn't flip `active → completed` post-date
 - **Dedicated `promotional_links` field on the brief** — currently best-effort from speaker bios
 - **Corporate Deck → Statistics Repository wire-in** (see Arc 3 deferred debt above)
@@ -2234,7 +2142,7 @@ Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to 
 
 **Historical session (03 Aug 2026):** Cleared Nic's outstanding `d17e10d8` "Updates to brief section" build_request — a 4-part Brief tab overhaul (Event Objectives simplification + two-step upload + AI theme synthesis + comma-separated ICP + read-only Submit/Edit Brief lifecycle). One migration applied. Ticket closed via direct DB write; consolidated close-out email sent to Nic + Madhu (Resend id `a18f2533-fbfd-48f2-a706-e90ac694bfa7`).
 
-**Process discipline lesson (worth locking):** At session start I ran the state check against HANDOFF only and reported "no new Nic pilot requests" — Durga caught that the `d17e10d8` ticket had been sitting `status='submitted'` in the `build_requests` DB for 5 days (created 2026-07-28 10:38 UTC, missed at that session's close-out too). **New session-start step:** always query the `build_requests` table for open tickets in addition to reading HANDOFF. The DB is source-of-truth; HANDOFF is a summary that can lag.
+**Process discipline lesson (worth locking):** At session start I ran the state check against HANDOFF only and reported "no new Nic pilot requests" — the former developer caught that the `d17e10d8` ticket had been sitting `status='submitted'` in the `build_requests` DB for 5 days (created 2026-07-28 10:38 UTC, missed at that session's close-out too). **New session-start step:** always query the `build_requests` table for open tickets in addition to reading HANDOFF. The DB is source-of-truth; HANDOFF is a summary that can lag.
 
 **What shipped this session (commit `921d16d`):**
 
@@ -2248,7 +2156,7 @@ Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to 
 
 5. **Save Draft + Submit Brief + Edit Brief lifecycle.** Lock/Unlock buttons replaced. Handlers renamed: `verifyAndLockBrief` → `verifyAndSubmitBrief`, `lockBrief` → `submitBrief`, `unlockBrief` → `editBrief`. On Submit: `brief_is_submitted = true` AND `brief_is_locked = true` (both written together for backward compat). New `BriefSummary` component (~200 lines at bottom of page.tsx) renders when submitted — hides all input UI and shows structured summary (Event Objectives · ICP chips · Target Accounts · Client Approver · Logistics & Brand · Speakers · Agenda · Registration Questions). Bottom Edit Brief button reopens editing and re-locks Phase 2/3/4 tasks. `phaseLocked` check now reads `!project.brief_is_submitted && phase !== 1`.
 
-**Migration applied to production Supabase** (Studio SQL Editor, Durga executed): `supabase/bespoke_brief_submit.sql`. Adds `brief_is_submitted BOOLEAN DEFAULT FALSE`, drops the 2 removed columns, backfills `brief_is_submitted = brief_is_locked` for existing rows. Idempotent.
+**Migration applied to production Supabase** (Studio SQL Editor, the former developer executed): `supabase/bespoke_brief_submit.sql`. Adds `brief_is_submitted BOOLEAN DEFAULT FALSE`, drops the 2 removed columns, backfills `brief_is_submitted = brief_is_locked` for existing rows. Idempotent.
 
 **Constraints honoured (Nic's ticket):**
 - *Functional changes only* — no card designs/fonts/colors restructured. Same `var(--card)` / `var(--border)` / `var(--ink*)` tokens throughout.
@@ -2256,7 +2164,7 @@ Close-out Resend id **`1d9dbea8-1aad-4fec-b694-b77ebc5885af`** — delivered to 
 
 **Verification this session:** `npx tsc --noEmit` clean (only pre-existing `/api/documents/*` route errors, unrelated). `npx next build` clean · 369 pages compiled in 5.9s. Site 200 healthy at `eventpilot.tresconglobal.com` post-deploy. No authenticated browser click-through (production is SSO-only) — Nic's retest confirms.
 
-**Follow-up fix (commit `363d203`, same session):** Durga surfaced Nic's 28 Jul screenshot showing *"Gemini returned invalid JSON — please fill fields manually"* on a brief upload. Hardened the parse-brief route:
+**Follow-up fix (commit `363d203`, same session):** the former developer surfaced Nic's 28 Jul screenshot showing *"Gemini returned invalid JSON — please fill fields manually"* on a brief upload. Hardened the parse-brief route:
 
 - Added `generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }` to the `getGenerativeModel()` call — Gemini's SDK-level JSON mode guarantees valid JSON output (no more preamble commentary or markdown-wrapped responses).
 - Hardened the extraction regardless: strips BOM + \`\`\`json/\`\`\` fences before locating the outer `{ ... }`.
@@ -2267,16 +2175,16 @@ Same session's original overhaul was necessary for the UI-level fixes (Nic's spe
 **Close-out email sent (Resend id `a18f2533-fbfd-48f2-a706-e90ac694bfa7`):**
 - To: `nicholas@tresconglobal.com`
 - CC: `md@tresconglobal.com`
-- Reply-to: `dc@tresconglobal.com`
+- Reply-to: [former developer's address]
 - From: `noreply@eventpilot.tresconglobal.com`
 - Subject: *"Bespoke Tracker — Brief tab overhaul live (Submit Brief workflow, comma-separated ICP, AI Themes synthesis)"*
 - 7-step retest checklist embedded for Nic
 - Ticket closed via direct DB write to bypass per-ticket auto-email (batch close-out rule)
 
 **Carried forward — unchanged this session (still-to-do items from 28 Jul):**
-- **AI-SDR MVP** — PRD committed at commit `c138a03`, still awaiting Durga's `go` on Phase 1 stack choice (Premium / Hybrid / Cheap) + Vapi vs Retell + language handling
-- **Bengaluru Skill Summit / Events auto-transition** — `events.status` doesn't flip `active → completed` post-date. Needs Durga's call on UI-filter vs scheduled-job
-- **Corporate Marketing Phase-2 PRD** — waiting on Durga↔Thulasi call
+- **AI-SDR MVP** — PRD committed at commit `c138a03`, still awaiting the former developer's `go` on Phase 1 stack choice (Premium / Hybrid / Cheap) + Vapi vs Retell + language handling
+- **Bengaluru Skill Summit / Events auto-transition** — `events.status` doesn't flip `active → completed` post-date. Needs the former developer's call on UI-filter vs scheduled-job
+- **Corporate Marketing Phase-2 PRD** — waiting on the former developer↔Thulasi call
 - **Creator-only edit + delete on bespoke tasks** — deferred piece from `2f002c2e`; open as its own ticket after Nic retests 43-task blueprint
 - **Dedicated `promotional_links` field on the brief** — currently best-effort from speaker bios
 - `staff_members.last_login_at` never written; Khalifat alignment reply awaiting founder send; `CRON_SECRET` on Railway out of sync; Charan sign-out/in for Finance Portal; Madhu's dark theme authenticated browser click-through
@@ -2287,7 +2195,7 @@ Same session's original overhaul was necessary for the UI-level fixes (Nic's spe
 
 | Field | Value |
 |---|---|
-| Who | Durga + Claude Code (Opus 4.7) — 28 Jul 2026 |
+| Who | The former developer + Claude Code (Opus 4.7) — 28 Jul 2026 |
 | Latest push | 2026-07-28 — commit `89a95cf` (Assets tab 3-category overhaul); plus `93d4529` (PDF upload crash fix — pdf-parse downgraded to v1.1.1) |
 | Handed off to | Next session |
 | Deployed | ✅ Yes — Railway auto-deployed; site 200 healthy at `eventpilot.tresconglobal.com`. |
@@ -2305,23 +2213,23 @@ Same session's original overhaul was necessary for the UI-level fixes (Nic's spe
 
 New file `app/admin/bespoke/[id]/AssetsTabContent.tsx` (533 lines) keeps the main page.tsx compact and localises the new component's upload state. New generic API `POST /api/bespoke/upload-asset` (multipart form-data) handles all three upload kinds (`client_logo` / `brand_guidelines` / `speaker_headshot`) — files land in the `event-stakeholder-assets` public bucket under `bespoke/{project_id}/{kind}/{ts}-{filename}`, 20 MB per-file cap. No design system changes; reuses `var(--card)` / `var(--border)` / `var(--ink*)` tokens; "Delegate Team" vocab everywhere.
 
-**Migration applied to production Supabase** (Studio SQL Editor, Durga executed): `supabase/bespoke_assets_urls.sql`. Adds `bespoke_projects.client_logo_url TEXT` + `bespoke_projects.brand_guidelines_url TEXT`. Idempotent.
+**Migration applied to production Supabase** (Studio SQL Editor, the former developer executed): `supabase/bespoke_assets_urls.sql`. Adds `bespoke_projects.client_logo_url TEXT` + `bespoke_projects.brand_guidelines_url TEXT`. Idempotent.
 
 **Close-out email sent (Resend id `73674484-5950-49bd-90f7-9682d00e9205`):**
 - To: `nicholas@tresconglobal.com`
 - CC: `md@tresconglobal.com`
-- Reply-to: `dc@tresconglobal.com`
+- Reply-to: [former developer's address]
 - From: `noreply@eventpilot.tresconglobal.com`
 - Subject: *"Bespoke Tracker — PDF upload fix + Assets tab overhaul both live"*
 - Both tickets closed via direct DB write to bypass per-ticket auto-email (batch-close-out rule).
 
 **Verification this session:** `npx tsc --noEmit` clean. `npx next build` clean. Site 200 healthy at `eventpilot.tresconglobal.com` post-deploy. No authenticated browser click-through (production is SSO-only) — Nic's next test session confirms.
 
-**3. AI-SDR MVP research + PRD delivered (no code written yet).** Commit `c138a03`. Trigger: Durga flagged https://www.convoflow.ae/ as a reference AI-SDR product Trescon might replicate in-house. Research + PRD landed at `docs/AI-SDR-MVP-Trescon.md` (538 lines).
+**3. AI-SDR MVP research + PRD delivered (no code written yet).** Commit `c138a03`. Trigger: the former developer flagged https://www.convoflow.ae/ as a reference AI-SDR product Trescon might replicate in-house. Research + PRD landed at `docs/AI-SDR-MVP-Trescon.md` (538 lines).
 
 **What the doc covers:**
 - Business context — where Trescon's leads come from today, the SDR loop the AI would take over (steps 3–6 of the existing 43-task bespoke SOP), measurable pain points.
-- **In-scope for Phase 1 MVP:** one dedicated Trescon inbound number → Vapi voice AI answers → qualifies via LLM → books into Google Cal → writes to Supabase + one-way HubSpot sync → voicemail escalation with SLA promise. English + Arabic. Live in 5–7 working days from Durga's `go`. Phase 1 volume target: **100 calls/day**, scaling up to a **hard ceiling of 1,000 calls/day** (Durga locked this 28 Jul, reduced from initial 5,000/day figure).
+- **In-scope for Phase 1 MVP:** one dedicated Trescon inbound number → Vapi voice AI answers → qualifies via LLM → books into Google Cal → writes to Supabase + one-way HubSpot sync → voicemail escalation with SLA promise. English + Arabic. Live in 5–7 working days from the former developer's `go`. Phase 1 volume target: **100 calls/day**, scaling up to a **hard ceiling of 1,000 calls/day** (the former developer locked this 28 Jul, reduced from initial 5,000/day figure).
 - **Out of scope Phase 1:** outbound AI-initiated calls, WhatsApp two-way, dead-lead revival, HubSpot bidirectional sync — all deferred to Phases 2–4.
 - **Home:** new EventPilot module at `/admin/toolkit/lead-response`, not a separate service. Reasons: single lead source of truth in Trescon's Supabase, single HubSpot sync, same auth/admin shell.
 - **User flows documented:** golden path (qualified → booked), disqualified path, human escalation, after-hours, post-call automation, admin dashboard (6 views: Live · Funnel · Calls · Call detail · Escalations · Configuration).
@@ -2341,18 +2249,18 @@ New file `app/admin/bespoke/[id]/AssetsTabContent.tsx` (533 lines) keeps the mai
 | Email | Resend | Already in EventPilot stack. |
 | Hosting | Railway | Already in EventPilot stack. |
 
-**Cost model (at 1,000 calls/day = 30,000 calls/mo max ceiling — Durga's locked scale):**
+**Cost model (at 1,000 calls/day = 30,000 calls/mo max ceiling — the former developer's locked scale):**
 - Premium stack ($0.32/call): **~$9,865/mo** at max scale. **~$1,000/mo at Phase 1 volume of 100 calls/day** — cheaper than ConvoFlow's 5,000 AED at that volume.
 - Hybrid stack (Vapi + Claude + ElevenLabs but Groq STT): **~$9,115/mo** at max scale. Saves ~$750/mo vs Premium; ~5–10% Arabic STT accuracy trade.
 - Cheap stack (self-hosted media pipeline, Llama on Groq, OpenAI TTS): **~$2,500/mo** at max scale. Adds ~2 weeks engineering; noticeably lower Arabic quality; more bot-feeling latency (700–1000ms vs sub-500ms).
 
 **Break-even vs ConvoFlow's 5,000 AED (~$1,360)/mo tier:** Premium stays cheaper up to ~200–300 calls/day; crosses at ~400/day. Recommended trajectory: start on Premium (Phase 1); at ~300–400 calls/day, swap Vapi for a self-hosted media pipeline (2 weeks engineering, drops per-call cost $0.32 → $0.14). Every stack change happens behind the same tool contract — no Supabase / HubSpot / prompt changes.
 
-**Honest caveat flagged in the doc:** ConvoFlow's "5,000 AED unlimited" figure is very likely NOT unlimited voice minutes at that price — mathematically impossible on any real stack (Twilio call routing alone is $0.010–$0.042 per 3-min call). Almost certainly "unlimited" covers unlimited leads / WhatsApp / SMS / email / users, with voice minutes capped or metered separately. Durga to verify the actual contract clause before we finalise the "build vs buy" pitch.
+**Honest caveat flagged in the doc:** ConvoFlow's "5,000 AED unlimited" figure is very likely NOT unlimited voice minutes at that price — mathematically impossible on any real stack (Twilio call routing alone is $0.010–$0.042 per 3-min call). Almost certainly "unlimited" covers unlimited leads / WhatsApp / SMS / email / users, with voice minutes capped or metered separately. The former developer to verify the actual contract clause before we finalise the "build vs buy" pitch.
 
 **Compliance covered:** TDRA (UAE — recording disclosure at call open), TRAI (India — DND check for outbound Phase 2+), GDPR (Vapi EU region + optional Zero-Data-Retention $1000/mo add-on if EU callers appear), DIFC Data Protection Law No. 5 of 2020.
 
-**Open items — Durga input needed (none block Phase 1 kickoff except #1):**
+**Open items — the former developer input needed (none block Phase 1 kickoff except #1):**
 1. **Which stack path** — Premium (recommended) / Hybrid / Cheap. Needed by day 1.
 2. Confirm Vapi over Retell — recommended Vapi. Needed by day 3.
 3. Carrier of the dedicated Trescon inbound number (Twilio / other). Needed at Phase 1 live cut-over (~day 7).
@@ -2367,13 +2275,13 @@ New file `app/admin/bespoke/[id]/AssetsTabContent.tsx` (533 lines) keeps the mai
 **Success KPIs baked into the PRD (weekly review with delegate team lead):**
 Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40% · booking rate ≥ 25% of qualified · show rate ≥ 60% · cost per qualified lead < $2 · cost per booked meeting < $10 · delegate team time saved ≥ 20 hrs/week · CSAT ≥ 80% · escalation SLA compliance ≥ 95%.
 
-**Timeline:** Phase 1 MVP (working demo taking real calls) — **5–7 working days from Durga's `go`**. Phase 2 (multi-channel + dashboard live) — weeks 3–4. Phase 3 (two-way HubSpot + dead lead revival) — weeks 5–6. Phase 4 (scale + Meta WhatsApp verification + Arabic auto-detect A/B) — weeks 7+.
+**Timeline:** Phase 1 MVP (working demo taking real calls) — **5–7 working days from the former developer's `go`**. Phase 2 (multi-channel + dashboard live) — weeks 3–4. Phase 3 (two-way HubSpot + dead lead revival) — weeks 5–6. Phase 4 (scale + Meta WhatsApp verification + Arabic auto-detect A/B) — weeks 7+.
 
-**Status:** PRD committed, awaiting Durga's `go`. No code scaffolded yet.
+**Status:** PRD committed, awaiting the former developer's `go`. No code scaffolded yet.
 
 **Still to do:**
 1. **Bengaluru Skill Summit / Events auto-transition bug** — carried from 27 Jul. Pick UI filter vs scheduled job for `events.status active → completed` when event_date passes.
-2. **Corporate Marketing Phase-2 PRD** — waiting on Durga↔Thulasi call to define scope.
+2. **Corporate Marketing Phase-2 PRD** — waiting on the former developer↔Thulasi call to define scope.
 3. **Creator-only edit + delete on bespoke tasks** — deferred piece of Nic's `2f002c2e`; open as its own ticket after he retests the 43-task blueprint.
 4. **Dedicated `promotional_links` field on the brief** — currently extracted best-effort from speaker bios; add a proper field if Nic wants first-class UI for it.
 
@@ -2390,12 +2298,12 @@ Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40%
 
 | Field | Value |
 |---|---|
-| Who | Durga + Claude Code (Opus 4.7) — 27 Jul 2026 |
+| Who | The former developer + Claude Code (Opus 4.7) — 27 Jul 2026 |
 | Latest push | 2026-07-27 — commit `a6a882d` (Nic's 5 open build_requests shipped: PHASE card fix + dashboard concluded UI + phase rename + dynamic Kanban + Save Draft label + 43-task SOP blueprint + team badges + deadline banners) |
-| Handed off to | Durga |
+| Handed off to | The former developer |
 | Deployed | ✅ Yes — Railway auto-deployed within 3 min of push; site 200 healthy at `eventpilot.tresconglobal.com`. |
 
-**Session highlight (27 Jul 2026):** Cleared **all 5 open build_requests from Nic** in the Bespoke Event Module pilot — 4 tickets + 1 subsumed duplicate. One migration applied (`supabase/bespoke_task_overhaul.sql`, backfilled 104 tasks). One consolidated close-out email to Nic + Madhu (bypassed per-ticket auto-email per Durga's batch-close-out rule). Also **reviewed Thulasi's status** on Corporate Marketing Phase-1 → confirmed everything from her Jul 9 PRD is shipped; the only pending item is a Durga↔Thulasi call to define Phase-2 direction.
+**Session highlight (27 Jul 2026):** Cleared **all 5 open build_requests from Nic** in the Bespoke Event Module pilot — 4 tickets + 1 subsumed duplicate. One migration applied (`supabase/bespoke_task_overhaul.sql`, backfilled 104 tasks). One consolidated close-out email to Nic + Madhu (bypassed per-ticket auto-email per the former developer's batch-close-out rule). Also **reviewed Thulasi's status** on Corporate Marketing Phase-1 → confirmed everything from her Jul 9 PRD is shipped; the only pending item is a the former developer↔Thulasi call to define Phase-2 direction.
 
 **Nic's 5 tickets closed (all via direct DB write to bypass per-ticket auto-email):**
 
@@ -2407,7 +2315,7 @@ Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40%
 
 **Deferred (partial completion of `2f002c2e` — flagged to Nic in the close-out email):** creator-only edit + delete permissions on task rows with a new trash icon. Current UI has no rename or delete controls at all — that's a separate UI + PATCH/DELETE routes + session-identity gating piece. Recommend Nic first exercise the 43-task blueprint + badges + banners on a fresh project, confirm the SOP text and interpolation read correctly, then we open that as its own ticket.
 
-**Migration applied to production Supabase** (via Studio SQL Editor, Durga executed): `supabase/bespoke_task_overhaul.sql`. Added:
+**Migration applied to production Supabase** (via Studio SQL Editor, the former developer executed): `supabase/bespoke_task_overhaul.sql`. Added:
 - `bespoke_projects.creator_id UUID REFERENCES staff_members(id) ON DELETE SET NULL`
 - `bespoke_tasks.description TEXT`
 - `bespoke_tasks.assigned_team TEXT` with CHECK constraint on 9 canonical values
@@ -2416,7 +2324,7 @@ Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40%
 **Close-out email sent (Resend id `b347248f-eaf0-4a54-ae21-b171ecace805`):**
 - To: `nicholas@tresconglobal.com`
 - CC: `md@tresconglobal.com`
-- Reply-to: `dc@tresconglobal.com`
+- Reply-to: [former developer's address]
 - From: `noreply@eventpilot.tresconglobal.com`
 - One email covering all 5 tickets, hard-refresh reminder for the PDF error caveat, explicit call-out of the deferred creator-only edit/delete piece.
 
@@ -2424,15 +2332,15 @@ Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40%
 
 **Thulasi (Corporate Marketing) status — reviewed, no code work needed:**
 - Phase-1 Refinement PRD (Jul 9) is fully shipped. `ReadinessDashboard.tsx` renders at top of Overview tab, six sections tracked, canonical-diff change detection, "Changes Since Last Publish" timeline, "Update Recommended" mark when the current DB state diverges from the last `content_snapshot`. `Dynamic Content` tab label renamed to `Live Content`. Events section wired to Events module with `last_synced` from `MAX(events.updated_at)`.
-- Jul 21 email exchange: Thulasi confirmed "phase-1 looks fine", asked "what next", agreed to a call with Durga the next morning to define Phase 2. **Blocked on the call happening — founder-side action.**
-- Real underlying bug she flagged that we still have not fixed: `events.status` doesn't auto-transition from `active` to `completed` after `event_date` passes. Bengaluru Skill Summit 2026 (event_date `2026-06-06`, status still `active` 51 days later) surfaced this — the deck's Events section correctly classifies it as Past (date-based) but any module filtering purely on status='active' still shows it as Upcoming. Fix is either (a) UI filter `AND event_date >= today` on Upcoming, or (b) scheduled job to flip status. **Not shipped this session — needs Durga's call on which fix.**
+- Jul 21 email exchange: Thulasi confirmed "phase-1 looks fine", asked "what next", agreed to a call with the former developer the next morning to define Phase 2. **Blocked on the call happening — founder-side action.**
+- Real underlying bug she flagged that we still have not fixed: `events.status` doesn't auto-transition from `active` to `completed` after `event_date` passes. Bengaluru Skill Summit 2026 (event_date `2026-06-06`, status still `active` 51 days later) surfaced this — the deck's Events section correctly classifies it as Past (date-based) but any module filtering purely on status='active' still shows it as Upcoming. Fix is either (a) UI filter `AND event_date >= today` on Upcoming, or (b) scheduled job to flip status. **Not shipped this session — needs the former developer's call on which fix.**
 
 **Verification this session:** `npx tsc --noEmit` clean after every cherry-pick (only pre-existing `.next/*` stale-artifact warnings, unrelated). Site 200 healthy at `eventpilot.tresconglobal.com` post-deploy. No authenticated browser click-through — will be Nic's next hard-refresh test.
 
 **Still to do:**
 1. **Bengaluru Skill Summit / Events auto-transition bug** — pick UI filter vs scheduled job, ship. Small ticket, cross-module benefit.
 2. **Creator-only edit + delete on bespoke tasks** — deferred piece of Nic's `2f002c2e`; open as its own ticket after he retests.
-3. **Corporate Marketing Phase-2 PRD** — waiting on Durga↔Thulasi call to define scope.
+3. **Corporate Marketing Phase-2 PRD** — waiting on the former developer↔Thulasi call to define scope.
 
 **Carried forward from prior sessions (unchanged, not touched today):**
 - `staff_members.last_login_at` never written — blocks never-logged-in filters
@@ -2449,8 +2357,8 @@ Response time < 60s median · contact rate ≥ 70% · qualification rate ≥ 40%
 |---|---|
 | Who | Madhu + Claude Code (Sonnet 5) — 17 Jul 2026 |
 | Push | commit `ff0a1a0` (dark theme + access-control unification) |
-| Handed off to | Durga |
-| Deployed | ✅ Yes — confirmed live on Railway: `/login` and `/welcome` render the new dark theme correctly (screenshot-verified against the public production URL), `/login` (200) and `/api/auth/microsoft` (307) healthy throughout the deploy window with no downtime observed. **Not yet verified:** any authenticated page — production disables password sign-in entirely (Microsoft SSO only), so the local super-admin bypass used for all of this session's testing can't reach production; Madhu/Durga's own SSO login is the only way to confirm the dark theme and new Settings→Access pages look right once actually inside the app. |
+| Handed off to | The former developer |
+| Deployed | ✅ Yes — confirmed live on Railway: `/login` and `/welcome` render the new dark theme correctly (screenshot-verified against the public production URL), `/login` (200) and `/api/auth/microsoft` (307) healthy throughout the deploy window with no downtime observed. **Not yet verified:** any authenticated page — production disables password sign-in entirely (Microsoft SSO only), so the local super-admin bypass used for all of this session's testing can't reach production; Madhu's own SSO login is the only way to confirm the dark theme and new Settings→Access pages look right once actually inside the app. |
 
 **Session highlight (17 Jul 2026):** two large, mostly-independent threads. **(1) Complete dark navy/teal color-theme overhaul** — full replacement of the light theme across essentially every internal page (~100 files), centralized via `app/globals.css` CSS custom properties, with a formal "text-on-surface pairing rules" convention (3 numbered rules) written directly into `globals.css` so future pages don't need to re-derive contrast logic. **(2) Tool access-control unification** — Madhu reported 6 staff (Imran, Nicholas, Shadi, Thulasi, Hussain, Fouzan) granted KB/DocuHub/Knowledge Assistant access who still couldn't get in, and several Pilot Projects' "Open Tool" buttons not working. Root cause: two disconnected grant systems (`staff_members.tool_grants` — the only thing checked for page entry — vs. `module_access` — used by KB/DocuHub's own Settings→Access tab for tool-specific admin tier, never consulted for entry). Fixed at the root, then generalized and rolled out to every gated tool, plus new Pilot Projects member/grant management. Also found and fixed a real, separate production bug: DocuHub file uploads were failing on Railway (missing `Content-Length` header on R2 storage writes — the same bug already fixed in KB's storage code weeks ago, never ported to DocuHub's separate copy).
 
@@ -2489,11 +2397,11 @@ Migrated in escalating waves via parallel subagents (~30 agents total across the
 
 **Verified:** `npx tsc --noEmit` + `npx next build` clean throughout. Disposable test-staff-account verification of the entry-gate fix (see above). Playwright screenshot verification of every new Settings→Access page and the Pilot Projects member-management UI.
 
-**Merge note:** this session ran in parallel with a separate Durga + Claude Code (Opus 4.7) session the same day (bespoke pipeline overhaul — see immediately below). Both branched from commit `f91a79d`; Durga's landed on `main` first (commits `6fdf8cf`, `df32892`, `d719478`), this session's work merged theirs in before pushing. Two real conflicts from the parallel bespoke-tracker work (`app/admin/bespoke/[id]/page.tsx`'s toolbar/view-toggle JSX, and this file) were resolved by hand — kept Durga's new Kanban/Table-toggle/Import structure, applied this session's dark-theme tokens to it. Durga's two new files (`DelegateKanban.tsx`, `ImportDelegatesModal.tsx`) were still light-themed (didn't exist yet when the color migration ran) — migrated to dark tokens as part of the merge so they don't render as light-on-dark against the now-dark bespoke tracker.
+**Merge note:** this session ran in parallel with a separate the former developer + Claude Code (Opus 4.7) session the same day (bespoke pipeline overhaul — see immediately below). Both branched from commit `f91a79d`; the former developer's landed on `main` first (commits `6fdf8cf`, `df32892`, `d719478`), this session's work merged theirs in before pushing. Two real conflicts from the parallel bespoke-tracker work (`app/admin/bespoke/[id]/page.tsx`'s toolbar/view-toggle JSX, and this file) were resolved by hand — kept the former developer's new Kanban/Table-toggle/Import structure, applied this session's dark-theme tokens to it. The former developer's two new files (`DelegateKanban.tsx`, `ImportDelegatesModal.tsx`) were still light-themed (didn't exist yet when the color migration ran) — migrated to dark tokens as part of the merge so they don't render as light-on-dark against the now-dark bespoke tracker.
 
 ---
 
-## What Was Built — 17 Jul 2026 (Durga + Claude Code, Opus 4.7) — Bespoke pipeline overhaul (parallel session, merged in above)
+## What Was Built — 17 Jul 2026 (the former developer + Claude Code, Opus 4.7) — Bespoke pipeline overhaul (parallel session, merged in above)
 
 **Latest push that session:** 2026-07-17 — commit `df32892` (bespoke pipeline: bulk delegate import + Kanban view + Delegate Team rename). Deployed and confirmed live at the time, prior to the merge above.
 
@@ -2564,27 +2472,27 @@ Migrated in escalating waves via parallel subagents (~30 agents total across the
 
 ## What Was Built — 14 Jul 2026 (Madhu + Claude Code) — Navigation & access-control redesign, module registry (previous session, preserved below)
 
-**Session highlight (14 Jul 2026):** a full navigation & access-control audit and 5-phase fix, requested explicitly by Madhu with Durga's sign-off ("no more stop-gap fixes"). Consolidated 3 independently-maintained module lists into one registry (`app/lib/registry/`), closed a real security gap (Website Builder/Brand Studio/Market Intelligence/Bespoke Tracker had zero server-side access enforcement, only client-side tile hiding), built a shared nav-shell component (`AppShellNav`), and migrated every module with an existing nav header to it — Dashboard, Messages, Chat, Docs, Changelog, Community, Insights, My HR, Team, Content, Course Library, Platform Reviews, Course Manager, Toolkit hub, Timesheets, Finance (5 pages), HR (9 pages), Data (15+ pages via one shared layout), KB, DocuHub. Full detail in "What Was Built — 14 Jul 2026" below.
+**Session highlight (14 Jul 2026):** a full navigation & access-control audit and 5-phase fix, requested explicitly by Madhu with the former developer's sign-off ("no more stop-gap fixes"). Consolidated 3 independently-maintained module lists into one registry (`app/lib/registry/`), closed a real security gap (Website Builder/Brand Studio/Market Intelligence/Bespoke Tracker had zero server-side access enforcement, only client-side tile hiding), built a shared nav-shell component (`AppShellNav`), and migrated every module with an existing nav header to it — Dashboard, Messages, Chat, Docs, Changelog, Community, Insights, My HR, Team, Content, Course Library, Platform Reviews, Course Manager, Toolkit hub, Timesheets, Finance (5 pages), HR (9 pages), Data (15+ pages via one shared layout), KB, DocuHub. Full detail in "What Was Built — 14 Jul 2026" below.
 
 Two real regressions were caught and fixed mid-migration (KB's registry icon was the wrong shape; icon color/sizing didn't survive the menu-tile → page-badge conversion) — both root-caused generically in `AppShellNav` so the bug class can't recur. Also found, but explicitly deferred per Madhu's instruction ("leave it, log it for later"): 8 files (Timesheets, 3 Finance pages, HR Performance, Admin event brief, Content campaign detail, RealtimeNotifications) resolve session from `document.cookie` reading the `tcs_session` cookie — which is `httpOnly` and never reaches JS, so `getSession()` always returns `null`. On 5 of those files this means a hard `return null` — **the page has likely rendered blank for every user, always**, independent of this session's changes. Not fixed this session; logged as a follow-up (fix: resolve via `GET /api/auth/session` like the rest of the app does).
 
-Two accounts (Madhu Satyanarayan, Naveen Bharadwaj) were also found with incorrect `super_admin` and stale tool grants — corrected to plain staff with basic access only (AI Assessment + courses), per Madhu's explicit instruction that only Durga and Madhukar should ever be super admins.
+Two accounts (Madhu Satyanarayan, Naveen Bharadwaj) were also found with incorrect `super_admin` and stale tool grants — corrected to plain staff with basic access only (AI Assessment + courses), per Madhu's explicit instruction that only the former developer and Madhukar should ever be super admins.
 
-**Earlier the same day:** a separate Madhu + Claude Code (Sonnet 5) session also shipped — KB/DocuHub module-admin UI, a real access-control fix (super admins outside the Events department were locked out of proposals), a full KB Ingest Document UX overhaul, navigation fixes, and two new Pilot Projects. Commit `4647933`. See "What Was Built — 13 Jul 2026 (Madhu + Claude Code)" below for full detail — merged into this file alongside Durga's later work below.
+**Earlier the same day:** a separate Madhu + Claude Code (Sonnet 5) session also shipped — KB/DocuHub module-admin UI, a real access-control fix (super admins outside the Events department were locked out of proposals), a full KB Ingest Document UX overhaul, navigation fixes, and two new Pilot Projects. Commit `4647933`. See "What Was Built — 13 Jul 2026 (Madhu + Claude Code)" below for full detail — merged into this file alongside the former developer's later work below.
 
 **Session highlight (long day — 13 commits shipped):**
 
 1. **Cleared every open build_request in the tracker** — 7 from Nic (Bespoke pilot) + 3 from Thulasi (Corporate Marketing pilot). Nic: 3 silent-failure bugs (sort_order 999, no save-brief feedback, stale-cache re-report) + 4 large feature PRDs (Brief overhaul with Gemini PDF parser + locking, wizard rewrite, Overview dynamic binding, Tasks format-conditional). Thulasi: original PRD + workflow ping closed as already-shipped; Phase-1 Refinement (Deck Readiness Dashboard + change tracking) built.
 
-2. **Leaderboard cron unblocked + 3 weeks backfilled.** Fallback auth in `/api/cron/generate-leaderboard` so it works regardless of Railway env sync. Backfilled 29 Jun / 06 Jul / 13 Jul weeks silently. Discovered: 06 Jul + 13 Jul weeks had **zero course completions across 113 staff** — engagement gap, not a cron gap. Founder + manager approach drafted with Durga, not yet actioned.
+2. **Leaderboard cron unblocked + 3 weeks backfilled.** Fallback auth in `/api/cron/generate-leaderboard` so it works regardless of Railway env sync. Backfilled 29 Jun / 06 Jul / 13 Jul weeks silently. Discovered: 06 Jul + 13 Jul weeks had **zero course completions across 113 staff** — engagement gap, not a cron gap. Founder + manager approach drafted with the former developer, not yet actioned.
 
 3. **Finance data security lockdown.** Salary + payroll data was previously readable by any authenticated user (zero auth checks on 6 API routes). Now gated by `requireFinanceAccess` (admin OR explicit `access_roles: 'finance'` — dept membership no longer sufficient). RLS enabled on `staff_salary_records` + `payroll_grades` + new `salary_access_log`. Every salary read/write now audit-logged.
 
-4. **Account changes.** Removed `admin` + `super_admin` from `reachcharan@gmail.com` (personal Gmail shouldn't carry production admin). Added **Ummer Shameem** (CFO) with `['project_manager','finance','admin']`. Isaac Leonard's dept-shortcut access removed by middleware fix.
+4. **Account changes.** Removed `admin` + `super_admin` from [former developer's address] (personal Gmail shouldn't carry production admin). Added **Ummer Shameem** (CFO) with `['project_manager','finance','admin']`. Isaac Leonard's dept-shortcut access removed by middleware fix.
 
 5. **Commercial P&L Readiness intelligence** built and shipped (commit `2061939`). Per-event + portfolio dashboards showing 6 data-completeness checks with owners + fix URLs. Weighted score, three status bands (ready ≥95, partial 60-94, high_risk <60). Same pattern as Thulasi's Deck Readiness — natural extension of the existing P&L plumbing.
 
-6. **Charan salary-upload email drafted, CC'ing Shameem** (initiative: all finance-domain outbound must CC the CFO going forward — saved as a permanent rule). Waiting for Durga to send from `dc@` (Resend can't send from that address — only `eventpilot.tresconglobal.com` and `notifications.tresconglobal.com` are verified). Once Charan uploads salaries + timesheet backlog is approved + revenue targets fill in, P&L numbers become real.
+6. **Charan salary-upload email drafted, CC'ing Shameem** (initiative: all finance-domain outbound must CC the CFO going forward — saved as a permanent rule). Waiting for the former developer to send from `[former developer's address]` (Resend can't send from that address — only `eventpilot.tresconglobal.com` and `notifications.tresconglobal.com` are verified). Once Charan uploads salaries + timesheet backlog is approved + revenue targets fill in, P&L numbers become real.
 
 Bugs (commit `e027f2e`): fixed the shared "silent-failure" pattern where data ops succeeded but the UI gave zero feedback. (1) Added tasks landed at `sort_order 999` and rendered below the 13 auto-seeded SOP tasks in Phase 1 — invisible unless scrolled. Now compute `max(sort_order) + 1` per phase + flash the new row briefly on insert. (2) Save Brief persisted `brief_data` to the DB every click but showed no confirmation — now displays a green "✓ Saved" chip or a red retry chip. (3) Create-bespoke-project was fixed 01 Jul via commit `06d9f27` but Nic re-reported on 02 Jul from a stale client cache — closed with a hard-refresh note.
 
@@ -2607,7 +2515,7 @@ Closed all 7 build_requests via `PATCH /api/build-requests/[id]` with detailed r
 
 **Carried forward from previous sessions (unchanged, not touched today):**
 - **`staff_members.last_login_at` never written.** Blocks any "target never-logged-in staff" filter. Needs SSO callback investigation.
-- **Khalifat alignment call on Website Builder & Brand Studio.** Full reply drafted 06 Jul, still awaiting Durga to send.
+- **Khalifat alignment call on Website Builder & Brand Studio.** Full reply drafted 06 Jul, still awaiting the former developer to send.
 - **Corporate Deck manager — Phase 2 shape decision.** Framing email drafted for Thulasi (three architecture options), hers to decide.
 - **`CRON_SECRET` on Railway out of sync** — blocks auto-revoke cron + weekly leaderboard cron. Needs Railway dashboard access under `webadmin@tresconglobal.com`.
 - **Thulasi retest of 66 MB deck upload** — she needs to hard-refresh her browser to load the new client bundle.
@@ -2620,15 +2528,15 @@ Closed all 7 build_requests via `PATCH /api/build-requests/[id]` with detailed r
 
 ### Commit `f3d71d9` · `security(auth): restrict password login to local dev only, per-user hashes only`
 
-Set up local-only password login for exactly two people (Madhu, Durga), everyone else forced to Microsoft SSO — in production unconditionally, and locally unless a hidden `?staff=1` query param is present on `/login`. `app/api/login/route.ts` + `app/api/admin-login/route.ts`: removed the `STAFF_DEFAULT_PASSWORD` fallback, added a production-only 403 block with an SSO message, password check now strictly `staff.password_hash ? bcrypt.compare(...) : false` (no more shared default password for anyone).
+Set up local-only password login for exactly two people (Madhu, the former developer), everyone else forced to Microsoft SSO — in production unconditionally, and locally unless a hidden `?staff=1` query param is present on `/login`. `app/api/login/route.ts` + `app/api/admin-login/route.ts`: removed the `STAFF_DEFAULT_PASSWORD` fallback, added a production-only 403 block with an SSO message, password check now strictly `staff.password_hash ? bcrypt.compare(...) : false` (no more shared default password for anyone).
 
 ### Commit `ca7fcbd` · `feat(nav,access): module registry + shared shell rollout across app, close tool-access security gap`
 
-Triggered by a string of small nav bugs (missing Admin Dashboard button, broken back-links, KB showing "please sign in" while logged in) that all traced back to the same root cause: **no single source of truth for what modules exist or who can access them.** A full audit found 5 different navigation idioms coexisting, 3 independently-maintained module lists, and a real security gap. Madhu + Durga agreed to fix it properly rather than patch symptoms — planned in 5 phases (plan file: `~/.claude/plans/composed-herding-kahn.md`), all shipped this session.
+Triggered by a string of small nav bugs (missing Admin Dashboard button, broken back-links, KB showing "please sign in" while logged in) that all traced back to the same root cause: **no single source of truth for what modules exist or who can access them.** A full audit found 5 different navigation idioms coexisting, 3 independently-maintained module lists, and a real security gap. Madhu agreed to fix it properly rather than patch symptoms — planned in 5 phases (plan file: `~/.claude/plans/composed-herding-kahn.md`), all shipped this session.
 
 **Phase 1 — Module registry.** `app/lib/registry/modules.tsx` (data: key/label/icon/color/href/access per module) + `app/lib/registry/access.ts` (server-only: `checkAccess`, `getAccessibleModuleKeys`, `requireModuleAccess`) + `GET /api/modules/accessible`. `PlatformMenu.tsx` and `app/admin/toolkit/page.tsx` (Toolkit hub) now derive their tile lists from this registry instead of 3 separately-hand-maintained arrays. Caught 2 real bugs via disposable test accounts before shipping: Finance access had dropped its `department === 'Finance'` fallback clause, and a `has_reports` check was querying a column that doesn't exist (it's computed as `COUNT(reports) > 0`, matching `/api/staff-member`'s existing logic).
 
-**Phase 2 — Closed a real security gap.** Website Builder, Brand Studio, Market Intelligence, and Bespoke Tracker had zero server-side access enforcement — only client-side tile hiding, so any authenticated staff member could reach them directly by URL. Added `requireModuleAccess()` server-side gates via new/rewritten `layout.tsx` files. Ahead of enforcing this, found and fixed two real data bugs: `job_level = 'super_admin'` was incorrectly set on Madhu Satyanarayan and Naveen Bharadwaj (neither should have had it — corrected to plain `staff`, `access_roles` reset, `tool_grants` cleared, basic access only per Madhu's explicit instruction that only Durga and Madhukar are ever super admins), and several tool_grants were stale vs. the real Pilot Projects rosters (corrected to match, per screenshots Madhu provided).
+**Phase 2 — Closed a real security gap.** Website Builder, Brand Studio, Market Intelligence, and Bespoke Tracker had zero server-side access enforcement — only client-side tile hiding, so any authenticated staff member could reach them directly by URL. Added `requireModuleAccess()` server-side gates via new/rewritten `layout.tsx` files. Ahead of enforcing this, found and fixed two real data bugs: `job_level = 'super_admin'` was incorrectly set on Madhu Satyanarayan and Naveen Bharadwaj (neither should have had it — corrected to plain `staff`, `access_roles` reset, `tool_grants` cleared, basic access only per Madhu's explicit instruction that only the former developer and Madhukar are ever super admins), and several tool_grants were stale vs. the real Pilot Projects rosters (corrected to match, per screenshots Madhu provided).
 
 **Phase 3 — Built `AppShellNav`** (`app/components/AppShell.tsx`), a shared nav-shell component reading module identity from the registry via a `moduleKey` prop, piloted on KB's 3 pages.
 
@@ -2638,7 +2546,7 @@ Two real regressions caught mid-migration: KB's registry icon was set to DocuHub
 
 **Found, not fixed — logged for later per Madhu's explicit instruction ("leave it, log it for later"):** 8 files resolve session via `document.cookie.split(...).find(c => c.startsWith('tcs_session='))`, but `tcs_session` is `httpOnly` and never reaches JS — `getSession()` always returns `null`. On 5 files this means a hard `if (!session) return null`: **`app/timesheets/page.tsx`, `app/finance/vendors/page.tsx`, `app/finance/salary/page.tsx`, `app/finance/expenses/page.tsx`, `app/hr/performance/page.tsx` have likely rendered blank for every user, always** — pre-existing, unrelated to this session's changes. 3 more reference the same broken pattern without a hard return (likely silent partial breakage, not a blank page): `app/admin/events/[id]/brief/page.tsx`, `app/content/campaigns/[id]/page.tsx`, `app/components/RealtimeNotifications.tsx`. Fix (not done): resolve via `GET /api/auth/session` like the rest of the app.
 
-**Also this session (smaller, related):** Knowledge Assistant scoped to KB/DocuHub Pilot Project members specifically, capped at 20 msgs/day (unlimited for Madhu/Durga) via a new `assistant_usage` table; new `/knowledge/settings` and `/knowledge/assistant` pages; `app/admin/tools/bd-chat` retired (superseded); `isAdmin` detection fixed on Dashboard and Docs (was `sessionStorage`-only, missed the case where a user's admin session was only in the httpOnly cookie).
+**Also this session (smaller, related):** Knowledge Assistant scoped to KB/DocuHub Pilot Project members specifically, capped at 20 msgs/day (unlimited for Madhu) via a new `assistant_usage` table; new `/knowledge/settings` and `/knowledge/assistant` pages; `app/admin/tools/bd-chat` retired (superseded); `isAdmin` detection fixed on Dashboard and Docs (was `sessionStorage`-only, missed the case where a user's admin session was only in the httpOnly cookie).
 
 ### Verification approach
 
@@ -2660,7 +2568,7 @@ Both commits (`f3d71d9`, `ca7fcbd`) pushed to `main` and confirmed live on Railw
 |---|---|
 | Who | Madhu + Claude Code (Sonnet 5) — 10–12 Jul 2026 |
 | Latest push | 2026-07-11 — commit `3c74951` (require typing DELETE to remove a KB document, add confirmation) |
-| Handed off to | Durga |
+| Handed off to | The former developer |
 | Deployed | ✅ Yes — all 7 commits from that session confirmed live on Railway |
 
 ---
@@ -2716,7 +2624,7 @@ Every UI change this session was verified live in a real browser (Playwright dri
 
 ---
 
-## What Was Built — 13 Jul 2026 late-night (Durga + Claude Code) — Commercial P&L Readiness intelligence
+## What Was Built — 13 Jul 2026 late-night (the former developer + Claude Code) — Commercial P&L Readiness intelligence
 
 ### Commit `2061939` · `feat(commercial): P&L Readiness intelligence — per-event + portfolio`
 
@@ -2760,7 +2668,7 @@ The dashboard names each of these per event + shows who owns fixing them.
 
 ---
 
-## What Was Built — 13 Jul 2026 night (Durga + Claude Code) — Finance data security lockdown + Shameem as CFO
+## What Was Built — 13 Jul 2026 night (the former developer + Claude Code) — Finance data security lockdown + Shameem as CFO
 
 ### Commit `020439a` · `security(finance): lock salary + payroll data behind explicit finance access`
 
@@ -2783,7 +2691,7 @@ Salary and payroll data was effectively open to any authenticated user before th
 5. **`salary_access_log` audit table** — every successful salary/payroll call writes a row with `(actor_id, actor_name, target_staff_id, action, route, is_admin, ts)`. Actions: `read | write | bulk_write | summary_read`. `logFinanceAccess()` helper in `app/lib/finance/auth.ts` wraps the insert in try/catch — **audit failures never block the endpoint.**
 
 6. **Account changes applied to live DB** (not code):
-   - `reachcharan@gmail.com` — stripped `admin` + `super_admin` from access_roles. Personal Gmail addresses should not carry production admin/super_admin. Kept `hr`, `project_manager`, `project_director`.
+   - [former developer's address] — stripped `admin` + `super_admin` from access_roles. Personal Gmail addresses should not carry production admin/super_admin. Kept `hr`, `project_manager`, `project_director`.
    - **Ummer Shameem** (`shameem@tresconglobal.com`, Board dept, role: Chief Financial Officer) — granted `access_roles: ['project_manager','finance','admin']`. Previously only had `project_manager` despite being CFO by title. He's now the Head of Finance on the platform.
    - Isaac Leonard — his dept-only shortcut access is removed by the middleware fix. His `access_roles: ['standard']` no longer opens `/finance/*`.
 
@@ -2791,7 +2699,7 @@ Salary and payroll data was effectively open to any authenticated user before th
 
 | Name | Email | Dept | access_roles |
 |---|---|---|---|
-| Durga Charan | `dc@tresconglobal.com` | Management | `['admin']` |
+| The former developer | [former developer's address] | Management | `['admin']` |
 | Ummer Shameem | `shameem@tresconglobal.com` | Board | `['project_manager','finance','admin']` |
 | Madhukar Dudda | `md@tresconglobal.com` | Board | `['super_admin','finance','admin','project_manager']` |
 | Saleem | `sm@tresconglobal.com` | Management | `['standard','admin']` |
@@ -2799,13 +2707,13 @@ Salary and payroll data was effectively open to any authenticated user before th
 
 ### Still to do
 
-- **Send Charan the salary-upload email** (CC Shameem). Draft ready, requires Durga to send from `dc@tresconglobal.com` (Resend can't send from that address — only `eventpilot.tresconglobal.com` and `notifications.tresconglobal.com` are verified). Or verify `tresconglobal.com` root in Resend (SPF + DKIM) so future automated sends can use `dc@` correctly.
-- **Weekly leaderboard cron** — fallback auth landed today (commits `da02509` + `2630deb`), 3 missing weeks backfilled silently. Two of those 3 weeks had zero completions across 113 staff — engagement problem, not cron problem. Founder-signal + manager-accountability approach drafted with Durga; not yet actioned.
+- **Send Charan the salary-upload email** (CC Shameem). Draft ready, requires the former developer to send from [former developer's address] (Resend can't send from that address — only `eventpilot.tresconglobal.com` and `notifications.tresconglobal.com` are verified). Or verify `tresconglobal.com` root in Resend (SPF + DKIM) so future automated sends can use `[former developer's address]` correctly.
+- **Weekly leaderboard cron** — fallback auth landed today (commits `da02509` + `2630deb`), 3 missing weeks backfilled silently. Two of those 3 weeks had zero completions across 113 staff — engagement problem, not cron problem. Founder-signal + manager-accountability approach drafted with the former developer; not yet actioned.
 - **Auto course generation** — not built; the `/api/generate-course` endpoint is admin-triggered, not automated. 20 courses seeded 25 Apr, zero new since.
 
 ---
 
-## What Was Built — 13 Jul 2026 late-evening (Durga + Claude Code) — Thulasi's Deck Readiness Dashboard
+## What Was Built — 13 Jul 2026 late-evening (the former developer + Claude Code) — Thulasi's Deck Readiness Dashboard
 
 ### Commit `8933629` · `feat(corporate-marketing): Deck Readiness Dashboard + change tracking`
 
@@ -2822,7 +2730,7 @@ Events "Last synced" is derived from `MAX(events.updated_at)`. There's no deck-o
 
 ---
 
-## What Was Built — 13 Jul 2026 evening (Durga + Claude Code) — Nic's 4 feature PRDs
+## What Was Built — 13 Jul 2026 evening (the former developer + Claude Code) — Nic's 4 feature PRDs
 
 ### Commit `85f3555` · `feat(bespoke): Nic's 4 PRDs — Brief overhaul, wizard rewrite, Overview dynamic binding, Tasks format-conditional`
 
@@ -2877,7 +2785,7 @@ Each got a detailed reply covering what shipped + a hard-refresh instruction. `s
 
 ---
 
-## What Was Built — 13 Jul 2026 morning (Durga + Claude Code) — Nic's bespoke bugs (silent-failure trio)
+## What Was Built — 13 Jul 2026 morning (the former developer + Claude Code) — Nic's bespoke bugs (silent-failure trio)
 
 ### The build order (1 commit pushed today)
 
@@ -2930,7 +2838,7 @@ Four `submitted` build_requests remain open — all Claude-drafted architectural
 - **`app/lib/kb/gaps.ts`** — `detectGaps()`: a second, best-effort Gemini call (own try/catch, never blocks the main ingest) that compares a document against its processor guide and flags information the guide doesn't capture. For `attendee_data` (xlsx), this is a deterministic column-header diff instead — no Gemini call needed.
 - **`app/lib/kb/update-processor.ts`** — `updateProcessorFile()` safely inserts a confirmed field into the right processor `.md` file (never truncates existing content); `buildEffectiveProcessorGuide()` merges active `kb_field_registry` rows into the guide sent to Gemini at request time — this matters because **Railway rebuilds the container from git on every deploy**, so a raw file edit alone would be silently wiped by the next unrelated deploy. The registry (Supabase) is the durable source of truth; the file edit is best-effort/for human readability.
 - **Gap conversation UI** in `app/admin/page.tsx` — 3-step radio-button wizard (never free chat) slotted into the existing ingest review card: classify → importance → naming, with a "Skip this gap" escape hatch at every step, and a "Pending Gaps" sub-tab for reviewing gaps an uploader deferred.
-- Found via a real live test (Durga ingesting an actual DSO proposal): after publishing, the review card just vanished with **no success confirmation at all** — fixed with a proper banner.
+- Found via a real live test (the former developer ingesting an actual DSO proposal): after publishing, the review card just vanished with **no success confirmation at all** — fixed with a proper banner.
 
 ### Consolidated Ingest Document (single entry point)
 
@@ -2940,7 +2848,7 @@ Four `submitted` build_requests remain open — all Claude-drafted architectural
 
 ### Two pre-existing production bugs found and fixed along the way (not introduced this session)
 
-- **R2 uploads failing with `411 MissingContentLength`** — surfaced the moment Durga tried a real PDF through the live UI. `putObject()` relied on the runtime implicitly computing `Content-Length` from a `Uint8Array` body on a pre-signed `Request` object re-fetched via a bare `fetch()` call — that implicit computation wasn't happening reliably in Railway's runtime. Fixed by setting `Content-Length` explicitly (`content-length` is in `aws4fetch`'s own `UNSIGNABLE_HEADERS` list, so this can't affect the signature). This bug blocked every real-file KB upload in production, not just this session's new code.
+- **R2 uploads failing with `411 MissingContentLength`** — surfaced the moment the former developer tried a real PDF through the live UI. `putObject()` relied on the runtime implicitly computing `Content-Length` from a `Uint8Array` body on a pre-signed `Request` object re-fetched via a bare `fetch()` call — that implicit computation wasn't happening reliably in Railway's runtime. Fixed by setting `Content-Length` explicitly (`content-length` is in `aws4fetch`'s own `UNSIGNABLE_HEADERS` list, so this can't affect the signature). This bug blocked every real-file KB upload in production, not just this session's new code.
 - **Super-admin KB uploads always 500'd** — `submitted_by` (a `uuid` column) was written directly from `uploaded_by` without mapping the `'super-admin'` sentinel to `null` the way every other admin route already does.
 
 ### BD Knowledge Assistant — separate chat for KB/BD documents
@@ -2977,7 +2885,7 @@ Added to `docuhub_documents`: `event_type` (Managed/Signature/Bespoke), `event_s
 **Two permalink domains, chosen per-document by visibility** (`app/lib/docuhub/domain.ts`):
 - `docs.tresconevents.com` — public documents. A domain Trescon already owned, deliberately kept apart from `tresconglobal.com` so a large and growing volume of public document links/crawler traffic never touches the main platform domain.
 - `docuhub.tresconglobal.com` — internal documents, unchanged. Internal-visibility access relies on the `tcs_session` cookie, which can only ever be valid within the `tresconglobal.com` domain family — a genuinely separate domain like `tresconevents.com` can never receive that cookie, so internal docs *must* stay on the tresconglobal.com family.
-- Infra for the new domain: DNS `A` record (`docs` → placeholder IP, proxied) + a Cloudflare Worker Route binding `docs.tresconevents.com/*` to the existing `eventpilot-proxy` Worker (already host-agnostic, no Worker code change needed). Done using a **new, narrowly-scoped** Cloudflare API token (`CF_DNS_API_TOKEN` in `.env.local`) — the original `CF_API_TOKEN` has no DNS permission at all. The new token can only touch DNS + Workers Routes on the `tresconevents.com` zone specifically — verified it cannot reach `tresconglobal.com` or any other zone, so this can't affect anything Durga's side touches.
+- Infra for the new domain: DNS `A` record (`docs` → placeholder IP, proxied) + a Cloudflare Worker Route binding `docs.tresconevents.com/*` to the existing `eventpilot-proxy` Worker (already host-agnostic, no Worker code change needed). Done using a **new, narrowly-scoped** Cloudflare API token (`CF_DNS_API_TOKEN` in `.env.local`) — the original `CF_API_TOKEN` has no DNS permission at all. The new token can only touch DNS + Workers Routes on the `tresconevents.com` zone specifically — verified it cannot reach `tresconglobal.com` or any other zone, so this can't affect anything the former developer's side touches.
 
 ### Historical bulk import — 74 post-event-report PDFs
 
@@ -3006,7 +2914,7 @@ Original layout was a flexbox row with title + metadata crammed onto one line �
 
 ---
 
-## What Was Built — 07 Jul 2026 (Durga + Claude Code) — Post-launch fixes + Access Requests Dashboard
+## What Was Built — 07 Jul 2026 (the former developer + Claude Code) — Post-launch fixes + Access Requests Dashboard
 
 ### The build order (5 commits pushed today)
 
@@ -3058,7 +2966,7 @@ New files (10):
 - `app/api/cron/revoke-expired-access/route.ts`
 - `app/admin/access-requests/page.tsx`
 
-SQL migration ran manually against prod by Durga this session. Confirmed.
+SQL migration ran manually against prod by the former developer this session. Confirmed.
 
 ### CM-001 Corporate Deck — direct-to-Storage upload path
 
@@ -3093,13 +3001,13 @@ Fixed in `6abf793`:
 - Both workflows (weekly-leaderboard, revoke-expired-access) now hit Railway direct URL, bypassing Cloudflare
 - Set `CRON_SECRET` on GitHub Actions via `gh secret set` — value taken from `.env.local`
 
-But: Railway holds a **different** value than local `.env.local`. Verified this session by running the revoke workflow — got 401 "Unauthorised" from my server (which means the request reached Railway but the secret didn't match). Durga attempted to sync the Railway env var but was blocked — Railway account is under `webadmin@tresconglobal.com`, not `dc@`. Left for a future session.
+But: Railway holds a **different** value than local `.env.local`. Verified this session by running the revoke workflow — got 401 "Unauthorised" from my server (which means the request reached Railway but the secret didn't match). The former developer attempted to sync the Railway env var but was blocked — Railway account is under `webadmin@tresconglobal.com`, not `[former developer's address]`. Left for a future session.
 
 **Impact of leaving it unsynced:** Time-boxed grants in the new dashboard won't auto-revoke — they'll stay `granted` past their expiry until manually revoked. Weekly leaderboard cron stays broken. Neither is user-visible or urgent.
 
 ---
 
-## What Was Built — 06 Jul 2026 (Durga + Claude Code) — CM-001 Corporate Marketing Phase 1 + rollout emails + deploy unblock
+## What Was Built — 06 Jul 2026 (the former developer + Claude Code) — CM-001 Corporate Marketing Phase 1 + rollout emails + deploy unblock
 
 ### The build order (9 commits pushed today)
 
@@ -3117,7 +3025,7 @@ But: Railway holds a **different** value than local `.env.local`. Verified this 
 
 ### CM-001 Corporate Deck Management — Phase 1 complete
 
-Route: **`/admin/toolkit/corporate-marketing/deck`**. Access gate: admin OR `staff_members.tool_grants.corporate_marketing = true`. Marketing dept granted via SQL run manually by Durga in Supabase SQL editor this session.
+Route: **`/admin/toolkit/corporate-marketing/deck`**. Access gate: admin OR `staff_members.tool_grants.corporate_marketing = true`. Marketing dept granted via SQL run manually by the former developer in Supabase SQL editor this session.
 
 **Database (all in `supabase/corporate_marketing.sql` — ran manually against prod):**
 - `corporate_decks` — current master deck row (title, PDF path, Canva URL, AI status)
@@ -3158,7 +3066,7 @@ All enforced via shared `app/lib/corporate-marketing/auth.ts` helper (admin OR g
 
 Every commit from `9470abf` (access-denied popup, 05 Jul) through `2406789` (CM-001 chunk 5) had **failed to build at Railway** because `/no-access/page.tsx` used `useSearchParams()` at the top level without a Suspense boundary. Next.js 16 requires that hook to be inside `<Suspense>` for prerender. `tsc --noEmit` doesn't catch this — only `next build` does.
 
-Result: Railway kept serving the last successful deploy (`1e1c852`) for 4+ days while pushes kept "succeeding" at the git level. First noticed when Durga hit the live URL and got 404 on Corporate Marketing routes. Diagnosis: `curl -I https://eventpilot.tresconglobal.com/admin/toolkit/corporate-marketing/deck` returns 307 → `/login` regardless of whether the route exists (middleware runs before Next resolves the URL), so redirect responses aren't a reliable signal that a route is deployed.
+Result: Railway kept serving the last successful deploy (`1e1c852`) for 4+ days while pushes kept "succeeding" at the git level. First noticed when the former developer hit the live URL and got 404 on Corporate Marketing routes. Diagnosis: `curl -I https://eventpilot.tresconglobal.com/admin/toolkit/corporate-marketing/deck` returns 307 → `/login` regardless of whether the route exists (middleware runs before Next resolves the URL), so redirect responses aren't a reliable signal that a route is deployed.
 
 Fix: wrapped `<NoAccessInner />` in `<Suspense fallback={<div>}>` and moved the `useSearchParams()` call into the inner component. `next build` now completes cleanly and all Corporate Marketing routes appear in the manifest.
 
@@ -3172,24 +3080,24 @@ Fix: wrapped `<NoAccessInner />` in `<Suspense fallback={<div>}>` and moved the 
 
 **Bangalore Management FYI** — 1 send to 7 mgmt recipients (mgmt subset who weren't already in the Bangalore staff TO). Wraps the nudge with an "FYI — no action needed" preamble so leadership has visibility without being CC'd 57 times. Subject: "FYI: Bangalore Event Pilot nudge sent."
 
-**Sent copies to `dc@tresconglobal.com`** after Durga flagged that she had no inbox record (because `from = noreply@…` doesn't auto-populate her Sent folder). Verbatim replays of all 3 emails so she could see them exactly as recipients did.
+**Sent copies to [former developer's address]** after the former developer flagged that she had no inbox record (because `from = noreply@…` doesn't auto-populate her Sent folder). Verbatim replays of all 3 emails so she could see them exactly as recipients did.
 
 Delivery verified: all 59 sends returned `last_event: delivered` from Resend within 60s. 0 bounces, 0 complaints, 0 failures. IDs logged in-session.
 
 ### Memory rule updated
 
-`feedback_eventpilot_rollout_cc_management.md` — **every future broadcast automatically BCCs `dc@tresconglobal.com`**. Was omitted previously because of a too-strict reading of the "don't CC sender on her own email" rule. New rule: don't CC her *visibly* (she's not part of the management CC list), but always BCC her because the `noreply@` from address means she has no other way to get a copy of what actually went out.
+`feedback_eventpilot_rollout_cc_management.md` — **every future broadcast automatically BCCs [former developer's address]**. Was omitted previously because of a too-strict reading of the "don't CC sender on her own email" rule. New rule: don't CC her *visibly* (she's not part of the management CC list), but always BCC her because the `noreply@` from address means she has no other way to get a copy of what actually went out.
 
 ### Website Builder & Brand Studio (context only — no code shipped)
 
-Khalifat (Branding, Bangalore) filed a checklist for the Website Builder & Brand Studio Pilot Project with 4 scope questions. Full point-by-point reply drafted this session — Durga will review and send. Recommended direction:
+Khalifat (Branding, Bangalore) filed a checklist for the Website Builder & Brand Studio Pilot Project with 4 scope questions. Full point-by-point reply drafted this session — the former developer will review and send. Recommended direction:
 
 - **Keep tools separate, share a brand-asset foundation underneath** (not merge into one module — they solve different jobs: Brand Studio produces, Website Builder consumes).
 - **Add a corporate/master tier above the current event tier** (not remove event-scoping). Three-tier inheritance: Corporate → Series → Event. Phase 1 adds the Corporate tier only.
 - **Brand Studio first** as the shared foundation. Website Builder v2 moves to Phase 2, led by Prashant / event marketing.
-- Git log confirmed neither Madhu nor Khalifat has touched these tools — all recent commits are Durga's. So Phase 1 direction is genuinely open.
+- Git log confirmed neither Madhu nor Khalifat has touched these tools — all recent commits are the former developer's. So Phase 1 direction is genuinely open.
 
-Reply email drafted, `SME_CONTEXT.md` attached, awaiting Durga to send + schedule 30-min alignment call.
+Reply email drafted, `SME_CONTEXT.md` attached, awaiting the former developer to send + schedule 30-min alignment call.
 
 ---
 
@@ -3223,7 +3131,7 @@ Reply email drafted, `SME_CONTEXT.md` attached, awaiting Durga to send + schedul
 
 **Deployed:** ✅ Yes — live at `eventpilot.tresconglobal.com/smartexcel`, fully native, `eventpilot-proxy` cutover done, old bridge removed. Latest push: 2026-07-04, three commits (the port itself, proxy/callback cleanup, a middleware bug fix found via live smoke test).
 
-**Session highlight:** SmartExcel was still a genuinely separate app (TanStack Start on Cloudflare Workers) reverse-proxied under `eventpilot.tresconglobal.com/smartexcel` — same domain, but no EventPilot nav/layout, because it was a different origin server under the hood. Madhu asked for the full native port and to complete the whole cutover in one session (Durga sign-off not required this time — confirmed nothing in flight on his side instead: local `main` matched `origin/main` exactly, and the live `eventpilot-proxy` Worker code was pulled from Cloudflare and diffed byte-for-byte identical to the 03 Jul repo copy before touching it).
+**Session highlight:** SmartExcel was still a genuinely separate app (TanStack Start on Cloudflare Workers) reverse-proxied under `eventpilot.tresconglobal.com/smartexcel` — same domain, but no EventPilot nav/layout, because it was a different origin server under the hood. Madhu asked for the full native port and to complete the whole cutover in one session (the former developer sign-off not required this time — confirmed nothing in flight on his side instead: local `main` matched `origin/main` exactly, and the live `eventpilot-proxy` Worker code was pulled from Cloudflare and diffed byte-for-byte identical to the 03 Jul repo copy before touching it).
 
 **What shipped, end to end:**
 - `app/lib/smartexcel/` — roles/job-states/operations/ai/worker-dispatch/audit/storage libs ported near-verbatim from `tools/smartexcel/src/`.
@@ -3256,7 +3164,7 @@ Reply email drafted, `SME_CONTEXT.md` attached, awaiting Durga to send + schedul
 
 **Session highlight:** SmartExcel — a separate AI spreadsheet-automation tool Madhu built in another terminal (TanStack Start + Cloudflare Workers, its own Neon DB) — is now wired up as a Toolkit tool inside EventPilot, with its own standalone email/password auth removed entirely in favor of an SSO bridge off EventPilot's session, AND reverse-proxied under EventPilot's own domain so there's no visible domain switch for users. Its code now lives in this repo at `tools/smartexcel/` (no separate GitHub repo). Deployed live, migrated, and a 4th Pilot Project created to build/test it. See full write-up below.
 
-**Also today (Durga, evening + late-night, rebased in from `25ccf83`):** Save & Resume shipped end-to-end (Khalifat's review `fcdbcbff`), Bangalore rollout email (60 recipients), Newsletter + Leaderboard v2 specs sent to Madhu, and a second Khalifat critical fixed same-day (Website Builder preview-mode 404). Full detail in the section below.
+**Also today (the former developer, evening + late-night, rebased in from `25ccf83`):** Save & Resume shipped end-to-end (Khalifat's review `fcdbcbff`), Bangalore rollout email (60 recipients), Newsletter + Leaderboard v2 specs sent to Madhu, and a second Khalifat critical fixed same-day (Website Builder preview-mode 404). Full detail in the section below.
 
 ---
 
@@ -3284,16 +3192,16 @@ Originally planned as its own `Trescon-Events/smartexcel` GitHub repo with its o
 - `tsconfig.json` (root) — added `tools/smartexcel` to `exclude`, else its React-19/TanStack code breaks EventPilot's own typecheck.
 - `eslint.config.mjs` (root) — added `tools/smartexcel/**` to `globalIgnores`.
 - `tools/smartexcel/.gitignore` — added Python worker patterns (`.venv`, `__pycache__/`, `.pytest_cache`) that its original JS-only gitignore missed; without this, `worker/.venv` alone would have added ~8,500 files to a commit.
-- No subdomain, no Cloudflare Worker route in the `tresconglobal.com` zone — the Toolkit card just needs *a* reachable URL, so the default `*.workers.dev` address is enough. This also means no DNS sign-off needed from Durga (that hard rule only covers the shared zone/`eventpilot-proxy` routing, which none of this touches).
+- No subdomain, no Cloudflare Worker route in the `tresconglobal.com` zone — the Toolkit card just needs *a* reachable URL, so the default `*.workers.dev` address is enough. This also means no DNS sign-off needed from the former developer (that hard rule only covers the shared zone/`eventpilot-proxy` routing, which none of this touches).
 - SmartExcel's own `HANDOFF.md` was deleted — its history now lives here. Its `CLAUDE.md` stays as a nested file (genuinely different stack/commands, same pattern as any per-project `CLAUDE.md`).
 
 ### Part 4 — Per-project Build Request routing (builder_id)
 
-Madhu asked for the new SmartExcel Pilot Project to route Build Requests to him instead of Durga — previously the "builder" (who codes the tool) was implicitly always Durga, hardcoded as the alert-email recipient.
+Madhu asked for the new SmartExcel Pilot Project to route Build Requests to him instead of the former developer — previously the "builder" (who codes the tool) was implicitly always the former developer, hardcoded as the alert-email recipient.
 
 - `pilot_projects` gained `builder_id` (staff FK). `ensureColumns()` in `/api/admin/pilots` self-heals it; the project upsert only sets it when explicitly provided in the request, so re-posting an existing project without a builder field never wipes one out.
-- The 3 existing projects (Bespoke Event Module, Corporate Marketing Module, Website Builder & Brand Studio Module) backfilled to Durga's staff id directly against prod.
-- `sendBuildRequestAlert()` (`app/lib/email.ts`) now takes an optional `to`, defaulting to `dc@tresconglobal.com`. `POST /api/build-requests` looks up the submitting project's `builder_id` → staff email and passes it through, falling back to Durga if unset.
+- The 3 existing projects (Bespoke Event Module, Corporate Marketing Module, Website Builder & Brand Studio Module) backfilled to the former developer's staff id directly against prod.
+- `sendBuildRequestAlert()` (`app/lib/email.ts`) now takes an optional `to`, defaulting to [former developer's address]. `POST /api/build-requests` looks up the submitting project's `builder_id` → staff email and passes it through, falling back to the former developer if unset.
 
 ### Part 5 — SmartExcel Pilot Project (4th project)
 
@@ -3301,7 +3209,7 @@ Created via `POST /api/admin/pilots` against production (project id `20457837-9a
 
 | Staff | Role | Notes |
 |---|---|---|
-| Madhu (Madhukar Dudda) | **Builder** (new role, `#6d28d9`) | Also `builder_id` on the project row — Build Requests route to him, not Durga. Granted `smart_excel` + `smart_excel_admin`. |
+| Madhu (Madhukar Dudda) | **Builder** (new role, `#6d28d9`) | Also `builder_id` on the project row — Build Requests route to him, not the former developer. Granted `smart_excel` + `smart_excel_admin`. |
 | Kesineni Lakshmi Prashanthi | Co-Pilot | Granted `smart_excel`. 3 checklist items — run real jobs, try a messy file, test recipe save/reuse. |
 | Suresh Yadavakrishnan | Co-Pilot | Granted `smart_excel`. 3 checklist items — run real jobs, stress-test a large/complex file, test recipe save/reuse. |
 | Fouzan Abdul Rahim | Tracking | No tool grant (tracks the pilot project itself, not the tool). 3 checklist items — track Co-Pilot progress, log friction as platform reviews, weekly status to Madhu. |
@@ -3310,7 +3218,7 @@ All 4 assignment emails sent successfully (log confirmed zero errors). `builder_
 
 ### Deploy summary
 
-SmartExcel deployed to Cloudflare Workers (`https://smartexcel.trescon.workers.dev`), DB migration + seed applied to its Neon DB, all required secrets pushed. `SMARTEXCEL_SSO_SECRET` + `SMARTEXCEL_URL` set on EventPilot's Railway. Rebased cleanly onto Durga's `25ccf83` (only `HANDOFF.md` conflicted — resolved by hand), pushed to `origin/main` as `28f77dc`, Railway deploy verified live (`/api/tools/smart-excel/launch` correctly redirects unauthenticated requests to `/login`).
+SmartExcel deployed to Cloudflare Workers (`https://smartexcel.trescon.workers.dev`), DB migration + seed applied to its Neon DB, all required secrets pushed. `SMARTEXCEL_SSO_SECRET` + `SMARTEXCEL_URL` set on EventPilot's Railway. Rebased cleanly onto the former developer's `25ccf83` (only `HANDOFF.md` conflicted — resolved by hand), pushed to `origin/main` as `28f77dc`, Railway deploy verified live (`/api/tools/smart-excel/launch` correctly redirects unauthenticated requests to `/login`).
 
 ### Part 6 — Python worker deployed (Railway, not Cloud Run)
 
@@ -3351,10 +3259,10 @@ decision, Madhu asked for full domain uniformity — SmartExcel reachable at
 
 This required touching `eventpilot-proxy`, the shared Cloudflare Worker that
 fronts *all* of `eventpilot.tresconglobal.com` — the one hard rule that names
-Durga specifically ("never touch Cloudflare Worker routing without explicit
-instruction from Durga"). Madhu messaged him, confirmed nothing was in flight
+The former developer specifically ("never touch Cloudflare Worker routing without explicit
+instruction from the former developer"). Madhu messaged him, confirmed nothing was in flight
 (also independently verified: no eventpilot-proxy deploy since 18 Jun, no new
-repo commits), Durga replied OK, Madhu authorized the writes.
+repo commits), the former developer replied OK, Madhu authorized the writes.
 
 **Staged, SmartExcel-side-first approach** (to minimize time the shared Worker
 sat in a risky intermediate state):
@@ -3418,7 +3326,7 @@ working same-tab.
 
 ---
 
-## What Was Built — 02 Jul 2026 late evening (Durga / Claude Code) — Bangalore rollout + Newsletter/Leaderboard design
+## What Was Built — 02 Jul 2026 late evening (the former developer / Claude Code) — Bangalore rollout + Newsletter/Leaderboard design
 
 ### `e775ba1` — Save & Resume Phase 2/3 finish: re-entry modal mounted + share-with-team toggle
 
@@ -3431,7 +3339,7 @@ Khalifat's review `fcdbcbff-53e4-43a5-bbce-0c1cfa3aed3b` was auto-resolved by PA
 
 ### `5f70267` — Replace 4 hardcoded staff counts with live `getStaffCount()` helper
 
-Durga flagged that the "300+" / "184" numbers in various places were stale — Trescon is currently 127 staff, not 184 or 300+. Rather than swap in the literal 127 (drifts the moment we hire), added `app/lib/staff-count.ts` which queries `staff_members WHERE access_enabled=true`, cached 5min in-process. Wired in 4 sites:
+The former developer flagged that the "300+" / "184" numbers in various places were stale — Trescon is currently 127 staff, not 184 or 300+. Rather than swap in the literal 127 (drifts the moment we hire), added `app/lib/staff-count.ts` which queries `staff_members WHERE access_enabled=true`, cached 5min in-process. Wired in 4 sites:
 
 - `app/lib/generateInsights.ts` — org-strategy AI prompt count
 - `app/api/ask/route.ts` — Pilot assistant system prompt count
@@ -3442,15 +3350,15 @@ Durga flagged that the "300+" / "184" numbers in various places were stale — T
 
 Announcement email that Event Pilot is now ready to roll out office-by-office starting with Bangalore. Sent via one-off script (`/tmp/send-bangalore-rollout.mjs`, not in repo) using existing Resend infra + service role Supabase key.
 
-**Recipients:** 57 Bangalore staff (`office_id='bangalore'`, `access_enabled=true`, excluding `charan@tresconglobal.com` = Charan Kaverappa, an Admin dept staffer Durga wanted to skip) + 3 explicit adds (Durga at `dc@tresconglobal.com`, Saleem at `sm@`, Naveen Bharadwaj at `naveen@`). All 60 delivered, Resend IDs logged.
+**Recipients:** 57 Bangalore staff (`office_id='bangalore'`, `access_enabled=true`, excluding `charan@tresconglobal.com` = Charan Kaverappa, an Admin dept staffer the former developer wanted to skip) + 3 explicit adds (the former developer at [former developer's address], Saleem at `sm@`, Naveen Bharadwaj at `naveen@`). All 60 delivered, Resend IDs logged.
 
-**Content:** short direct email — platform in test for a few weeks, ready to roll out in phases starting with Bangalore. What to expect on first login (SSO via Microsoft, dashboard, tools by role). If already using it, keep going with the AI courses. If something breaks, use Report Issue. Signed by Durga.
+**Content:** short direct email — platform in test for a few weeks, ready to roll out in phases starting with Bangalore. What to expect on first login (SSO via Microsoft, dashboard, tools by role). If already using it, keep going with the AI courses. If something breaks, use Report Issue. Signed by the former developer.
 
 ### Two proposal specs designed + sent to Madhu via in-app messages
 
 Both live in `docs/` and were also delivered to Madhu's Event Pilot inbox at `/messages` (Madhukar Dudda, `323f2caf-7a9b-47e0-b703-02d2d6ecfc95`):
 
-**Trescon Digest** (`docs/newsletter-proposal-trescon-digest.md`, message ID `4e98d50f-7efd-4616-9b04-6a9f5adc9c93`) — fortnightly all-staff newsletter. 7-section spine: AI This Week / What Shipped / Events Pulse / Learning Corner / Faces of Trescon / You Said, We Did / Coming Up Next. Dual-channel delivery: email + new "News Corner" section at `/news` on Event Pilot itself. Every issue gets a permanent URL. Half auto-generated (learning stats, new joiners, resolved reviews), half manual (Durga's AI This Week + roadmap; Marketing's Events Pulse; rotating staff spotlight). ~70 min per fortnight split across 3 people. Build: 3–4 days.
+**Trescon Digest** (`docs/newsletter-proposal-trescon-digest.md`, message ID `4e98d50f-7efd-4616-9b04-6a9f5adc9c93`) — fortnightly all-staff newsletter. 7-section spine: AI This Week / What Shipped / Events Pulse / Learning Corner / Faces of Trescon / You Said, We Did / Coming Up Next. Dual-channel delivery: email + new "News Corner" section at `/news` on Event Pilot itself. Every issue gets a permanent URL. Half auto-generated (learning stats, new joiners, resolved reviews), half manual (the former developer's AI This Week + roadmap; Marketing's Events Pulse; rotating staff spotlight). ~70 min per fortnight split across 3 people. Build: 3–4 days.
 
 **Leaderboard v2** (`docs/leaderboard-spec-v2.md`, message ID `e5a53dd2-61ed-4029-bd06-3fe657799b29`) — pivot from rank+tier to **Mi Watch / Strava-style percentile framing**. Everyone sees "you're in top X% of Trescon, ahead of Y% of your office, Z% of your dept". Public leaderboard shrinks to top 10 + office standings. Scope stays course-only — tool adoption celebrated in the Digest instead. **5-layer anti-fake system:**
 - L1: Minimum 60% of stated course duration, focused-tab only
@@ -3483,9 +3391,9 @@ Khalifat filed a critical review at 10:50 IST reporting "404 Page Not Found" whe
 
 ### Memory rules saved this session
 
-Two feedback memories added to `~/.claude/projects/-Users-durgacharan1978/memory/`:
+Two feedback memories added to `~/.claude/projects/-Users-former-developer/memory/`:
 
-- **`feedback_eventpilot_rollout_cc_management.md`** — any broad rollout email at Trescon must CC or FYI the 13-person Management/Board list (Board: Madhukar, Mithun, Naveen, Swarnavo, Ummer; C-Suite: Anil, Christine, Durga, Edward, Saleem, Samad, Sanjiv, Vimal). Madhu Satyanarayan explicitly excluded — has platform super_admin but is a Sales director, not org management. Re-verify list before each send.
+- **`feedback_eventpilot_rollout_cc_management.md`** — any broad rollout email at Trescon must CC or FYI the 13-person Management/Board list (Board: Madhukar, Mithun, Naveen, Swarnavo, Ummer; C-Suite: Anil, Christine, the former developer, Edward, Saleem, Samad, Sanjiv, Vimal). Madhu Satyanarayan explicitly excluded — has platform super_admin but is a Sales director, not org management. Re-verify list before each send.
 
 ### ⚠ Still open going into next session
 
@@ -3497,7 +3405,7 @@ Two feedback memories added to `~/.claude/projects/-Users-durgacharan1978/memory
 
 ---
 
-## What Was Built — 02 Jul 2026 evening (Durga / Claude Code) — Save & Resume across tools
+## What Was Built — 02 Jul 2026 evening (the former developer / Claude Code) — Save & Resume across tools
 
 **Trigger:** Khalifa's review `fcdbcbff-53e4-43a5-bbce-0c1cfa3aed3b`, taken literally: *"any tool that we are working on, we need to have a step-by-step save mode so that at any stage a staff working on a tool has to abort the task for now the tool must save it as a task, and when the staff comes back must have the option for them to restart the task or form or start a new task."*
 
@@ -3529,7 +3437,7 @@ Not a "Task History" panel, not a global tracker, not multi-device conflict reso
 
 ### ✅ `active_drafts` table created — feature fully live
 
-Durga ran `supabase/save_resume_migration.sql` in the Supabase Dashboard SQL Editor at ~19:00 IST. The `active_drafts` table now exists in production. Verified against the live `/api/drafts` endpoint — returns 200 cleanly.
+The former developer ran `supabase/save_resume_migration.sql` in the Supabase Dashboard SQL Editor at ~19:00 IST. The `active_drafts` table now exists in production. Verified against the live `/api/drafts` endpoint — returns 200 cleanly.
 
 Note for future migrations here: the `run_sql` RPC still doesn't exist (PGRST202), so any `supabaseAdmin.rpc('run_sql', ...)` self-heal pattern will silently fail. Manual SQL Editor + Supabase Dashboard is the reliable path; Madhu's `supabase db query --linked` approach also works from his authenticated CLI.
 
@@ -3552,7 +3460,7 @@ Note for future migrations here: the `run_sql` RPC still doesn't exist (PGRST202
 
 ---
 
-## What Was Built — 02 Jul 2026 early morning (Durga / Claude Code) — Bespoke Tracker end-to-end unblock
+## What Was Built — 02 Jul 2026 early morning (the former developer / Claude Code) — Bespoke Tracker end-to-end unblock
 
 ### 🕐 00:31 IST · `06d9f27` — Bespoke create: align events insert column names
 
@@ -3571,7 +3479,7 @@ Auto-resolve fired on Railway boot: pushed at 00:31, Railway booted at 02:02:38,
 
 ### 🕐 03:55 IST · pg-direct DDL + `2532df9` (docs) — six FK constraints on the lead columns
 
-Even after the events insert was fixed, Nicholas (and Durga during retest) still saw "Project not found" on the detail page. `POST` succeeded and the row was written — the AJMS CXO Boardroom project (id `21fb39f3-5555-453b-b9e6-d88d8396c212`) was created cleanly at 15:30 IST — but the detail page's fetch to `GET /api/bespoke` was 500ing with:
+Even after the events insert was fixed, Nicholas (and the former developer during retest) still saw "Project not found" on the detail page. `POST` succeeded and the row was written — the AJMS CXO Boardroom project (id `21fb39f3-5555-453b-b9e6-d88d8396c212`) was created cleanly at 15:30 IST — but the detail page's fetch to `GET /api/bespoke` was 500ing with:
 
 > *"Could not find a relationship between 'bespoke_projects' and 'commercial_lead_id' in the schema cache"*
 
@@ -3631,16 +3539,16 @@ Prompted by Madhu asking whether future Pilot Projects (including ones for tools
 
 ### `21ec0d5` — Build Requests module (7 files, ~900 lines)
 
-A new module inside Pilot Projects that lets pilots submit build requests to Durga, with file attachments, threaded replies, status lifecycle, email notifications, and auto file cleanup on completion.
+A new module inside Pilot Projects that lets pilots submit build requests to the former developer, with file attachments, threaded replies, status lifecycle, email notifications, and auto file cleanup on completion.
 
 **New API routes:**
-- `GET/POST /api/build-requests` — list all (admin/CLI) or own (pilot) requests; POST handles multipart form with up to 3 PDF/PNG/JPG files (max 10 MB each); notifies Durga via email on submit
+- `GET/POST /api/build-requests` — list all (admin/CLI) or own (pilot) requests; POST handles multipart form with up to 3 PDF/PNG/JPG files (max 10 MB each); notifies the former developer via email on submit
 - `GET/PATCH /api/build-requests/[id]` — full request detail with signed file URLs + thread; PATCH is admin-only (session or `x-setup-key`); PATCH auto-deletes files from Supabase Storage when status → `completed`/`deferred`; sends pilot email notification for `needs_clarification`/`completed`/`deferred`
 - `POST /api/build-requests/[id]/replies` — pilot reply when status is `needs_clarification`; enforces pilot is submitter; admin can reply via PATCH
 
 **Email functions added to `app/lib/email.ts`:**
-- `sendBuildRequestAlert()` — to `dc@tresconglobal.com` on new submission; includes CLI command to review
-- `sendBuildRequestUpdate()` — to pilot when Durga updates status to `needs_clarification`/`completed`/`deferred`
+- `sendBuildRequestAlert()` — to [former developer's address] on new submission; includes CLI command to review
+- `sendBuildRequestUpdate()` — to pilot when the former developer updates status to `needs_clarification`/`completed`/`deferred`
 
 **Pages rewritten:**
 - `app/pilots/page.tsx` — per-project tabs ("✓ Checklist" | "🔧 Build Requests"); new request form with file picker; expandable rows with full message, signed file links, reply thread; pilot reply input visible only when `status === 'needs_clarification' && submitted_by === me`
@@ -3657,7 +3565,7 @@ A new module inside Pilot Projects that lets pilots submit build requests to Dur
 
 **Status lifecycle:** `submitted → in_review → needs_clarification ↔ (pilot reply) → in_review → completed | deferred`
 
-**Durga's CLI workflow:**
+**The former developer's CLI workflow:**
 ```bash
 # See pending requests
 curl "https://eventpilot.tresconglobal.com/api/build-requests?status=submitted" \
@@ -3676,7 +3584,7 @@ curl -X PATCH "https://eventpilot.tresconglobal.com/api/build-requests/{id}" \
 
 ---
 
-## What Was Built — 01 Jul 2026 evening (Durga / Claude Code) — Weekly Learning Leaderboard
+## What Was Built — 01 Jul 2026 evening (the former developer / Claude Code) — Weekly Learning Leaderboard
 
 New module: track who is completing AI courses each week, publish a Top-10 leaderboard, email digest every Monday 07:00 IST, and flag staff who have gone silent.
 
@@ -3719,7 +3627,7 @@ Weeks `2026-06-15` (5 rows) and `2026-06-22` (1 row) inserted directly to DB fro
 
 The endpoint at `/api/cron/generate-leaderboard` returns **401 Unauthorized** with the CRON_SECRET value in CLAUDE.md (`<redacted-dead-value>`). Confirmed the same happens on `/api/cron/weekly-insights` — same secret pattern, same result. Meaning the `CRON_SECRET` env var on Railway is either unset or a different value. `/api/cron/attendance-live` appears to work only because the "Sync now" button in `/hr/attendance` calls a completely different unauthenticated endpoint (`/api/hr/attendance/sync`) — the 5-min polling is silently 401ing all along, and manual button clicks are what write attendance rows.
 
-**Action required (Durga):**
+**Action required (the former developer):**
 1. Set `CRON_SECRET` env var on Railway to whatever value should authenticate cron jobs (or confirm the current value)
 2. Add the same value as a GitHub Actions repository secret named `CRON_SECRET` under `Trescon-Events/eventpilot → Settings → Secrets and variables → Actions`
 
@@ -3731,7 +3639,7 @@ Once both are set, run the workflow manually with `dry_run: true` to verify auth
 
 ---
 
-## What Was Built — 01 Jul 2026 (Durga / Claude Code, afternoon)
+## What Was Built — 01 Jul 2026 (the former developer / Claude Code, afternoon)
 
 Seven commits, one schema migration, and a DB cleanup. Nearly everything driven by real staff reports from `platform_reviews` — this session closed **5 filed issues** end-to-end and proactively silenced a stale infra problem.
 
@@ -3749,7 +3657,7 @@ Fixes for Fouzan Abdul Rahim, Karthik C, and Md Akram Shekh's reviews on the cou
 Files: `app/dashboard/course/[id]/page.tsx`, `app/components/ReviewWidget.tsx`.
 
 ### 🕐 12:28 IST · `13cf704` — Silenced Vercel deployment error emails
-Vercel was retired 18 Jun but `vercel.json` (with 2 dead crons) remained. Vercel-GitHub App still fires on every push, tries to build, fails, emails `reachcharan@gmail.com`.
+Vercel was retired 18 Jun but `vercel.json` (with 2 dead crons) remained. Vercel-GitHub App still fires on every push, tries to build, fails, emails [former developer's address].
 - Deleted `vercel.json` (2 crons: `/api/cron/attendance-sync` 01:00 UTC and `/api/cron/hrms-sync` 19:30 UTC — both unnecessary as it turned out; see next bullet)
 - Added `.vercelignore` with `*` to skip any lingering Vercel build
 - **Not fully fixed** — the GitHub App webhook is still installed on `Trescon-Events/eventpilot` and needs to be uninstalled via Vercel dashboard or GitHub App settings. See Known Issues.
@@ -3801,7 +3709,7 @@ The big one. Closes the loop between "code fix pushed" and "review status flippe
 
 ### 🕐 12:31 IST · `3af08e9` — Pilot Projects (new feature, 1,625 lines, 10 files)
 
-A new module for tracking SME-led micro-tool builds inside EventPilot. A "Pilot Project" is a scoped build where a subject-matter expert (the "Pilot") writes the PRD via SME_CONTEXT.md, Durga codes it, and Fouzan tracks status. Madhu sets direction, not day-to-day decisions.
+A new module for tracking SME-led micro-tool builds inside EventPilot. A "Pilot Project" is a scoped build where a subject-matter expert (the "Pilot") writes the PRD via SME_CONTEXT.md, the former developer codes it, and Fouzan tracks status. Madhu sets direction, not day-to-day decisions.
 
 **New surfaces:**
 - `/pilots` — each Pilot sees their project role + personal tick-off checklist
@@ -3821,10 +3729,10 @@ A new module for tracking SME-led micro-tool builds inside EventPilot. A "Pilot 
 
 **New docs (living):**
 - `PILOTS.md` — master human-readable tracker for all Pilot Projects (currently: Bespoke Event Module + Corporate Marketing Module)
-- `SME_CONTEXT.md` (461 lines) — the platform context SMEs paste into ChatGPT/Gemini before writing prompts for Durga
+- `SME_CONTEXT.md` (461 lines) — the platform context SMEs paste into ChatGPT/Gemini before writing prompts for the former developer
 
 **Active Pilot Projects (from PILOTS.md):**
-1. **Bespoke Event Module** — Pilot: Nicholas Nunes · Consulting: Thulasi · Tracking: Fouzan · Status: Active – Pre-Build. Purpose-built Bespoke event workflow inside the Events section (brand ingestion → landing page → outreach → content). 4 open scope questions with Nicholas + Durga; Nicholas is preparing 10 landing pages, 10 emailers, 2-3 Closely templates, 20 social posts.
+1. **Bespoke Event Module** — Pilot: Nicholas Nunes · Consulting: Thulasi · Tracking: Fouzan · Status: Active – Pre-Build. Purpose-built Bespoke event workflow inside the Events section (brand ingestion → landing page → outreach → content). 4 open scope questions with Nicholas + the former developer; Nicholas is preparing 10 landing pages, 10 emailers, 2-3 Closely templates, 20 social posts.
 2. **Corporate Marketing Module** — Pilot: Thulasi · Consulting: Shadi · Tracking: Fouzan · Status: Active – Pre-Build. Standalone corp marketing section (website / decks / social / articles). 4 open scope questions; Social is recommended as Phase 1 (reuses Content Hub patterns). Proposal Section noted as future phase.
 
 ### 🕐 12:33 – 14:06 IST · Madhu's setup-pilots + IPv4 series
@@ -3844,7 +3752,7 @@ A cascade of fixes to make `POST /api/admin/setup-pilots` reliably run its DDL m
 
 ---
 
-## What Was Built — 30 Jun 2026 afternoon (Durga)
+## What Was Built — 30 Jun 2026 afternoon (the former developer)
 
 ### 🕐 12:33 IST · `afc8367` — Messages fixes (`app/messages/page.tsx`, +16/−10)
 
@@ -3866,7 +3774,7 @@ Three bugs squashed:
 
 ---
 
-## What Was Built — 30 Jun 2026 morning (Durga)
+## What Was Built — 30 Jun 2026 morning (the former developer)
 
 Continued from 29 Jun late-night session.
 
@@ -3916,7 +3824,7 @@ Salary multi-currency:
 
 ## Known Issues (not yet fixed)
 
-1. **Vercel-GitHub App webhook still installed on `Trescon-Events/eventpilot`** — `vercel.json` deletion silences successful builds (nothing to build now) but the webhook still fires on every push. To permanently stop: uninstall the Vercel GitHub App from the org (GitHub → Settings → GitHub Apps → Vercel → Configure → remove `eventpilot`) OR delete the `taos-discovery` project in the Vercel dashboard. **Dashboard action only — Durga.**
+1. **Vercel-GitHub App webhook still installed on `Trescon-Events/eventpilot`** — `vercel.json` deletion silences successful builds (nothing to build now) but the webhook still fires on every push. To permanently stop: uninstall the Vercel GitHub App from the org (GitHub → Settings → GitHub Apps → Vercel → Configure → remove `eventpilot`) OR delete the `taos-discovery` project in the Vercel dashboard. **Dashboard action only — the former developer.**
 2. **Attendance sync depends on someone having `/hr/attendance` open** — the old Vercel cron (`/api/cron/attendance-sync` daily 01:00 UTC) died with the migration, but sync is not dead — `app/hr/attendance/page.tsx` polls `/api/cron/attendance-live` every 5 minutes while the page is open, and the DB shows consistent ~100 rows/day since 17 Jun. Fragility: on days when nobody opens the page (e.g., weekends), no sync happens — but the next open pulls "last 2 days" so the gap is short. A scheduled fallback (Railway cron or GitHub Actions on schedule) would harden this if needed. `hrms-sync` is intentionally a manual button on `/admin` — not a bug.
 3. **Finance pages may still show blank** — session-cookie client-side parse issue. API fallback added twice now (finance pages + RealtimeNotifications) but may not be applied universally. Needs a shared session-reader utility or systemic fix.
 4. **Platform Updates ("What's Next")** shows static dev build-log entries — it's a dev changelog, not a user-facing update feed. Needs redesign.
@@ -3932,10 +3840,10 @@ Salary multi-currency:
 
 ### Pending — 17 Jul 2026 session (dark theme + access-control unification)
 
-0. **Manual click-through by Madhu/Durga** — this session's verification was `tsc`/`build`/Playwright-screenshot/curl only via the local super-admin bypass; no real staff member's actual production login has clicked through the new dark theme or the new Settings→Access pages yet.
+0. **Manual click-through by Madhu** — this session's verification was `tsc`/`build`/Playwright-screenshot/curl only via the local super-admin bypass; no real staff member's actual production login has clicked through the new dark theme or the new Settings→Access pages yet.
 1. **HR/Finance/Content real enforcement** — their Settings→Access pages are live and functional (with a visible caveat banner), but a grant there currently only controls Toolkit-hub tile visibility, not real `/hr`/`/finance`/`/content` route access (still role/department-based in `middleware.ts`, deliberately not touched this session — see Part 2 above for why). Needs a deliberate follow-up decision: either accept a small DB-call cost in Edge middleware, or move these three onto the same `layout.tsx`+`requireModuleAccess` pattern every other tool already uses.
 2. **Low-alpha `rgba()` decorative washes** — ~130+ occurrences across `admin/page.tsx` and KB/DocuHub still reference old-theme RGB triples in background tints (correct hue, no contrast/legibility issue, just a minor tint mismatch vs. the new palette). Cosmetic only, flagged and deliberately deferred during the color-theme migration.
-3. **Commercial P&L now has real access enforcement for the first time** (previously silently admin-only via generic middleware, no real per-user grant path) — worth Durga/Madhu double-checking nobody who used to informally have access via some other route is now locked out; should be caught by the `admin_only` fallback (admins always pass) but flagging since this is the one module whose real gating behavior changed, not just gained a UI.
+3. **Commercial P&L now has real access enforcement for the first time** (previously silently admin-only via generic middleware, no real per-user grant path) — worth the former developer/Madhu double-checking nobody who used to informally have access via some other route is now locked out; should be caught by the `admin_only` fallback (admins always pass) but flagging since this is the one module whose real gating behavior changed, not just gained a UI.
 
 ### Pending — Knowledge Base (10–12 Jul session)
 
@@ -3951,7 +3859,7 @@ Salary multi-currency:
 2. **Python worker** is on Railway (`smartexcel-worker` project), not Cloud Run — fine as-is, just don't assume Cloud Run when reading `worker/README.md` history.
 3. `smartexcel.trescon.workers.dev` (the pre-proxy domain) still resolves and still works — low priority, but could eventually be locked down/redirected once nobody's bookmarked it, so there isn't a second live entry point floating around.
 
-### Pending — needs Durga action (dashboard only)
+### Pending — needs the former developer action (dashboard only)
 
 1. **Uninstall Vercel GitHub App on `Trescon-Events/eventpilot`** — permanent fix for the residual webhook fires.
 2. **(Optional harden)** Add a scheduled fallback for attendance sync — the client-side polling in `/hr/attendance` covers active days, but a Railway cron / GitHub Actions on schedule would cover long stretches when the page isn't opened. Not urgent — sync is currently active.
@@ -3971,15 +3879,15 @@ Salary multi-currency:
 
 ### Pending — active Pilot Projects (SME-led)
 
-7. **Bespoke Event Module (Nicholas)** — 4 scope decisions with Nicholas + Durga; Nicholas gathering 10 landing pages, 10 emailers, 2-3 Closely templates, 20 social posts. Waiting on Phase 1 scope lock. (Access issue that blocked him from opening the tracker was fixed today — `b5a8376`.)
-8. **Corporate Marketing Module (Thulasi)** — 4 scope decisions with Thulasi + Durga; Social recommended as Phase 1. Waiting on Phase 1 scope lock.
+7. **Bespoke Event Module (Nicholas)** — 4 scope decisions with Nicholas + the former developer; Nicholas gathering 10 landing pages, 10 emailers, 2-3 Closely templates, 20 social posts. Waiting on Phase 1 scope lock. (Access issue that blocked him from opening the tracker was fixed today — `b5a8376`.)
+8. **Corporate Marketing Module (Thulasi)** — 4 scope decisions with Thulasi + the former developer; Social recommended as Phase 1. Waiting on Phase 1 scope lock.
 
 ### Pending — can build anytime
 
 9. **Finance page blank fix** — deeper investigation on session-cookie format; consider consolidating to a shared session-reader utility.
 10. **Platform Updates redesign** — change from dev build log to actual user-facing changelog.
 11. **Recruitment JD builder** — AI-assisted job description creation, publishable to platforms.
-12. **Overall UI/UX audit** — Durga flagged HR portal, Recruitment, Finance as amateur-looking. Multiple pages need polish.
+12. **Overall UI/UX audit** — the former developer flagged HR portal, Recruitment, Finance as amateur-looking. Multiple pages need polish.
 13. **Migrate `middleware.ts` → `proxy.ts`** — Next.js 16 deprecation. Small, mechanical migration.
 14. **Tracker-role visibility in `/api/pilots`** — see Known Issues #8.
 
@@ -3999,7 +3907,7 @@ Salary multi-currency:
 - Payroll grades L1-EX are placeholders — to be confirmed with Trescon HR
 - Finance pages should always show table structure with headers + sample row even when empty
 - Sample recruitment data created for demo — marked with yellow "Sample Data" banner
-- **Pilot Projects model (Madhu, 01 Jul morning):** SME owns PRD, Durga builds, Fouzan tracks, Madhu sets direction only. All prompts must be written using SME_CONTEXT.md as context.
+- **Pilot Projects model (Madhu, 01 Jul morning):** SME owns PRD, the former developer builds, Fouzan tracks, Madhu sets direction only. All prompts must be written using SME_CONTEXT.md as context.
 - **Session-fallback pattern:** when `tcs_session` cookie parse fails client-side, fall back to `/api/auth/session`. Used in finance pages + RealtimeNotifications. Should be extracted to a shared utility.
 
 ---
@@ -4020,18 +3928,18 @@ Plus 19 historical admin comments backfilled retroactively for previously-resolv
 
 ## Previous Sessions
 
-- **03 Jul 2026 — Madhu/Claude (full day)** — SmartExcel wired up as a Toolkit tool end-to-end: SSO bridge (replaces its own password/OTP auth), code folded into this repo at `tools/smartexcel/`, deployed to Cloudflare Workers + Python worker to Railway, 4th Pilot Project created (Builder role added — `pilot_projects.builder_id`, Build Requests now route per-project instead of always to Durga), a real bug fixed from Prashanthi's first live usage (missing `R2_BUCKET` secret), then reverse-proxied under `eventpilot.tresconglobal.com/smartexcel` for full domain uniformity (touched the shared `eventpilot-proxy` Worker with Durga's explicit sign-off — see Part 8), finishing with a same-tab Toolkit-card fix (Part 9). `SME_CONTEXT.md` updated throughout per new standing rule. Full detail in "What Was Built — 03 Jul 2026" above.
-- **02 Jul 2026 — Durga/Claude Opus 4.7 (early hours)** — Bespoke Tracker end-to-end unblock: fixed events insert column names (`06d9f27`), applied six FK constraints via pg-direct + `supabase/bespoke_lead_fks.sql` migration (`2532df9`), drafted Thulasi's scope reply, closed Nicholas's HIGH-severity review with auto-response
+- **03 Jul 2026 — Madhu/Claude (full day)** — SmartExcel wired up as a Toolkit tool end-to-end: SSO bridge (replaces its own password/OTP auth), code folded into this repo at `tools/smartexcel/`, deployed to Cloudflare Workers + Python worker to Railway, 4th Pilot Project created (Builder role added — `pilot_projects.builder_id`, Build Requests now route per-project instead of always to the former developer), a real bug fixed from Prashanthi's first live usage (missing `R2_BUCKET` secret), then reverse-proxied under `eventpilot.tresconglobal.com/smartexcel` for full domain uniformity (touched the shared `eventpilot-proxy` Worker with the former developer's explicit sign-off — see Part 8), finishing with a same-tab Toolkit-card fix (Part 9). `SME_CONTEXT.md` updated throughout per new standing rule. Full detail in "What Was Built — 03 Jul 2026" above.
+- **02 Jul 2026 — the former developer/Claude Opus 4.7 (early hours)** — Bespoke Tracker end-to-end unblock: fixed events insert column names (`06d9f27`), applied six FK constraints via pg-direct + `supabase/bespoke_lead_fks.sql` migration (`2532df9`), drafted Thulasi's scope reply, closed Nicholas's HIGH-severity review with auto-response
 - **02 Jul 2026 — Madhu/Claude (afternoon)** — 3rd Pilot Project (Website Builder & Brand Studio Module) + dashboard "Open tool" button + drag-and-drop/paste upload on Build Requests (`0651f8d`); then `/admin/pilots/new` admin UI + AI-draft-checklist for creating future Pilot Projects without a script, with `tool_href`/`role_label`/`role_color` moved from hardcoded maps to DB columns
 - **01 Jul 2026 — Madhu/Claude (afternoon)** — Build Requests module: 3 new API routes, 2 new email functions, rewritten `/pilots` + `/admin/pilots` pages, 3 new DB tables, Supabase Storage bucket; fixes Railway build failure (Next.js 16 params + @types/pg)
-- **01 Jul 2026 — Durga/Claude (afternoon)** — Assessment module UX v2, Vercel silencer, review auto-response system + 19-comment backfill, Bespoke Tracker access fix, Pilot Projects unresponsive fix, staff-reply auto-reopen removed, **deploy-verified auto-resolve infrastructure**
+- **01 Jul 2026 — the former developer/Claude (afternoon)** — Assessment module UX v2, Vercel silencer, review auto-response system + 19-comment backfill, Bespoke Tracker access fix, Pilot Projects unresponsive fix, staff-reply auto-reopen removed, **deploy-verified auto-resolve infrastructure**
 - **01 Jul 2026 — Madhu** — Pilot Projects launch (10 files, 1,625 lines) + IPv4 DNS series for pg DDL migrations on Railway
-- **30 Jun 2026 — Durga (afternoon)** — Messages fixes (staff search, scroll behaviour, inbox sort); Notification sound toggle + session fallback in RealtimeNotifications
-- **30 Jun 2026 — Durga (morning)** — Recruitment sample data + Kanban UI, HR Portal dashboard polish, Finance empty-state tables, Salary multi-currency, CRITICAL fixes (`/api/hr/staff` GET + session cookie fallback)
-- **29 Jun 2026 — Durga (major session)** — Timesheets, Salary, Performance Reviews, Expense Claims, Vendor Payments, Payroll Summary, Finance Portal, Event Intelligence Brief, real-time notifications (Supabase Realtime + sound + browser push), 5-minute attendance sync. Restructured: Toolkit (6 categories, 14 tools, dark sidebar, collapsible dropdowns), Admin nav bar, Finance/HR separation, Event workspace RACI flow. Fixed: PDF extraction, TypeScript build blocker.
-- **28 Jun 2026 — Durga** — Bespoke Tracker full build (3 tables, 3 APIs, 3 pages, 53 auto-generated tasks)
-- **26 Jun 2026 — Durga** — Content Engine upgrades, Messaging restored, Dashboard layout fixes, Commercial P&L crash fix
-- **25 Jun 2026 — Durga** — Commercial Tracker full BRD implementation (8 tables, 15 APIs, Executive Dashboard + Event Workspace)
+- **30 Jun 2026 — the former developer (afternoon)** — Messages fixes (staff search, scroll behaviour, inbox sort); Notification sound toggle + session fallback in RealtimeNotifications
+- **30 Jun 2026 — the former developer (morning)** — Recruitment sample data + Kanban UI, HR Portal dashboard polish, Finance empty-state tables, Salary multi-currency, CRITICAL fixes (`/api/hr/staff` GET + session cookie fallback)
+- **29 Jun 2026 — the former developer (major session)** — Timesheets, Salary, Performance Reviews, Expense Claims, Vendor Payments, Payroll Summary, Finance Portal, Event Intelligence Brief, real-time notifications (Supabase Realtime + sound + browser push), 5-minute attendance sync. Restructured: Toolkit (6 categories, 14 tools, dark sidebar, collapsible dropdowns), Admin nav bar, Finance/HR separation, Event workspace RACI flow. Fixed: PDF extraction, TypeScript build blocker.
+- **28 Jun 2026 — the former developer** — Bespoke Tracker full build (3 tables, 3 APIs, 3 pages, 53 auto-generated tasks)
+- **26 Jun 2026 — the former developer** — Content Engine upgrades, Messaging restored, Dashboard layout fixes, Commercial P&L crash fix
+- **25 Jun 2026 — the former developer** — Commercial Tracker full BRD implementation (8 tables, 15 APIs, Executive Dashboard + Event Workspace)
 
 ---
 
@@ -4130,7 +4038,7 @@ WPS cannot be emailed, so step 3 is now "Client link": one open link per drop, n
 - **Admin > Super Admin tab** (`SuperAdminPanel.tsx`, APIs `/api/super-admin/staff` and `/api/super-admin/alerts`, all re-checked server-side): appoint/remove System Admins and set their other platform roles; per alert type choose recipients, with email and in-app bell each switchable.
 - **Alert types** are a registry (`app/lib/alerts/types.ts`); raise one with `sendAlert(type, …)` (`app/lib/alerts/send.ts`). A type with no recipients goes to the Super Admin. The HubSpot gap check now uses this instead of a hardcoded address.
 - **Migration to run before use**: `supabase/alert_recipients.sql` (table `alert_recipients`). Until it exists the alert lookup errors out, so run it before the push.
-- **Access removal**: Durga Charan (dc@tresconglobal.com and reachcharan@gmail.com) was removed from the system on 28 Oct 2026. This was done in the wake of the recent Railway.com global outage, as part of tightening up all our loose ends and rotating all our env vars.
+- **Access removal**: the former developer ([former developer's address] and [former developer's address]) was removed from the system on 28 Oct 2026. This was done in the wake of the recent Railway.com global outage, as part of tightening up all our loose ends and rotating all our env vars.
 - **Leavers lose all access**: the daily Staff Portal sync (`app/lib/staff-portal/run-sync.ts`) now, for anyone marked inactive, also resets job level to staff and roles to standard, clears tool grants and toolkit access, and deletes module grants and sessions (not just `access_enabled`). It skips the Super Admin and vendor accounts.
 - **DB**: `supabase/alert_recipients.sql` was run in production by Madhu on 28 Oct 2026.
 

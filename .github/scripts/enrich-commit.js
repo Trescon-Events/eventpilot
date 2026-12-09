@@ -28,9 +28,9 @@ function isNoise(msg) {
 
 // ── Author resolution ─────────────────────────────────────────────────────────
 function resolveAuthor(email, name) {
-  if (email.includes('dc@tresconglobal') || name.toLowerCase().includes('durga') || email.includes('durgacharan')) return 'Durga'
   if (email.includes('md@tresconglobal') || name.toLowerCase().includes('madhu'))  return 'Madhu'
-  return name.split(' ')[0] || 'Team'
+  if (name.toLowerCase().includes('khalifa')) return 'Khalifa'
+  return 'Team'
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────

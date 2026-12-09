@@ -4,7 +4,7 @@
   session.adm / access_roles admin check every other admin_only page uses —
   this button can merge code straight to production, so decision-making
   (approve/reject) is scoped to the person named in this repo's own
-  CLAUDE.md as owner (Madhu; Durga was removed 28 Oct 2026), not "anyone who happens to hold a
+  CLAUDE.md as owner (Madhu; the former developer was removed 28 Oct 2026), not "anyone who happens to hold a
   platform-admin role."
 
   Khalifa gets a separate view-only allowance (added 2026-09-01) so he can

@@ -2,7 +2,7 @@
  * GET  /api/vendor-accounts  — list every vendor account + which modules it can see
  * POST /api/vendor-accounts  — create a vendor account (staff_members row + initial module grants)
  *
- * Platform-admin-only (Madhu/Durga) — see app/api/vendor-accounts/_lib/access.ts.
+ * Platform-admin-only (Madhu) — see app/api/vendor-accounts/_lib/access.ts.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'

@@ -17,7 +17,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
    - What's next / current sprint items
 3. Then ask the user how they'd like to proceed
 
-This prevents duplicate work and ensures continuity between Madhu and Durga's sessions.
+This prevents duplicate work and ensures continuity between sessions.
 
 ---
 

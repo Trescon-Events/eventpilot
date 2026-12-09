@@ -24,7 +24,7 @@ ALTER TABLE staff_members ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 ALTER TABLE staff_members ADD COLUMN IF NOT EXISTS notes TEXT;
 ALTER TABLE staff_members ADD COLUMN IF NOT EXISTS previous_hire_date DATE;
 ALTER TABLE staff_members ADD COLUMN IF NOT EXISTS rehired_at TIMESTAMPTZ;
--- timesheet_self_entry semantics were never confirmed with Madhu/Durga (see
+-- timesheet_self_entry semantics were never confirmed with Madhu (see
 -- the historical comment in app/lib/hrms/... about the old timesheet_exempted
 -- column) — captured raw here, deliberately NOT wired into timesheet_exempted.
 ALTER TABLE staff_members ADD COLUMN IF NOT EXISTS timesheet_self_entry BOOLEAN;

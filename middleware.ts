@@ -108,7 +108,7 @@ async function decodeSessionCookie(raw: string | undefined): Promise<TcsSession 
 const PLATFORM_HOSTS = [
   'eventpilot.tresconglobal.com',
   'taos-discovery.vercel.app',
-  'eventpilot-nammadaiva-agents-projects.vercel.app',
+  'eventpilot-former-developer.vercel.app',
   'localhost',
   '127.0.0.1',
 ]
@@ -258,7 +258,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/admin/commercial') ||
     pathname.startsWith('/admin/task-manager') ||
     // 2026-09-01: Khalifa gets view-only status on his own PRs here — the
-    // real allowlist (Madhu/Durga decide, Khalifa view-only, everyone else
+    // real allowlist (Madhu decide, Khalifa view-only, everyone else
     // forbidden) lives in app/lib/github/dev-approvals-access.ts and is
     // enforced by the API routes, not this middleware.
     pathname.startsWith('/admin/dev-approvals') ||
