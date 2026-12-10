@@ -127,7 +127,7 @@ export function motionFromHalf(lines: string[]): { out: string[] | null; note: s
     sum += Math.hypot(path[i].dx - mx, path[i].dy - my) * 2; cnt++
   }
   const jitter = cnt ? sum / cnt : 0
-  if (jitter < 0.35) return { out: null, note: `Stabiliser: footage is steady (jitter ${jitter.toFixed(2)} px) — skipped`, cutFrames }
+  if (jitter < 1.0) return { out: null, note: `Stabiliser: footage is steady (jitter ${jitter.toFixed(2)} px) — skipped`, cutFrames }
   const out = lines.map((l, i) => {
     if (!l.startsWith('Frame ')) return l
     const num = l.match(/^Frame (\d+)/)?.[1] ?? '0'

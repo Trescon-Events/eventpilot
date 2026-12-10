@@ -82,7 +82,7 @@ export async function composeSessionVideo(job: Job, v: Record<string, unknown>, 
   // Final: 'veryfast' (≈3x faster than 'medium', 2026-11-26 bench) at ~12 Mbps (max 15): a richer master for YouTube to re-encode from, so its
   // own encode loses less (YouTube recommends 8 Mbps+ for 1080p uploads; the editor asked for ~15). Costs file size / upload time, not render time.
   const q: Quality = quality === 'final'
-    ? { W: 1920, H: 1080, preset: 'veryfast', crf: '20', normalise: true, enhance: true, bitrate: '12M' }
+    ? { W: 1920, H: 1080, preset: 'medium', crf: '20', normalise: true, enhance: true, bitrate: '12M' }
     : { W: Math.round(src.width * 540 / src.height / 2) * 2, H: 540, preset: 'veryfast', crf: '23', normalise: false, enhance: false }
   await logJob(job.id, `${quality === 'final' ? 'Final render' : 'Preview'} at ${q.W}x${q.H} @ ${fps}fps`)
 

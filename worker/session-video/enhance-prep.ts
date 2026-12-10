@@ -115,7 +115,7 @@ export async function prepareCleanup(source: string, dir: string, log: (line: st
     const file = join(dir, `clean_${k}.mp4`)
     await run('ffmpeg', ['-y', '-v', 'error', '-ss', at(a), '-i', source, ...(last ? [] : ['-frames:v', String(b[k + 1] - a)]), '-an', '-vf',
       `${sessionPrefix(fps)(FINAL_W, FINAL_H)}${pieceTrf ? `,${stabiliseFilter(pieceTrf)}` : ''}${pic.filter ? `,${pic.filter}` : ''},format=yuv420p`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(fps), file], pieceThreads)
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '15', '-pix_fmt', 'yuv420p', '-r', String(fps), file], pieceThreads)
     return file
   }))
   const list = join(dir, 'pieces.txt')
