@@ -24,6 +24,7 @@ type Detail = {
   session: { title: string; content_type: string | null } | null
   speakers: Speaker[]; proxy_url: string | null; preview_url: string | null; preview_download_url: string | null; render_url: string | null; render_download_url: string | null; clean_download_url: string | null
   preview_share: { token: string; expires_at: string } | null
+  final_share: { token: string; expires_at: string } | null
   transcript: { voices: VoiceRow[]; summaries: VoiceSummary[]; named_at: string | null; voice_clip_urls: Record<string, string>; voice_suggestions: Suggestion[] } | null
   text: TextRec | null
   thumbnail: { png_url: string | null; jpg_url: string | null; approved: boolean } | null
@@ -413,6 +414,14 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
       await vpost({ action: 'approve', id: video.id }); setOpenStep(null); await reload()
     } catch (e) { setActionErr(e instanceof Error ? e.message : 'Failed.') }
     finally { setTextSaving(false) }
+  }
+
+  async function doShareFinal(on: boolean) {
+    if (!video) return
+    setShareBusy(true); setRenderMsg(null)
+    try { await vpost({ action: on ? 'share_final' : 'unshare_final', id: video.id }); await loadDetail(video.id) }
+    catch (e) { setRenderMsg(e instanceof Error ? e.message : 'Failed.') }
+    finally { setShareBusy(false) }
   }
 
   async function doShare(on: boolean) {
@@ -1023,7 +1032,24 @@ export default function SessionFlowPage({ params }: { params: Promise<{ id: stri
                     {finalUrl
                       ? <video controls preload="metadata" src={finalUrl} onError={() => { if (detail?.video.id) void loadDetail(detail.video.id).then(d => { if (d?.render_url) setFinalUrl(d.render_url) }) }} style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: 'black', display: 'block' }} />
                       : <div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>Loading the final video…</div>}
-                    {detail?.render_download_url && <div><Button variant="teal" href={detail.render_download_url}>Download final MP4</Button></div>}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {detail?.render_download_url && <Button variant="teal" href={detail.render_download_url}>Download final MP4</Button>}
+                      {!detail?.final_share && <Button variant="ghost" disabled={shareBusy} onClick={() => void doShareFinal(true)}>{shareBusy ? 'Creating link…' : 'Share final link'}</Button>}
+                    </div>
+                    {detail?.final_share && (() => {
+                      const link = `${typeof window !== 'undefined' ? window.location.origin : ''}/public/video-preview/${detail.final_share.token}`
+                      return (
+                        <div style={{ border: '1px solid var(--border-light)', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 8 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 700 }}>Share link — anyone with this link can watch and download the final video, 1080p (no login)</div>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <div style={{ flex: '1 1 280px', minWidth: 0 }}><Input readOnly value={link} onFocus={e => e.currentTarget.select()} /></div>
+                            <Button variant="teal" onClick={() => { void navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }) }}>{copied ? 'Copied ✓' : 'Copy link'}</Button>
+                            <Button variant="ghost" disabled={shareBusy} onClick={() => void doShareFinal(false)}>Stop sharing</Button>
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Works until {new Date(detail.final_share.expires_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}. It always shows the latest final render, so the same link still works after you render again.</div>
+                        </div>
+                      )
+                    })()}
                   </div>
                 )}
               </>

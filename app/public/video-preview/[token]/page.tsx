@@ -6,7 +6,7 @@ import { use, useEffect, useState } from 'react'
    No login: the private token in the URL is the key. Watch in the page, or download the MP4 to test it elsewhere.
    It always shows the latest preview, so the same link keeps working after the producer regenerates. */
 
-type Data = { title: string; event_name: string | null; generated_at: string | null; expires_at: string; play_url: string; download_url: string }
+type Data = { kind: 'preview' | 'final'; title: string; event_name: string | null; generated_at: string | null; expires_at: string; play_url: string; download_url: string }
 
 const STYLES = `
   .vp-shell { min-height: 100vh; background: var(--surface); color: var(--ink); font-family: var(--font-manrope), Manrope, system-ui, sans-serif; padding: clamp(16px, 4vw, 40px) 16px 60px; }
@@ -42,15 +42,15 @@ export default function SharedVideoPreviewPage({ params }: { params: Promise<{ t
           : !data ? <div className="vp-note">Loading…</div>
           : <>
               <div>
-                <div className="vp-eyebrow">Session video preview{data.event_name ? ` · ${data.event_name}` : ''}</div>
+                <div className="vp-eyebrow">{data.kind === 'final' ? 'Session video — final' : 'Session video preview'}{data.event_name ? ` · ${data.event_name}` : ''}</div>
                 <h1 className="vp-title">{data.title}</h1>
               </div>
               <video className="vp-video" controls playsInline src={data.play_url} />
               <div className="vp-row">
                 <a className="vp-btn" href={data.download_url}>Download MP4</a>
-                <span className="vp-sub">{data.generated_at ? `Preview made ${date(data.generated_at)}` : 'Preview'} · link works until {date(data.expires_at)}</span>
+                <span className="vp-sub">{data.generated_at ? `${data.kind === 'final' ? 'Final rendered' : 'Preview made'} ${date(data.generated_at)}` : (data.kind === 'final' ? 'Final video' : 'Preview')} · link works until {date(data.expires_at)}</span>
               </div>
-              <div className="vp-note">This is a lower-resolution preview for checking — not the final video. Please don&apos;t forward this link outside the team.</div>
+              <div className="vp-note">{data.kind === 'final' ? 'This is the final 1080p video. The file is large, so the download may take a while.' : 'This is a lower-resolution preview for checking — not the final video. Please don\u0027t forward this link outside the team.'}</div>
             </>}
       </div>
     </div>

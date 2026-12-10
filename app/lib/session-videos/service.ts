@@ -378,22 +378,46 @@ export async function unsharePreview(eventId: string, id: string) {
   await supabaseAdmin.from('session_videos').update({ preview_share_token: null, preview_share_expires_at: null, updated_at: new Date().toISOString() }).eq('id', id)
 }
 
-/** What the public share page shows. Null when the link is unknown, stopped or expired. */
+/** Same for the FINAL video: its own token, so the preview link keeps showing the preview. */
+export async function shareFinal(eventId: string, id: string) {
+  const v = await videoOf(id, eventId)
+  if (!v.render_path || v.render_status !== 'done') throw new VideoError('Render the final video first.', 409)
+  const live = v.final_share_token && v.final_share_expires_at && Date.parse(v.final_share_expires_at as string) > Date.now()
+  const token = live ? v.final_share_token as string : randomBytes(18).toString('base64url')
+  const expires = new Date(Date.now() + SHARE_DAYS * 86400_000).toISOString()
+  await supabaseAdmin.from('session_videos').update({ final_share_token: token, final_share_expires_at: expires, updated_at: new Date().toISOString() }).eq('id', id)
+  return { token, expires_at: expires }
+}
+
+export async function unshareFinal(eventId: string, id: string) {
+  await videoOf(id, eventId)
+  await supabaseAdmin.from('session_videos').update({ final_share_token: null, final_share_expires_at: null, updated_at: new Date().toISOString() }).eq('id', id)
+}
+
+/** What the public share page shows (preview link or final link). Null when the link is unknown, stopped or expired. */
 export async function sharedPreview(token: string) {
   if (!/^[\w-]{16,64}$/.test(token)) return null
-  const { data: v } = await supabaseAdmin.from('session_videos').select('id, event_id, agenda_session_id, preview_path, preview_share_expires_at, updated_at').eq('preview_share_token', token).maybeSingle()
-  if (!v?.preview_path || !v.preview_share_expires_at || Date.parse(v.preview_share_expires_at as string) < Date.now()) return null
+  const cols = 'id, event_id, agenda_session_id, preview_path, preview_share_expires_at, render_path, render_status, final_share_expires_at, updated_at'
+  const [{ data: pv }, { data: fv }] = await Promise.all([
+    supabaseAdmin.from('session_videos').select(cols).eq('preview_share_token', token).maybeSingle(),
+    supabaseAdmin.from('session_videos').select(cols).eq('final_share_token', token).maybeSingle(),
+  ])
+  const kind: 'preview' | 'final' = fv ? 'final' : 'preview'
+  const v = fv ?? pv
+  const path = (kind === 'final' ? (v?.render_status === 'done' ? v?.render_path : null) : v?.preview_path) as string | null | undefined
+  const expiresAt = (kind === 'final' ? v?.final_share_expires_at : v?.preview_share_expires_at) as string | null | undefined
+  if (!v || !path || !expiresAt || Date.parse(expiresAt) < Date.now()) return null
   const [{ data: ses }, { data: ev }, { data: job }] = await Promise.all([
     v.agenda_session_id ? supabaseAdmin.from('event_agenda_sessions').select('title').eq('id', v.agenda_session_id).maybeSingle() : Promise.resolve({ data: null }),
     supabaseAdmin.from('events').select('name, public_name').eq('id', v.event_id).maybeSingle(),
-    supabaseAdmin.from('video_jobs').select('finished_at').eq('session_video_id', v.id).eq('kind', 'render_preview').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle(),
+    supabaseAdmin.from('video_jobs').select('finished_at').eq('session_video_id', v.id).eq('kind', kind === 'final' ? 'render' : 'render_preview').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle(),
   ])
   const title = (ses?.title as string | undefined) ?? 'Session video'
   return {
-    title, event_name: ((ev?.public_name as string | null) || (ev?.name as string | null)) ?? null,
-    generated_at: (job?.finished_at as string | undefined) ?? null, expires_at: v.preview_share_expires_at as string,
-    play_url: await presignGet(v.preview_path as string, 6 * 3600),
-    download_url: await presignGet(v.preview_path as string, 6 * 3600, previewFileName(title)),
+    kind, title, event_name: ((ev?.public_name as string | null) || (ev?.name as string | null)) ?? null,
+    generated_at: (job?.finished_at as string | undefined) ?? null, expires_at: expiresAt,
+    play_url: await presignGet(path, 6 * 3600),
+    download_url: await presignGet(path, 6 * 3600, previewFileName(title, kind)),
   }
 }
 
@@ -434,6 +458,8 @@ export async function videoDetail(eventId: string, id: string) {
     clean_download_url: cleanPath ? await presignGet(cleanPath, 3600, previewFileName(ses?.title as string | undefined, 'cleaned')).catch(() => null) : null,
     preview_share: v.preview_share_token && v.preview_share_expires_at && Date.parse(v.preview_share_expires_at as string) > Date.now()
       ? { token: v.preview_share_token as string, expires_at: v.preview_share_expires_at as string } : null,
+    final_share: v.final_share_token && v.final_share_expires_at && Date.parse(v.final_share_expires_at as string) > Date.now()
+      ? { token: v.final_share_token as string, expires_at: v.final_share_expires_at as string } : null,
     transcript: tr ? {
       voices: tr.voices as VoiceRow[], summaries: voiceSummaries(segments), named_at: tr.voices_named_at, segments, model: tr.model,
       voice_clip_urls: voiceClipUrls,
