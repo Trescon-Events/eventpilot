@@ -33,8 +33,8 @@ export const maxDuration = 300
 */
 
 const SERPER_URL           = 'https://google.serper.dev/search'
-const FIRECRAWL_SCRAPE_URL = 'https://api.firecrawl.dev/v1/scrape'
-const FIRECRAWL_CRAWL_URL  = 'https://api.firecrawl.dev/v1/crawl'
+const FIRECRAWL_SCRAPE_URL = 'https://api.firecrawl.dev/v2/scrape'
+const FIRECRAWL_CRAWL_URL  = 'https://api.firecrawl.dev/v2/crawl'
 
 const FETCH_TIMEOUT_MS  = 30_000
 const GEMINI_TIMEOUT_MS = 60_000

@@ -70,7 +70,7 @@ export async function fetchPageRich(url: string, maxText = 7000): Promise<Fetche
   const key = process.env.FIRECRAWL_API_KEY
   if (!key) return null
   try {
-    const res = await withSlot(() => fetch('https://api.firecrawl.dev/v1/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['markdown', 'rawHtml'], onlyMainContent: false, timeout: 30000 }), signal: AbortSignal.timeout(40_000) }))
+    const res = await withSlot(() => fetch('https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['markdown', 'rawHtml'], onlyMainContent: false, timeout: 30000 }), signal: AbortSignal.timeout(40_000) }))
     if (!res.ok) return null
     const j = await res.json() as { data?: { markdown?: string; rawHtml?: string; metadata?: { title?: string; publishedTime?: string; ogImage?: string; sourceURL?: string } } }
     const html = j.data?.rawHtml ?? ''

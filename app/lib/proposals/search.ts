@@ -50,7 +50,7 @@ export async function fetchPageText(url: string, max = 6000): Promise<string | n
     if (SKIP_HOSTS.test(host)) return null
     const key = process.env.FIRECRAWL_API_KEY
     if (!key) return null
-    const res = await fetch('https://api.firecrawl.dev/v1/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true }), signal: AbortSignal.timeout(30_000) })
+    const res = await fetch('https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['markdown'], onlyMainContent: true }), signal: AbortSignal.timeout(30_000) })
     if (!res.ok) return null
     const j = await res.json() as { data?: { markdown?: string } }
     const text = (j.data?.markdown ?? '').replace(/\n{3,}/g, '\n\n').trim()
@@ -64,7 +64,7 @@ export async function fetchBranding(domain: string): Promise<string | null> {
     const key = process.env.FIRECRAWL_API_KEY
     if (!key) return null
     const url = /^https?:\/\//i.test(domain) ? domain : `https://${domain}`
-    const res = await fetch('https://api.firecrawl.dev/v1/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['branding'] }), signal: AbortSignal.timeout(35_000) })
+    const res = await fetch('https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['branding'] }), signal: AbortSignal.timeout(35_000) })
     if (!res.ok) return null
     const j = await res.json() as { data?: { branding?: { logo?: string | null; images?: { logo?: string | null } } } }
     const logo = j.data?.branding?.logo ?? j.data?.branding?.images?.logo ?? null

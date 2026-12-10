@@ -75,7 +75,7 @@ async function fetchViaFirecrawl(url: string): Promise<string> {
   const apiKey = process.env.FIRECRAWL_API_KEY
   if (!apiKey) return ''
   try {
-    const res = await fetch('https://api.firecrawl.dev/v1/scrape', {
+    const res = await fetch('https://api.firecrawl.dev/v2/scrape', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ url, formats: ['markdown'] }),
