@@ -57,6 +57,10 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
 
   if (!conn?.property_ref) return { checkKey: 'ga4_receiving', status: 'warn', detail: 'GA4 not connected for this site yet.' }
 
+  const { data: siteRow } = await supabaseAdmin.from('event_sites').select('live_url').eq('id', siteId).maybeSingle()
+  let siteHost: string | null = null
+  try { siteHost = siteRow?.live_url ? new URL(siteRow.live_url as string).hostname.replace(/^www\./, '') : null } catch { siteHost = null }
+
   const accessToken = await getGoogleServiceAccountToken()
   if (!accessToken) return { checkKey: 'ga4_receiving', status: 'warn', detail: 'Google service account not configured.' }
 
@@ -66,6 +70,9 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
     body: JSON.stringify({
       dateRanges: [{ startDate: '1daysAgo', endDate: 'today' }],
       metrics: [{ name: 'eventCount' }],
+      // A GA4 property can hold several websites (the DFS property also receives other Trescon sites), so count only THIS site's hostname,
+      // otherwise another site's traffic would make a silent site look healthy.
+      ...(siteHost ? { dimensionFilter: { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: siteHost } } } } : {}),
     }),
   })
 
@@ -76,8 +83,8 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
 
   const data = await res.json() as { rows?: { metricValues?: { value?: string }[] }[] }
   const count = Number(data.rows?.[0]?.metricValues?.[0]?.value ?? 0)
-  if (count > 0) return { checkKey: 'ga4_receiving', status: 'pass', detail: `${count} events in the last 24h` }
-  return { checkKey: 'ga4_receiving', status: 'warn', detail: 'Connected, but no hits in the last 24h.' }
+  if (count > 0) return { checkKey: 'ga4_receiving', status: 'pass', detail: `${count} events in the last 24h${siteHost ? ` on ${siteHost}` : ''}` }
+  return { checkKey: 'ga4_receiving', status: 'warn', detail: `Connected, but no hits in the last 24h${siteHost ? ` on ${siteHost}` : ''}.` }
 }
 
 export async function checkSearchConsoleVerified(siteId: string): Promise<CheckResult> {
