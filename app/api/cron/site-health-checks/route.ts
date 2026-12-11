@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { runHealthChecks } from '@/app/lib/site-ops/health-checks'
+import { sendAlert } from '@/app/lib/alerts/send'
 
 /*
   GET /api/cron/site-health-checks
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
 
   const { data: sites, error } = await supabaseAdmin
     .from('event_sites')
-    .select('id, live_url')
+    .select('id, live_url, event_id')
     .neq('commissioning_state', 'archived')
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -36,10 +37,27 @@ export async function GET(req: NextRequest) {
 
   for (const site of sites) {
     try {
+      // Previous status per check, read BEFORE inserting today's rows, so an alert goes out once when a check starts failing (not every day it stays failed).
+      const { data: prevRows } = await supabaseAdmin.from('site_health_checks').select('check_key, status').eq('site_id', site.id).order('checked_at', { ascending: false }).limit(100)
+      const prev = new Map<string, string>()
+      for (const r of (prevRows ?? [])) if (!prev.has(r.check_key as string)) prev.set(r.check_key as string, r.status as string)
       const results = await runHealthChecks(site)
       await supabaseAdmin.from('site_health_checks').insert(
         results.map(r => ({ site_id: site.id, check_key: r.checkKey, status: r.status, detail: r.detail }))
       )
+      const newlyFailing = results.filter(r => r.status === 'fail' && prev.get(r.checkKey) !== 'fail')
+      if (newlyFailing.length) {
+        const { data: ev } = await supabaseAdmin.from('events').select('name').eq('id', site.event_id).maybeSingle()
+        const name = (ev?.name as string) ?? 'an event website'
+        const lines = newlyFailing.map(r => `${r.checkKey.replace(/_/g, ' ')}: ${r.detail}`)
+        const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        await sendAlert('site_health_failed', {
+          subject: `Website check failed: ${name}`,
+          html: `<p>The daily website check for <strong>${esc(name)}</strong> found a problem:</p><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul><p>Open Website Admin for this event in EventPilot to see all checks.</p>`,
+          bellTitle: `Website check failed: ${name}`, bellBody: lines.join(' · '),
+          link: `/admin/events/${site.event_id}/website-admin`, eventId: site.event_id as string,
+        })
+      }
       sitesChecked++
     } catch (e) {
       failures.push({ siteId: site.id, error: e instanceof Error ? e.message : 'unknown error' })

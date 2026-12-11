@@ -4,6 +4,7 @@
 export type AlertType = { key: string; label: string; description: string }
 
 export const ALERT_TYPES: AlertType[] = [
+  { key: 'site_health_failed', label: 'Website health check failed', description: 'A daily check on a registered event website failed (site unreachable, analytics receiving nothing, Search Console not verified, robots.txt blocking everything). Sent once when a check starts failing, not every day.' },
   { key: 'hubspot_sync_gap', label: 'HubSpot form not syncing', description: 'A HubSpot form submission has not reached EventPilot for 30+ minutes, or a form\'s HubSpot workflow was switched off or lost its re-enrollment setting.' },
 ]
 

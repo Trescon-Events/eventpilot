@@ -1252,6 +1252,17 @@ export function getModuleRegistry(): ModuleDef[] {
       sidebar: { section: 'events', parent: 'events', order: 6.6 },
     },
     {
+      key: 'website-admin', label: 'Website',
+      description: 'Manage this event\'s website: who approves publishing, what changed and when, and restore an earlier version. Tracking, banners, SEO and rosters are added here as they are built.',
+      icon: I.gear, color: '#009C89',
+      href: ctx => `/admin/events/${ctx.eventId}/website-admin`,
+      needsEvent: true,
+      breadcrumbPattern: '/admin/events/:eventId/website-admin', breadcrumbParent: 'admin-event-workspace',
+      // Real gate is website-admin/layout.tsx (admin, this event's approver, or module_access 'website-admin'); the sidebar tile follows the module grant.
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      sidebar: { section: 'events', parent: 'events', order: 7.2 },
+    },
+    {
       key: 'admin-event-integrations', label: 'Integrations',
       description: 'KonfHub, HubSpot Forms, Postiz, and Client Approval Contacts config for this event.',
       icon: I.gear, color: '#009C89',
