@@ -5,14 +5,14 @@
 
 ---
 
-## Website Admin module — foundation (11 Dec 2026) — Claude Code with Madhu. On branch feat/website-admin, NOT merged, NOT deployed, SQL NOT applied
+## Website Admin module — foundation (11 Dec 2026) — Claude Code with Madhu. On branch feat/website-admin, NOT merged, NOT deployed, SQL applied
 
 Goal (Madhu): one place to manage an event's website (tracking, SEO, banners, rosters from the Stakeholder Hub) with Microsoft login, per-site approvers and a WordPress-style "restore an earlier version". EventPilot is the source of truth; later it publishes separately to the website and to KonfHub. The old website builder (event_websites) is to be scrapped later (not touched yet).
 - Page: `app/admin/events/[id]/website-admin` (Overview / Access / Activity / History). Gate = `layout.tsx` via `app/lib/website-admin/access.ts` (admin, this event's approver, or module_access 'website-admin'). Sidebar entry `website-admin` (tool_grant).
 - Approvers per event: table `website_admin_approvers`, picked by name (admins only) through `/api/events/website-admin/approvers` + `staff-search` (name/email/department only).
 - Audit: `website_admin_audit` + `lib/website-admin/audit.ts` (strict for publishers: treat false as "do not proceed"). Versions: `website_versions` + `lib/website-admin/versions.ts` (recordVersion / markPublished / restoreSnapshot: a restore creates a NEW version that goes through the normal approval). No UI Restore button yet: the first publishing tool wires it.
 - Health alerts: `/api/cron/site-health-checks` now sends alert type `site_health_failed` once when a check starts failing (recipients set in Admin > Super Admin > Alerts).
-- SQL to apply by hand: `supabase/website_admin_migration.sql` (idempotent). DFS is NOT registered in the Site Registry yet (needs a production row: Madhu's OK).
+- SQL `supabase/website_admin_migration.sql` APPLIED to production 2026-12-11 (via psql, pooler aws-1-ap-southeast-1, user postgres.<ref>, password env SUPABASE_DB_PASSWORD). DFS 2027 registered in event_sites (event 99e8beb4-…, live https://dubaifintechsummit.com). Full running to-do list: `~/dfs-migration/MASTER-CHECKLIST.md`.
 - Next: register DFS 2027 (empty event); tracking manager (needs a headless check because DFS loads GTM only after cookie consent); publish pipeline to the DFS repo (GitHub app with write on DIFC-Innovation-Hub-Events/dubaifintechsummit-site only) + Cloudflare edge config; rosters JSON contract. Plan notes in ~/dfs-migration (DAILY-SUMMARY-PLAN.md / RESUME-HERE.md).
 
 ---
