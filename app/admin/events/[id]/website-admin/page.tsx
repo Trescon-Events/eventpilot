@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState, use } from 'react'
 import { Card, Button, Input, Badge, Toast } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
+import SeoPanel from './SeoPanel'
 
 /* Website Admin — foundation. One page per event with four tabs:
    Overview (the registered site, its Google connections, latest health checks), Access (who approves publishing for THIS site),
@@ -15,7 +16,7 @@ type Person = { id: string; name: string; email: string; department: string | nu
 type Audit = { id: number; actor_name: string | null; action: string; target_type: string | null; target_id: string | null; note: string | null; created_at: string }
 type Version = { id: string; kind: string; note: string | null; status: string; created_at: string; published_at: string | null; restored_from: string | null }
 
-const TABS = ['Overview', 'Access', 'Activity', 'History'] as const
+const TABS = ['Overview', 'SEO', 'Access', 'Activity', 'History'] as const
 const statusColor = (s: string) => s === 'pass' || s === 'verified' || s === 'published' ? 'teal' : s === 'fail' || s === 'error' || s === 'rejected' ? 'red' : s === 'warn' || s === 'pending' || s === 'connected_unverified' ? 'amber' : 'grey'
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const label = (s: string) => s.replace(/_/g, ' ')
@@ -112,6 +113,8 @@ export default function WebsiteAdminPage({ params }: { params: Promise<{ id: str
             </>)}
           </div>
         )}
+
+        {tab === 'SEO' && <SeoPanel eventId={eventId} />}
 
         {tab === 'Access' && (
           <div style={{ display: 'grid', gap: '16px', maxWidth: '760px' }}>
