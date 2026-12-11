@@ -8,7 +8,7 @@ import { validateText } from '@/app/lib/content/validate'
 import { enqueueJob, PIPELINE_KINDS, type JobKind } from './jobs'
 import { checkChapters, cleanTags, eventFigureHits, titleProblems, unresolvedPlaceholders, voiceSummaries, suggestSessions, type Chapter, type Segment, type VoiceRow } from './logic'
 import { sessionSpeakers } from './speakers'
-import { abortMultipart, completeMultipart, deleteObject, deletePrefix, keysFor, videoPrefix, listParts, presignGet, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
+import { abortMultipart, completeMultipart, deleteObject, deletePrefix, keysFor, videoPrefix, listParts, presignGet, publicMediaUrl, presignPart, startMultipart, UPLOAD_PART_SIZE, videoStorageConfigured } from './storage'
 import { playlistStatus } from './playlists'
 import { cuesFingerprint, loadCues } from './cues'
 import { getKit } from './kit'
@@ -416,8 +416,8 @@ export async function sharedPreview(token: string) {
   return {
     kind, title, event_name: ((ev?.public_name as string | null) || (ev?.name as string | null)) ?? null,
     generated_at: (job?.finished_at as string | undefined) ?? null, expires_at: expiresAt,
-    play_url: await presignGet(path, 6 * 3600),
-    download_url: await presignGet(path, 6 * 3600, previewFileName(title, kind)),
+    play_url: publicMediaUrl(path, 6 * 3600),
+    download_url: publicMediaUrl(path, 6 * 3600, previewFileName(title, kind)),
   }
 }
 

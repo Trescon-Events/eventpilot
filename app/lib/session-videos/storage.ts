@@ -1,4 +1,5 @@
 import { AwsClient } from 'aws4fetch'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createReadStream, createWriteStream, mkdirSync, statSync, copyFileSync, rmSync, existsSync, readdirSync, type Dirent } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { Readable } from 'node:stream'
@@ -98,6 +99,29 @@ export async function presignGet(key: string, ttlSeconds = 3600, downloadAs?: st
   const url = new URL(objectUrl(endpoint, key)); url.searchParams.set('X-Amz-Expires', String(ttlSeconds))
   if (downloadAs) url.searchParams.set('response-content-disposition', `attachment; filename="${downloadAs.replace(/[^\w .()-]+/g, '').slice(0, 120) || 'video.mp4'}"`)
   return (await aws.sign(url.toString(), { method: 'GET', aws: { signQuery: true } })).url
+}
+/** A link for people OUTSIDE the company (approval and share pages). It points at our own domain, which streams the file from storage, so a reviewer's
+ *  firewall only has to allow eventpilot.tresconglobal.com — corporate networks often block the raw storage address (Sharath at DIFC, 11 Dec 2026).
+ *  Signed with the storage secret (no new key), expires with the link, and only reaches files under session-videos/. */
+export function publicMediaUrl(key: string, ttlSeconds = 6 * 3600, downloadAs?: string): string {
+  if (localDir()) return `file://${join(localDir()!, key)}`
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds
+  const q = new URLSearchParams({ k: key, e: String(exp), s: mediaSig(key, exp, downloadAs ?? '') })
+  if (downloadAs) q.set('d', downloadAs)
+  return `/api/public/media?${q.toString()}`
+}
+function mediaSig(key: string, exp: number, dl: string): string {
+  const secret = process.env.VIDEO_R2_SECRET_ACCESS_KEY
+  if (!secret) throw new Error('Session video storage is not configured.')
+  return createHmac('sha256', secret).update(`${key}|${exp}|${dl}`).digest('hex')
+}
+/** True when the signature matches, the link has not expired and the key is a session-video file. */
+export function verifyMediaLink(key: string, exp: number, dl: string, sig: string): boolean {
+  if (!key.startsWith('session-videos/') || key.includes('..') || !Number.isFinite(exp) || exp < Date.now() / 1000) return false
+  try {
+    const a = Buffer.from(mediaSig(key, exp, dl)), b = Buffer.from(sig)
+    return a.length === b.length && timingSafeEqual(a, b)
+  } catch { return false }
 }
 export async function objectSize(key: string): Promise<number | null> {
   if (localDir()) { try { return statSync(join(localDir()!, key)).size } catch { return null } }

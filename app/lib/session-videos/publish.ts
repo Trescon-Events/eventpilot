@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enqueueJob } from './jobs'
-import { presignGet } from './storage'
+import { publicMediaUrl } from './storage'
 import { eventStaffChoices } from '@/app/lib/content/public-figures-review'
 import { senderFor, siteUrl } from '@/app/lib/badges/client-approval'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
@@ -319,7 +319,7 @@ export async function reviewView(token: string) {
     title: (text?.selected_title as string | null) ?? ctx.sessionTitle, description: (text?.description_approved as string | null) ?? '', thumbnail_url: (th?.image_jpg_path as string | null) ?? null,
     // A replaced or withdrawn round no longer shows the video: the link holder may have been taken off the review (e.g. a removed client contact).
     youtube_id: embeddable && !replaced ? ytId : null, watch_url: embeddable && !replaced && ytId ? youtubeWatchUrl(ytId) : null,
-    video_url: !embeddable && !replaced && v.render_path ? await presignGet(v.render_path as string, 6 * 3600) : null,
+    video_url: !embeddable && !replaced && v.render_path ? publicMediaUrl(v.render_path as string, 6 * 3600) : null,
     round_status: round.status as string, replaced, resolved_by_name: (round.resolved_by_name as string | null) ?? null,
     my_status: rec.status as string, my_comment: (rec.comment as string | null) ?? null, others, sent_by_name: (round.sent_by_name as string | null) ?? null,
     rule: round.layer === 'internal' ? 'Everyone asked needs to approve.' : 'Only one of you needs to answer; the first answer settles it.',
