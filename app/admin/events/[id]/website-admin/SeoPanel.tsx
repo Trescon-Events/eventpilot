@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { Card, Button, Badge } from '@/app/components/ui'
+import SeoEditor from './SeoEditor'
 
 /* SEO tab (read-only): how the site performs in Google (Search Console) and a page-by-page audit of the live site's own sitemap. Nothing here changes the site. */
 
@@ -53,6 +54,7 @@ export default function SeoPanel({ eventId }: { eventId: string }) {
 
   return (
     <div style={{ display: 'grid', gap: '16px', maxWidth: '1000px' }}>
+      <SeoEditor eventId={eventId} />
       <Card padded>
         <div style={{ fontWeight: 700 }}>How the site performs in Google</div>
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px' }}>From Search Console{perf?.range ? `, ${perf.range.start} to ${perf.range.end} (Google reports about 2 days late)` : ''}. Read-only.</div>

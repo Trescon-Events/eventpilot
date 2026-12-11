@@ -88,11 +88,15 @@ function inspect(html: string) {
   }
 }
 
-async function audit(liveUrl: string) {
+type Crawled = { url: string; status: number; title: string; description: string; h1: number; canonical: boolean; noindex: boolean; ogImage: boolean }
+const crawlCache = new Map<string, { at: number; pages: Crawled[]; capped: boolean }>()
+async function crawl(liveUrl: string): Promise<{ pages: Crawled[]; capped: boolean } | { error: string }> {
+  const hit = crawlCache.get(liveUrl)
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit
   const u = new URL(liveUrl); const host = u.hostname.replace(/^www\./, '')
   const urls = await sitemapUrls(u.origin, host)
   if (urls.length === 0) return { error: 'No sitemap.xml found or it lists no pages.' }
-  const pages: { url: string; status: number; title: string; description: string; h1: number; canonical: boolean; noindex: boolean; ogImage: boolean }[] = []
+  const pages: Crawled[] = []
   let i = 0
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (i < urls.length) {
@@ -101,6 +105,15 @@ async function audit(liveUrl: string) {
       catch { pages.push({ url, status: 0, title: '', description: '', h1: 0, canonical: false, noindex: false, ogImage: false }) }
     }
   }))
+  const res = { at: Date.now(), pages, capped: urls.length >= MAX_PAGES }
+  crawlCache.set(liveUrl, res)
+  return res
+}
+
+async function audit(liveUrl: string) {
+  const c = await crawl(liveUrl)
+  if ('error' in c) return c
+  const pages = c.pages
   const ok = pages.filter(p => p.status === 200)
   const dupes = (f: 'title' | 'description') => { const m = new Map<string, string[]>(); for (const p of ok) if (p[f]) m.set(p[f], [...(m.get(p[f]) ?? []), p.url]); return [...m.values()].filter(v => v.length > 1) }
   const list = (f: (p: (typeof ok)[number]) => boolean) => ok.filter(f).map(p => p.url)
@@ -119,7 +132,7 @@ async function audit(liveUrl: string) {
     { key: 'dupe_title', label: 'Pages sharing the same title', urls: dupes('title').map(g => g.join('  |  ')) },
     { key: 'dupe_description', label: 'Pages sharing the same description', urls: dupes('description').map(g => g.join('  |  ')) },
   ]
-  return { crawled: pages.length, capped: urls.length >= MAX_PAGES, issues }
+  return { crawled: pages.length, capped: c.capped, issues }
 }
 
 export async function GET(req: NextRequest) {
@@ -130,6 +143,12 @@ export async function GET(req: NextRequest) {
   const site = await siteFor(eventId)
   if (!site) return NextResponse.json({ error: 'No website registered for this event.' }, { status: 400 })
   const mode = req.nextUrl.searchParams.get('mode')
+  if (mode === 'pages') {
+    if (!site.live_url) return NextResponse.json({ error: 'No live URL registered.' }, { status: 400 })
+    const c = await crawl(site.live_url)
+    if ('error' in c) return NextResponse.json(c)
+    return NextResponse.json({ pages: c.pages.filter(p => p.status === 200).map(p => ({ path: new URL(p.url).pathname, title: p.title, description: p.description })).sort((a, b) => a.path.localeCompare(b.path)) })
+  }
   if (mode === 'audit') {
     if (!site.live_url) return NextResponse.json({ error: 'No live URL registered.' }, { status: 400 })
     return NextResponse.json(await audit(site.live_url))

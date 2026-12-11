@@ -265,6 +265,17 @@ export const CREDENTIALS: Credential[] = [
     note: 'Always use ?authuser=4 — fresh tabs silently open the wrong Google account.',
   },
   {
+    id: 'github-app-dfs-website-admin', platform: 'GitHub App — DFS Website Admin (DIFC org)', group: 'Source control & CI',
+    what: 'GitHub App dfs-website-admin (App ID 6166043, installation 191628245) in org DIFC-Innovation-Hub-Events. Installed ONLY on dubaifintechsummit-site, Contents read/write + Metadata read, webhook off. EventPilot Website Admin uses it to commit website-admin-overrides.json (an approved change); a GitHub Action then applies it to the site.',
+    vars: ['GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_PRIVATE_KEY_B64'], stores: ['railway'],
+    alsoSet: 'Also set in .env.local for local dev. NOT yet set on Railway (publish stays off until it is).',
+    consoleUrl: 'https://github.com/organizations/DIFC-Innovation-Hub-Events/settings/apps/dfs-website-admin/credentials',
+    login: 'GitHub account tresconevents (owner of the DIFC-Innovation-Hub-Events org).',
+    rotate: 'App > Credentials > Key pairs > New key (downloads a .pem) > base64 it on one line into GITHUB_APP_PRIVATE_KEY_B64 on Railway > deploy > delete the old key.',
+    mode: 'old-stays',
+    note: 'The private key is the secret; App ID and installation ID are not. The .pem was downloaded to ~/Downloads on 2026-12-11 and should be deleted after it is stored.',
+  },
+  {
     id: 'google-drive-picker', platform: 'Google Drive Picker — OAuth 2.0 Client', group: 'File storage',
     what: 'OAuth 2.0 Web Client ID for the Google Drive Picker (session video import). The client ID is public (NEXT_PUBLIC_*); the API key restricts Picker API access.',
     vars: ['NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID', 'NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY'], stores: ['railway'],
