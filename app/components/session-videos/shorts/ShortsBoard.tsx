@@ -95,6 +95,12 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
     setBusy(true); setConfirmRegen(false)
     try { await api({ action: 'generate' }); await load() } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not start.', ok: false }) } finally { setBusy(false) }
   }
+  /** Shortlist shows at once (the old way waited for the save AND a full reload of the board — 2–3 s); a failed save puts it back. */
+  function shortlist(s: Short, on: boolean) {
+    const set = (v: boolean) => setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === s.id ? { ...x, shortlisted: v } : x)) } : d))
+    set(on)
+    api({ action: 'shortlist', short_id: s.id, on }).catch(e => { set(!on); setMsg({ text: e instanceof Error ? e.message : 'Could not save the shortlist.', ok: false }) })
+  }
   async function patch(s: Short, body: Record<string, unknown>) {
     const j = await api({ action: 'update', short_id: s.id, ...body })
     const out = j.short as Partial<Short>
@@ -187,11 +193,11 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
 
       {view === 'grid' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 18 }}>
-          {shown.map(s => <Card key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => void api({ action: 'shortlist', short_id: s.id, on }).then(load)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} onRetry={() => void api({ action: 'retry', short_id: s.id }).then(load)} />)}
+          {shown.map(s => <Card key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => shortlist(s, on)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} onRetry={() => void api({ action: 'retry', short_id: s.id }).then(load)} />)}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 18 }}>
-          {shown.map(s => <Row key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => void api({ action: 'shortlist', short_id: s.id, on }).then(load)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} />)}
+          {shown.map(s => <Row key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => shortlist(s, on)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} />)}
         </div>
       )}
       {filter.size > 0 && shown.length === 0 && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No clips match the filter.</div>}
