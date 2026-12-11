@@ -10,6 +10,8 @@ import ShortPlayer, { type Fmt, type PlayerHandle } from './ShortPlayer'
 import ShortsApproval, { clipBadge, STATE_LABEL, type Approval } from './ShortsApproval'
 import ShortsProgress from './ShortsProgress'
 import PublishPanel, { type PublishData } from './PublishPanel'
+import TeaserChooser from './TeaserChooser'
+import type { Draft } from '@/app/lib/session-videos/shorts-teasers'
 
 /* A session's short clips, laid out like Opus Clip: a grid (or list) of clips with score/chronological sort and liked/disliked/edited
    filters; a clip opens in an editor with the low-res preview (captions drawn live), the exact caption text to correct, and the HD downloads.
@@ -27,7 +29,7 @@ type Short = {
   tags?: { vert: Array<{ name: string; role: string; t: number }>; wide: Array<{ name: string; role: string; t: number }>; off: string[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
-type Data = { approval: Approval; publish: PublishData; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
+type Data = { draft?: Draft | null; approval: Approval; publish: PublishData; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const iconBtn: React.CSSProperties = { background: 'none', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', color: 'var(--ink2)', fontSize: 13, fontFamily: 'inherit' }
@@ -129,9 +131,10 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
           <a href={`/admin/events/${eventId}/creative-templates/admin?tab=shorts`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Set up the Shorts template first</a>.
         </div>
       )}
+      {data.status === 'teasers' && data.draft && <TeaserChooser draft={data.draft} hasShorts={data.shorts.length > 0} api={api} onDone={load} onError={t => setMsg({ text: t, ok: false })} />}
       {(planning || renderingAny) && <ShortsProgress planning={planning} planJob={data.plan_job} shorts={planning ? [] : data.shorts} onCancel={cancelGenerate} />}
       {/* header: generate / status */}
-      {!planning && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
+      {!planning && data.status !== 'teasers' && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           {data.status === 'failed' ? <>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--red)' }}>Finding the shorts failed</div>
