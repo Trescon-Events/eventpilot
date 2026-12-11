@@ -10,6 +10,8 @@ import ShortPlayer, { type Fmt, type PlayerHandle } from './ShortPlayer'
 import ShortsApproval, { clipBadge, STATE_LABEL, type Approval } from './ShortsApproval'
 import ShortsProgress from './ShortsProgress'
 import PublishPanel, { type PublishData } from './PublishPanel'
+import TeaserChooser from './TeaserChooser'
+import type { Draft } from '@/app/lib/session-videos/shorts-teasers'
 
 /* A session's short clips, laid out like Opus Clip: a grid (or list) of clips with score/chronological sort and liked/disliked/edited
    filters; a clip opens in an editor with the low-res preview (captions drawn live), the exact caption text to correct, and the HD downloads.
@@ -27,7 +29,7 @@ type Short = {
   tags?: { vert: Array<{ name: string; role: string; t: number }>; wide: Array<{ name: string; role: string; t: number }>; off: string[] }
 }
 type Finding = { rule_key: string; severity: 'error' | 'warning' | 'info'; message: string; match: string; suggested_fix?: string }
-type Data = { approval: Approval; publish: PublishData; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
+type Data = { draft?: Draft | null; approval: Approval; publish: PublishData; status: string | null; error: string | null; not_ready: string | null; plan_job: { status: string; error: string | null; created_at?: string; started_at?: string | null; log: Array<{ at: string; line: string }> } | null; style: { accent: string; panel: string }; template_saved?: boolean; shorts: Short[] }
 
 const dur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const iconBtn: React.CSSProperties = { background: 'none', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 9px', cursor: 'pointer', color: 'var(--ink2)', fontSize: 13, fontFamily: 'inherit' }
@@ -93,6 +95,12 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
     setBusy(true); setConfirmRegen(false)
     try { await api({ action: 'generate' }); await load() } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not start.', ok: false }) } finally { setBusy(false) }
   }
+  /** Shortlist shows at once (the old way waited for the save AND a full reload of the board — 2–3 s); a failed save puts it back. */
+  function shortlist(s: Short, on: boolean) {
+    const set = (v: boolean) => setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === s.id ? { ...x, shortlisted: v } : x)) } : d))
+    set(on)
+    api({ action: 'shortlist', short_id: s.id, on }).catch(e => { set(!on); setMsg({ text: e instanceof Error ? e.message : 'Could not save the shortlist.', ok: false }) })
+  }
   async function patch(s: Short, body: Record<string, unknown>) {
     const j = await api({ action: 'update', short_id: s.id, ...body })
     const out = j.short as Partial<Short>
@@ -129,9 +137,10 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
           <a href={`/admin/events/${eventId}/creative-templates/admin?tab=shorts`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Set up the Shorts template first</a>.
         </div>
       )}
+      {data.status === 'teasers' && data.draft && <TeaserChooser draft={data.draft} hasShorts={data.shorts.length > 0} api={api} onDone={load} onError={t => setMsg({ text: t, ok: false })} />}
       {(planning || renderingAny) && <ShortsProgress planning={planning} planJob={data.plan_job} shorts={planning ? [] : data.shorts} onCancel={cancelGenerate} />}
       {/* header: generate / status */}
-      {!planning && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
+      {!planning && data.status !== 'teasers' && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)' }}>
         <div style={{ flex: 1, minWidth: 240 }}>
           {data.status === 'failed' ? <>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--red)' }}>Finding the shorts failed</div>
@@ -184,11 +193,11 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
 
       {view === 'grid' ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 18 }}>
-          {shown.map(s => <Card key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => void api({ action: 'shortlist', short_id: s.id, on }).then(load)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} onRetry={() => void api({ action: 'retry', short_id: s.id }).then(load)} />)}
+          {shown.map(s => <Card key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => shortlist(s, on)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} onRetry={() => void api({ action: 'retry', short_id: s.id }).then(load)} />)}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 18 }}>
-          {shown.map(s => <Row key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => void api({ action: 'shortlist', short_id: s.id, on }).then(load)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} />)}
+          {shown.map(s => <Row key={s.id} s={s} accent={accent} badge={clipBadge(data.approval.clips[s.id])} onShortlist={on => shortlist(s, on)} onOpen={() => setOpenId(s.id)} onDownload={f => void download(s, f)} onFeedback={fb => void patch(s, { feedback: fb })} />)}
         </div>
       )}
       {filter.size > 0 && shown.length === 0 && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No clips match the filter.</div>}

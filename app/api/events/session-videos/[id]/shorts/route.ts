@@ -10,6 +10,7 @@ import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rule
 import { senderFor } from '@/app/lib/badges/client-approval'
 import { advancePublications, cancelPublication, publicationsFor, publishChannels, publishShort, PublishError, type PublishInput } from '@/app/lib/session-videos/shorts-publish'
 import { sendShortsRound, setShortsExempt, shortsApprovalState, ShortsApprovalError, withdrawShortsRound, type Layer } from '@/app/lib/session-videos/shorts-approval'
+import { parseChoice, type Draft } from '@/app/lib/session-videos/shorts-teasers'
 
 /* Short clips of one session video. Permission sae.videos.manage. Nothing here publishes anything.
    GET  ?event_id                                  → plan status, the shorts (low-res preview + cover links, captions, HD state)
@@ -89,6 +90,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     return NextResponse.json({
       approval, publish: { channels: pc.channels, problems: pc.problems, publications: pubs },
       status: (v.shorts_status as string | null) ?? null, error: (v.shorts_error as string | null) ?? null, not_ready: await readiness(v),
+      draft: v.shorts_status === 'teasers' && v.shorts_draft ? v.shorts_draft : null,
       plan_job: planJob ? { status: planJob.status, error: planJob.error, created_at: planJob.created_at, started_at: planJob.started_at ?? null, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-40) } : null,
       style: { accent: cfg.accent, panel: cfg.panel }, template_saved: !!st?.shorts_config, shorts,
     })
@@ -105,8 +107,33 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const v = await videoOf(id, eventId)
     if (b.action === 'generate') {
       const why = await readiness(v); if (why) throw new VideoError(why)
+      await supabaseAdmin.from('session_videos').update({ shorts_draft: null, shorts_status: 'queued', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', id)
       await enqueueJob(id, 'shorts_plan')
-      await supabaseAdmin.from('session_videos').update({ shorts_status: 'queued', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', id)
+      return NextResponse.json({ ok: true })
+    }
+    // Teaser choice (11 Dec 2026): the first run proposes 5 teasers per clip and waits; the producer chooses, then approves → the second run builds.
+    if (b.action === 'choose_teaser') {
+      const d = v.shorts_status === 'teasers' ? (v.shorts_draft as Draft | null) : null
+      if (!d || d.approved_at) throw new VideoError('There is no teaser choice waiting.', 409)
+      const c = d.clips.find(x => x.id === b.clip_id)
+      if (!c) throw new VideoError('Clip not found.', 404)
+      try { c.choice = parseChoice(b.choice, c) } catch (e) { throw new VideoError((e as Error).message, 400) }
+      await supabaseAdmin.from('session_videos').update({ shorts_draft: d, updated_at: new Date().toISOString() }).eq('id', id).eq('shorts_status', 'teasers')
+      return NextResponse.json({ ok: true })
+    }
+    if (b.action === 'approve_teasers') {
+      const d = v.shorts_status === 'teasers' ? (v.shorts_draft as Draft | null) : null
+      if (!d || d.approved_at) throw new VideoError('There is no teaser choice waiting.', 409)
+      const why = await readiness(v); if (why) throw new VideoError(why)
+      d.approved_at = new Date().toISOString()
+      await supabaseAdmin.from('session_videos').update({ shorts_draft: d, shorts_status: 'queued', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', id).eq('shorts_status', 'teasers')
+      await enqueueJob(id, 'shorts_plan')
+      return NextResponse.json({ ok: true })
+    }
+    if (b.action === 'discard_teasers') {
+      if (v.shorts_status !== 'teasers') throw new VideoError('There is no teaser choice waiting.', 409)
+      const { count } = await supabaseAdmin.from('session_video_shorts').select('id', { count: 'exact', head: true }).eq('session_video_id', id)
+      await supabaseAdmin.from('session_videos').update({ shorts_draft: null, shorts_status: count ? 'ready' : null, shorts_error: null, updated_at: new Date().toISOString() }).eq('id', id)
       return NextResponse.json({ ok: true })
     }
     if (b.action === 'cancel_generate') {

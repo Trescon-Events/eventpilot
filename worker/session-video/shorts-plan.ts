@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GoogleGenerativeAI } from '@google/generative-ai'
@@ -9,8 +9,9 @@ import { assertNotCancelled, logJob, type Job } from '@/app/lib/session-videos/j
 import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 import { writeShortsText } from '@/app/lib/session-videos/shorts-text'
+import { buildTeaserPrompt, chosenTeaserRange, filterTeaserOptions, type Draft, type DraftClip } from '@/app/lib/session-videos/shorts-teasers'
 import {
-  cutAfter, cutBefore, findQuote, speechEnd, fixCaps, fmtClock, mergeShortsConfig, screenTags, segOfWords, sentences, trimToPauses, turnEnds,
+  cutAfter, cutBefore, speechEnd, fixCaps, fmtClock, mergeShortsConfig, screenTags, segOfWords, sentences, trimToPauses, turnEnds,
   type CapLine, type NameTag, type Range, type Seg, type ShortPlan, type Word,
 } from '@/app/lib/session-videos/shorts-logic'
 import { ffmpegProcess, probe } from './ffmpeg-utils'
@@ -19,11 +20,13 @@ import { fr, layoutRange, type Box, type LayoutCtx } from './shorts-layout'
 import { speakerPhotos } from './identify'
 
 /* shorts_plan job: finds the best moments in a session and plans each short (nothing is rendered here — each short then renders as its own
-   job, on any worker replica). Steps: word timing (once per video) → the editor's picks (Gemini Pro) → the teaser chosen by ear (Gemini listens
-   to the candidates) → the 9:16 layout (faces) → one session_video_shorts row per short + a render job each. Re-running replaces the shorts. */
+   job, on any worker replica). TWO RUNS (11 Dec 2026): the first run does word timing (once per video) → the editor's picks (Gemini Pro) → 5
+   teaser options per clip, saves them in session_videos.shorts_draft and stops (shorts_status 'teasers'; the current shorts are untouched). The
+   producer chooses the teasers on the Shorts page and approves; the second run (draft.approved_at set) builds from that → the 9:16 layout (faces)
+   → one session_video_shorts row per short + a render job each. Re-running replaces the shorts. */
 
 const TRANS = 0.72
-type Pick = { parts: Array<[number, number]>; hook: string; keyword: string; teasers: string[]; speaker: string; summary: string; why: string; score: number }
+type Pick = { parts: Array<[number, number]>; hook: string; keyword: string; speaker: string; summary: string; why: string; score: number }
 
 export async function runShortsPlan(job: Job): Promise<void> {
   // every progress line also checks for a cancel (Cancel on the Shorts page): the job stops at its next step
@@ -81,6 +84,19 @@ export async function runShortsPlan(job: Job): Promise<void> {
       return e !== null && e <= limit + 0.05 ? Math.max(base, e) : base
     }
 
+    // Second run: the producer approved the teasers — build from the saved proposal instead of choosing again.
+    const draft0 = (v.shorts_draft ?? null) as Draft | null
+    const building = !!draft0?.approved_at
+    let picks: Pick[] = []
+    const teaserIdx: Array<[number, number] | null> = []
+    if (building) {
+      await log('Building the shorts from the teasers you approved')
+      for (const c of draft0!.clips) {
+        if (!c.parts.every(pt => sents[pt.f]?.i0 === pt.i0 && sents[pt.l]?.i1 === pt.i1)) throw new Error('The transcript changed since the teasers were proposed — generate the shorts again.')
+        picks.push({ parts: c.parts.map(pt => [pt.f, pt.l] as [number, number]), hook: c.hook, keyword: c.keyword, speaker: c.speaker, summary: c.summary, why: c.why, score: c.score })
+        teaserIdx.push(chosenTeaserRange(c))
+      }
+    } else {
     // ── 2. the editor's picks ──
     await log('Choosing the best moments')
     const transcript = sents.map((s, i) => `#${i} [${fmtClock(s.a)}, ${Math.round(s.b - s.a)} s] ${s.voice}${MOD.has(s.voice) ? ' (moderator)' : ''}: ${s.text}${!sents[i + 1] || sents[i + 1].voice !== s.voice ? '   ⟂END OF TURN' : ''}`).join('\n')
@@ -89,7 +105,7 @@ export async function runShortsPlan(job: Job): Promise<void> {
 SESSION: ${ses?.title ?? ''}
 SPEAKERS: ${speakers.map(s => `${s.name} — ${[s.title, s.company].filter(Boolean).join(', ')}${s.moderator ? ' (moderator)' : ''}`).join('; ')}
 
-Each short = TEASER (a line from inside the clip, played first) → rewind → the CLIP.
+Each short = TEASER (a line from inside the clip, played first, chosen later) → rewind → the CLIP.
 
 HOW TO CUT A CLIP — it must feel like a complete, polished moment, never chopped:
 - START: normally with the moderator's question that leads into the answer, from the start of the actual question (skip greetings or "thank you" lines before it), so the viewer knows what is being answered. If the answer is very long and you use just one point from it, start where that point begins.
@@ -103,19 +119,12 @@ WHAT IS WORTH CLIPPING — viewer interest first: a strong opinion, a surprising
 EDITORIAL GUIDANCE from the organisers (follow it, but don't be more cautious than it asks):
 ${cfg.guidance}
 
-THE TEASER decides in 3–8 seconds whether someone keeps watching. Give 3 DIFFERENT candidates, each copied WORD FOR WORD from inside the clip:
-- a WHOLE sentence, copied from its first word (keep a leading "So" or "And" — the teaser must not start mid-sentence) to its natural stop; 8–28 words;
-- it must stand completely on its own: a stranger understands it with no context. Never a line that leans on what came before ("So they're looking for…", "That's why…", "this", "they" or "it" pointing at something not in the line);
-- at least one candidate states the clip's central claim or most striking point outright (the line that best sums up why the clip matters);
-- it should make the viewer think "wait — why?" or "really?": a bold or contrarian claim, a surprising number, a vivid phrase, a prediction, or a provocative question from the moderator; not the clip's opening sentence.
-
 TRANSCRIPT (sentence number, start time, length, speaker; ⟂END OF TURN marks where a speaker stops):
 ${transcript}
 
-For each clip give: parts = list of [first, last] sentence numbers (inclusive, in order; one part if no tangent is left out), a hook title (max 55 characters, punchy, factual, no clickbait, no emojis, no hashtags), ONE keyword from the hook title to highlight, a 1–2 sentence summary for the post description, the 3 teaser candidates (exact words), the main speaker's exact name, a one-line reason, and a score 1–10.
-Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...","summary":"...","teasers":["...","...","..."],"speaker":"...","why":"...","score":8}]}`
+For each clip give: parts = list of [first, last] sentence numbers (inclusive, in order; one part if no tangent is left out), a hook title (max 55 characters, punchy, factual, no clickbait, no emojis, no hashtags), ONE keyword from the hook title to highlight, a 1–2 sentence summary for the post description, the main speaker's exact name, a one-line reason, and a score 1–10.
+Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...","summary":"...","speaker":"...","why":"...","score":8}]}`
     const pro = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!).getGenerativeModel({ model: GEMINI_PRO_MODEL, generationConfig: { temperature: 0.3, responseMimeType: 'application/json', maxOutputTokens: 32768 } })
-    let picks: Pick[] = []
     for (let attempt = 0; attempt < 2 && !picks.length; attempt++) {
       try { picks = (JSON.parse((await pro.generateContent(prompt)).response.text()) as { clips: Pick[] }).clips } catch (e) { await log(`Picking retry: ${(e as Error).message.slice(0, 120)}`) }
     }
@@ -123,32 +132,27 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       .filter(p => p.parts.length).sort((a, b) => b.score - a.score)
     if (!picks.length) throw new Error('The editor model returned no usable clips.')
 
-    // ── 3. teaser by ear ──
-    await log('Listening to the teaser options')
-    const judge = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!).getGenerativeModel({ model: GEMINI_PRO_MODEL, generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 8192 } })
-    const teaserIdx: Array<[number, number] | null> = []
-    for (const [ci, p] of picks.entries()) {
-      const from = sents[p.parts[0][0]].i0, to = sents[p.parts[p.parts.length - 1][1]].i1
-      // a teaser always starts at the start of its sentence and ends at its end (when the model's quote is a few words short of either)
-      const whole = (q: [number, number] | null): [number, number] | null => {
-        if (!q) return null
-        const s0 = sents.find(s => s.i0 <= q[0] && q[0] <= s.i1), s1 = sents.find(s => s.i0 <= q[1] && q[1] <= s.i1)
-        return [s0 && q[0] - s0.i0 <= 5 ? Math.max(from, s0.i0) : q[0], s1 && s1.i1 - q[1] <= 5 ? Math.min(to, s1.i1) : q[1]]
+    // ── 3. five teaser options per clip, saved for the producer to choose from (nothing is built yet) ──
+    await log('Writing teaser options')
+    const gen = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!).getGenerativeModel({ model: GEMINI_PRO_MODEL, generationConfig: { temperature: 0.5, responseMimeType: 'application/json', maxOutputTokens: 30000 } })
+    const clips: DraftClip[] = await Promise.all(picks.map(async (p, ci) => {
+      const idx = new Set<number>(); for (const [f, l] of p.parts) for (let k = f; k <= l; k++) idx.add(k)
+      const sentences = [...idx].sort((x, y) => x - y).map(k => ({ i0: sents[k].i0, i1: sents[k].i1, at: sents[k].a, text: sents[k].text }))
+      let options = [] as ReturnType<typeof filterTeaserOptions>
+      for (let attempt = 0; attempt < 3 && !options.length; attempt++) {
+        try { options = filterTeaserOptions((JSON.parse((await gen.generateContent(buildTeaserPrompt({ hook: p.hook, summary: p.summary ?? '', why: p.why ?? '' }, sentences, fmtClock))).response.text()) as { options: never[] }).options ?? [], sentences) }
+        catch (e) { await log(`Teaser options retry (${p.hook}): ${(e as Error).message.slice(0, 100)}`) }
       }
-      const found = (p.teasers ?? []).map(t => ({ t, q: whole(findQuote(words, t, from, to)) })).filter(x => x.q) as Array<{ t: string; q: [number, number] }>
-      if (!found.length) { teaserIdx.push(null); continue }
-      let best = 0
-      if (found.length > 1) {
-        const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [{ text: `Candidate opening hooks for a short video titled "${p.hook}" (${p.why}). The clip: ${p.summary ?? ''} The hook is the first thing a scroller hears. Listen to each.` }]
-        for (const [k, x] of found.entries()) {
-          const f = join(dir, `t_${ci}_${k}.mp3`), a = cutBefore(words, x.q[0], pauses), b = await endAt(x.q[1])
-          await ffmpegProcess(['-y', '-v', 'error', '-ss', a.toFixed(3), '-t', (b - a).toFixed(3), '-i', audio, '-vn', '-ac', '1', '-b:a', '96k', f])
-          parts.push({ text: `Candidate ${k} (${(b - a).toFixed(1)} s): "${words.slice(x.q[0], x.q[1] + 1).map(w => w.w).join(' ')}"` }); parts.push({ inlineData: { data: readFileSync(f).toString('base64'), mimeType: 'audio/mp3' } })
-        }
-        parts.push({ text: `Pick the ONE that would best make someone stop scrolling and keep watching. In this order: (1) it makes complete sense to a stranger with no context: a line that leans on what came before ("so they're looking for…", "that's why…", "they"/"this" pointing at something not in the line) is out; (2) it carries the clip's central point or its most striking claim, not a side detail; (3) a clean start and finish (the whole sentence heard from its first word, no cut-off word, no stumble, no "um"); (4) said with energy and conviction. Reply ONLY JSON {"best":0,"why":"..."}` })
-        try { best = Math.max(0, Math.min(found.length - 1, (JSON.parse((await judge.generateContent(parts)).response.text()) as { best: number }).best)) } catch { best = 0 }
-      }
-      teaserIdx.push(found[best].q)
+      const first = sents[p.parts[0][0]], last = sents[p.parts[p.parts.length - 1][1]]
+      return {
+        id: ci, hook: p.hook, keyword: p.keyword ?? '', summary: p.summary ?? '', speaker: p.speaker ?? '', why: p.why ?? '', score: p.score ?? 0,
+        parts: p.parts.map(([f, l]) => ({ f, l, i0: sents[f].i0, i1: sents[l].i1 })), start_at: first.a, end_at: last.b, sentences, options, choice: null,
+      } satisfies DraftClip
+    }))
+    await assertNotCancelled(job.id)
+    await supabaseAdmin.from('session_videos').update({ shorts_draft: { v: 1, created_at: new Date().toISOString(), clips } satisfies Draft, shorts_status: 'teasers', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', v.id)
+    await log(`${clips.length} clips with teaser options — waiting for your choice`)
+    return
     }
 
     // ── 4. layout + rows ──
@@ -238,7 +242,7 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
     await Promise.all(Array.from({ length: Math.min(3, picks.length) }, async () => { for (let ci = next++; ci < picks.length; ci = next++) await planOne(ci, picks[ci]) }))
     // the post descriptions: written to the event's style guide and checked against its rules (the renders are already running)
     await writeShortsText(v.id as string, undefined, log).catch(e => log(`Descriptions not written: ${(e as Error).message}`))
-    await supabaseAdmin.from('session_videos').update({ shorts_status: 'ready', shorts_error: null, updated_at: new Date().toISOString() }).eq('id', v.id)
+    await supabaseAdmin.from('session_videos').update({ shorts_status: 'ready', shorts_error: null, shorts_draft: null, updated_at: new Date().toISOString() }).eq('id', v.id)
     await log(`${made} short${made === 1 ? '' : 's'} planned; rendering`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
