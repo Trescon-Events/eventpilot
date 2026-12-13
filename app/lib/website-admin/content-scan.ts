@@ -13,6 +13,14 @@ export type ScanResult = { error?: string; scannedAt?: string; pages?: number; r
 
 const key = (f: PageFinding) => `${f.rule_key}|${f.match}`
 
+/* Accepted findings (website_content_accepted): a rule+match accepted for this page or for the whole site ('*') is dropped everywhere: lists, counts and alerts.
+   If the table does not exist yet the query fails and nothing is treated as accepted. */
+export async function loadAccepted(eventId: string): Promise<Set<string>> {
+  const { data } = await supabaseAdmin.from('website_content_accepted').select('path, rule_key, match').eq('event_id', eventId)
+  return new Set((data ?? []).map(r => `${r.path}|${r.rule_key}|${r.match}`))
+}
+const notAccepted = (acc: Set<string>, path: string) => (f: PageFinding) => !acc.has(`${path}|${f.rule_key}|${f.match}`) && !acc.has(`*|${f.rule_key}|${f.match}`)
+
 export async function scanSite(eventId: string, opts: { force?: boolean } = {}): Promise<ScanResult> {
   const { data: site } = await supabaseAdmin.from('event_sites').select('live_url').eq('event_id', eventId).maybeSingle()
   if (!site?.live_url) return { error: 'No live URL registered for this event.' }
@@ -23,6 +31,7 @@ export async function scanSite(eventId: string, opts: { force?: boolean } = {}):
   const urls = (await sitemapUrls(u.origin, u.hostname.replace(/^www\./, ''))).filter(x => !isArchivePath(new URL(x).pathname))
   if (!urls.length) return { error: 'No sitemap.xml found or it lists no current pages.' }
 
+  const accepted = await loadAccepted(eventId)
   const { data: prevRows } = await supabaseAdmin.from('website_content_state').select('path, content_hash, findings').eq('event_id', eventId)
   const prev = new Map((prevRows ?? []).map(r => [r.path as string, r as { path: string; content_hash: string; findings: (PageFinding & { numbers?: string[] })[] }]))
   const results: PageResult[] = []
@@ -35,13 +44,14 @@ export async function scanSite(eventId: string, opts: { force?: boolean } = {}):
         const text = visibleText(await r.text())
         const hash = createHash('sha256').update(text).digest('hex')
         const old = prev.get(path)
-        if (old && old.content_hash === hash && !opts.force) { results.push({ path, findings: old.findings, numbers: [], isNew: [], rechecked: false }); continue }
+        if (old && old.content_hash === hash && !opts.force) { results.push({ path, findings: old.findings.filter(notAccepted(accepted, path)), numbers: [], isNew: [], rechecked: false }); continue }
         rechecked++
         const c = checkWith(guard, text, 'long_form')
-        const findings: PageFinding[] = c.findings.map(f => ({ rule_key: f.rule_key, severity: f.severity, message: f.message, match: f.match, suggested_fix: f.suggested_fix }))
+        const allFindings: PageFinding[] = c.findings.map(f => ({ rule_key: f.rule_key, severity: f.severity, message: f.message, match: f.match, suggested_fix: f.suggested_fix }))
+        const findings = allFindings.filter(notAccepted(accepted, path))
         const seen = new Set((old?.findings ?? []).map(key))
         results.push({ path, findings, numbers: c.unapprovedNumbers.slice(0, 10), isNew: old ? findings.filter(f => !seen.has(key(f))) : [], rechecked: true })
-        await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path, content_hash: hash, findings, checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
+        await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path, content_hash: hash, findings: allFindings, checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
       } catch { /* an unreachable page is skipped, not reported as a content problem */ }
     }
   }))
