@@ -1,17 +1,16 @@
 import ModuleSidebar from '@/app/components/ModuleSidebar'
 import { getServerSession } from '@/app/lib/registry/access'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
+import { loadFpContext, can } from '@/app/lib/finance-portal/access'
 
 /*
-  Finance's own access gate already lives in middleware.ts (`/finance/*` →
-  admin OR explicit 'finance' access_role — see the policy comment there,
-  "department membership is NOT sufficient"). This layout only adds the
-  persistent sidebar UI, no additional access logic.
+  Every signed-in STAFF member can open /finance (middleware.ts keeps vendor logins out): anyone can raise a payment
+  request. What else they see depends on their Finance Portal role, loaded here from the database. The menu only
+  decides what is SHOWN; each page and API route checks the role again on the server
+  (app/lib/finance-portal/access.ts). Salary and payroll are not part of this portal (they are under /hr, Board only).
 
-  "Settings" (the Toolkit-hub-visibility grant, module_access key 'finance')
-  only shows for module-admin tier, same convention as
-  app/admin/toolkit/knowledge-base/layout.tsx — this is just what's shown,
-  not a gate; the real /finance gate stays entirely in middleware.ts.
+  "Settings" shows for finance admins and for the module-admin tier (the Toolkit-hub-visibility grant, module_access
+  key 'finance'), same convention as app/admin/toolkit/knowledge-base/layout.tsx.
 */
 
 const ICONS = {
@@ -27,7 +26,11 @@ const MODULE_ICON = <svg width="17" height="17" viewBox="0 0 24 24" fill="none" 
 
 export default async function FinanceLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession()
-  const admin = session ? await hasModuleAccess(session.sid, 'finance', 'admin') : false
+  const moduleAdmin = session ? await hasModuleAccess(session.sid, 'finance', 'admin') : false
+  // Menu items show only for the roles that use them (PRD section 5). This is what is SHOWN; every page and API
+  // route checks the role again on the server (app/lib/finance-portal/access.ts).
+  const ctx = session ? await loadFpContext(session.sid) : null
+  const admin = moduleAdmin || (!!ctx && can.financeAdmin(ctx))
 
   const GROUPS = [
     { label: 'Overview', items: [
