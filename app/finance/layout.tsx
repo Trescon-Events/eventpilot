@@ -36,6 +36,10 @@ export default async function FinanceLayout({ children }: { children: React.Reac
     { label: 'Overview', items: [
       { label: 'Overview', href: '/finance', icon: ICONS.overview },
     ] },
+    { label: 'Requests', items: [
+      { label: 'Payment requests', href: '/finance/requests', icon: ICONS.overview },
+      { label: 'New request', href: '/finance/requests/new', icon: ICONS.overview },
+    ] },
     ...(admin ? [{ label: 'Admin', items: [
       { label: 'Settings', href: '/finance/settings', icon: ICONS.settings },
     ] }] : []),

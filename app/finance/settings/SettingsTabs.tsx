@@ -130,13 +130,14 @@ function RulesTab({ say }: { say: Say }) {
   const [office, setOffice] = useState('')
   const [approver, setApprover] = useState<Person | null>(null)
   const load = useCallback(async () => { const r = await api('/api/finance/rules'); if (r.ok) { setRules(r.data.rules); setUncovered(r.data.uncovered) } }, [])
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
+  /* eslint-disable react-hooks/set-state-in-effect -- fetch on load */
   useEffect(() => {
     load()
     api('/api/finance/types').then(r => { if (r.ok) { setGroups(r.data.groups); setTypes(r.data.types); setWhat(`g:${r.data.groups[0]?.code ?? ''}`) } })
     api('/api/finance/offices').then(r => { if (r.ok) setOffices(r.data) })
     api('/api/finance/events').then(r => { if (r.ok) setEvents(r.data) })
   }, [load])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const describe = (r: Rule) => {
     const g = groups.find(x => x.code === r.group_code)?.name

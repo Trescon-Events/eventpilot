@@ -18,7 +18,8 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
   )
 }
 
-export async function api(url: string, method = 'GET', body?: unknown): Promise<{ ok: boolean; data: any; error?: string }> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the screens read many different response shapes
+export async function api(url: string, method = 'GET', body?: unknown): Promise<{ ok: boolean; data: any; error?: string }> {  // eslint-disable-line @typescript-eslint/no-explicit-any
   try {
     const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
     const data = await r.json().catch(() => null)
