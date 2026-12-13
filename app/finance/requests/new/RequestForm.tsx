@@ -63,6 +63,7 @@ export default function RequestForm() {
   // Vendor search.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- debounced search
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the hits when the search is not active
     if (kind !== 'vendor_payment' || vendor || vq.trim().length < 1) { setVHits([]); return }
     const t = setTimeout(async () => { const r = await api(`/api/finance/vendors?q=${encodeURIComponent(vq.trim())}`); setVHits(r.ok ? r.data : []) }, 200)
     return () => clearTimeout(t)
@@ -70,6 +71,7 @@ export default function RequestForm() {
   // Earlier commitments with this vendor (for balances and further part payments).
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch when the vendor changes
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the list when there is no part payment
     if (!vendor || paymentKind === 'full') { setCommits([]); return }
     api(`/api/finance/commitments?vendor_id=${vendor.id}`).then(r => setCommits(r.ok ? r.data.filter((c: Commit) => c.currency === currency) : []))
   }, [vendor, paymentKind, currency])

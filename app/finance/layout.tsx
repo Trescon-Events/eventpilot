@@ -2,6 +2,7 @@ import ModuleSidebar from '@/app/components/ModuleSidebar'
 import { getServerSession } from '@/app/lib/registry/access'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
 import { loadFpContext, can } from '@/app/lib/finance-portal/access'
+import { supabaseAdmin } from '@/app/lib/supabase'
 
 /*
   Every signed-in STAFF member can open /finance (middleware.ts keeps vendor logins out): anyone can raise a payment
@@ -31,6 +32,12 @@ export default async function FinanceLayout({ children }: { children: React.Reac
   // route checks the role again on the server (app/lib/finance-portal/access.ts).
   const ctx = session ? await loadFpContext(session.sid) : null
   const admin = moduleAdmin || (!!ctx && can.financeAdmin(ctx))
+  // "My approvals" shows to finance reviewers/admins and to anyone named as an internal approver in a rule.
+  let approver = !!ctx && can.anyReviewer(ctx)
+  if (ctx && !approver) {
+    const { count } = await supabaseAdmin.from('fp_approval_rules').select('id', { count: 'exact', head: true }).eq('approver_staff_id', ctx.staffId).eq('active', true)
+    approver = (count ?? 0) > 0
+  }
 
   const GROUPS = [
     { label: 'Overview', items: [
@@ -39,6 +46,7 @@ export default async function FinanceLayout({ children }: { children: React.Reac
     { label: 'Requests', items: [
       { label: 'Payment requests', href: '/finance/requests', icon: ICONS.overview },
       { label: 'New request', href: '/finance/requests/new', icon: ICONS.overview },
+      ...(approver ? [{ label: 'My approvals', href: '/finance/approvals', icon: ICONS.overview }] : []),
     ] },
     ...(admin ? [{ label: 'Admin', items: [
       { label: 'Settings', href: '/finance/settings', icon: ICONS.settings },

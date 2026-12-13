@@ -43,6 +43,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (error) { await azureDelete('docs', path).catch(() => {}); return NextResponse.json({ error: 'Could not save the file' }, { status: 500 }) }
   try { await logAudit({ actorId: a.ctx.staffId, action: 'document.upload', recordType: 'document', recordId: id, requestId: row.id, newValues: { kind, file_name: file.name, size_bytes: file.size } }) }
   catch (e) { console.error(e); return NextResponse.json({ error: 'Saved, but the audit log failed — tell Madhu' }, { status: 500 }) }
+  if (kind === 'invoice' && row.kind === 'vendor_payment' && row.stage === 'planned') {
+    // The invoice has arrived: the heads-up becomes "invoice received", which is what lets finance send it to the Board.
+    const { error: se } = await supabaseAdmin.from('fp_requests').update({ stage: 'invoice_received', updated_at: new Date().toISOString() }).eq('id', row.id)
+    if (!se) await logAudit({ actorId: a.ctx.staffId, action: 'request.stage', recordType: 'request', recordId: row.id, requestId: row.id, oldValues: { stage: 'planned' }, newValues: { stage: 'invoice_received' }, note: 'Invoice attached' }).catch(console.error)
+  }
   return NextResponse.json({ ok: true, id })
 }
 

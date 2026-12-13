@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can } from '@/app/lib/finance-portal/access'
 import { logAudit } from '@/app/lib/finance-portal/audit'
+import { decisionOptions } from '@/app/lib/finance-portal/workflow'
 import { loadRequest, canSeeRequest, canSeeDocuments, shapeRequests, parseRequestInput, checkRequestRefs, type RequestRow } from '@/app/lib/finance-portal/requests'
 
 export const runtime = 'nodejs'
@@ -34,8 +35,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     if (c.data) commitment = { ...c.data, agreed_total: Number(c.data.agreed_total), requested_so_far: (used.data ?? []).reduce((s, x) => s + Number(x.amount), 0) }
   }
   const mine = row.requested_by === a.ctx.staffId
+  const decision = await decisionOptions(a.ctx, row)
   return NextResponse.json({
-    request: shaped, steps: steps.data ?? [], comments: comments.data ?? [], documents: docs.data ?? [], documents_hidden: !showDocs, commitment,
+    request: shaped, decision, steps: steps.data ?? [], comments: comments.data ?? [], documents: docs.data ?? [], documents_hidden: !showDocs, commitment,
     actions: {
       edit: mine && (row.status === 'planned' || row.status === 'sent_back'),
       submit: mine && (row.status === 'planned' || row.status === 'sent_back'),

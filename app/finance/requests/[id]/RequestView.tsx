@@ -13,6 +13,7 @@ type Step = { id: string; step: string; action: string; comment: string | null; 
 type Comment = { id: string; body: string; created_at: string; author: Named }
 type Doc = { id: string; kind: string; file_name: string; size_bytes: number | null; created_at: string; uploader: Named }
 type Detail = {
+  decision: { step: 'internal' | 'finance'; can: boolean; why?: string; needsInvoice?: boolean } | null
   request: Req; steps: Step[]; comments: Comment[]; documents: Doc[]; documents_hidden: boolean
   commitment: { description: string; agreed_total: number; currency: string; requested_so_far: number } | null
   actions: { edit: boolean; submit: boolean; cancel: boolean; attach: boolean }
@@ -28,6 +29,7 @@ export default function RequestView({ id }: { id: string }) {
   const [err, setErr] = useState('')
   const [offices, setOffices] = useState<Record<string, string>>({})
   const [msg, setMsg] = useState('')
+  const [note, setNote] = useState('')
   const [upKind, setUpKind] = useState('invoice')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
@@ -55,6 +57,14 @@ export default function RequestView({ id }: { id: string }) {
       const j = await res.json().catch(() => null)
       say(res.ok ? `${file.name} attached.` : `${file.name}: ${j?.error || 'upload failed'}`, res.ok ? 'success' : 'error')
     }
+    await load(); setBusy(false)
+  }
+  async function decide(action: 'approve' | 'send_back' | 'reject') {
+    if (action === 'reject' && !window.confirm('Reject this request? The requester will have to raise a new one.')) return
+    setBusy(true)
+    const x = await api(`/api/finance/requests/${id}/decision`, 'POST', { action, comment: note })
+    say(x.ok ? { approve: 'Approved.', send_back: 'Sent back to the requester.', reject: 'Rejected.' }[action] : x.error || 'Failed', x.ok ? 'success' : 'error')
+    if (x.ok) setNote('')
     await load(); setBusy(false)
   }
   const voidDoc = (doc: Doc) => { if (window.confirm(`Remove ${doc.file_name}? It stays in the record but disappears from this list.`)) act(() => api(`/api/finance/requests/${id}/documents`, 'PATCH', { document_id: doc.id }), 'File removed.') }
@@ -89,6 +99,27 @@ export default function RequestView({ id }: { id: string }) {
         {r.cancelled_reason && <div style={{ marginTop: 12, fontSize: 13, color: 'var(--ink2)' }}>Cancelled: {r.cancelled_reason}</div>}
         {d.commitment && <div style={{ marginTop: 14, fontSize: 13, color: 'var(--ink2)' }}>Agreed with the vendor: <strong>{fmtMoney(d.commitment.agreed_total, d.commitment.currency)}</strong> · requested so far {fmtMoney(d.commitment.requested_so_far, d.commitment.currency)} · left {fmtMoney(Math.max(0, d.commitment.agreed_total - d.commitment.requested_so_far), d.commitment.currency)}</div>}
       </div>
+
+      {d.decision && (
+        <div style={{ ...box, borderColor: 'var(--amber-border)' }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>{d.decision.step === 'internal' ? 'Your decision: internal approval' : 'Your decision: finance check'}</div>
+          {!d.decision.can && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>{d.decision.why}</div>}
+          {d.decision.can && (
+            <>
+              <div style={{ fontSize: 12, color: 'var(--ink3)', marginBottom: 8 }}>{d.decision.step === 'internal'
+                ? 'Approve to pass it to the finance check. Send back if the requester must fix or explain something. Reject if it should not go ahead.'
+                : 'Check the files and details. Approve sends it to the Board. Send back asks the requester to fix something.'}</div>
+              {d.decision.needsInvoice && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 8 }}>The invoice is not attached yet, so this cannot go to the Board. Send it back, or ask the requester to attach the invoice.</div>}
+              <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="Comment (needed to send back or reject)" style={{ ...inputStyle, width: '100%', marginBottom: 8, resize: 'vertical' }} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button disabled={busy || !!d.decision.needsInvoice} onClick={() => decide('approve')} className="tbtn tbtn-teal">{d.decision.step === 'internal' ? 'Approve' : 'Approve and send to the Board'}</button>
+                <button disabled={busy} onClick={() => decide('send_back')} style={smallBtn}>Send back</button>
+                <button disabled={busy} onClick={() => decide('reject')} style={{ ...smallBtn, color: 'var(--red)' }}>Reject</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div style={box}>
         <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 8 }}>Files</div>
