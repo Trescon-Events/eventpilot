@@ -9,11 +9,11 @@ import { Button, Badge } from '@/app/components/ui'
 type Finding = { rule_key: string; severity: 'error' | 'warning'; message: string; match: string; suggested_fix?: string }
 type Analysis = { page_type: string; purpose: string; primary_topic: string; search_intent: string }
 type Option = { text: string; findings: Finding[]; unapprovedNumbers: string[] }
-type Props = { eventId: string; kind: 'page_title' | 'page_description'; path: string; current: string; value: string; onChange: (v: string) => void; limit: number; multiline?: boolean }
+type Props = { eventId: string; kind: 'page_title' | 'page_description'; path: string; current: string; value: string; onChange: (v: string) => void; limit: number; multiline?: boolean; suggest?: boolean; hint?: string; placeholder?: string }
 
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
 
-export default function GuardedText({ eventId, kind, path, current, value, onChange, limit, multiline }: Props) {
+export default function GuardedText({ eventId, kind, path, current, value, onChange, limit, multiline, suggest: canSuggest = true, hint, placeholder }: Props) {
   const [findings, setFindings] = useState<Finding[]>([])
   const [numbers, setNumbers] = useState<string[]>([])
   const [opts, setOpts] = useState<Option[] | null>(null)
@@ -46,10 +46,10 @@ export default function GuardedText({ eventId, kind, path, current, value, onCha
   const over = value.length > limit
   return (
     <div style={{ display: 'grid', gap: '6px' }}>
-      <Tag style={{ ...inp, ...(multiline ? { minHeight: '54px' } : {}) }} placeholder={current || (kind === 'page_title' ? 'Title' : 'Description')} value={value} onChange={e => onChange(e.target.value)} maxLength={multiline ? 320 : 120} />
+      <Tag style={{ ...inp, ...(multiline ? { minHeight: '54px' } : {}) }} placeholder={placeholder ?? (current || (kind === 'page_title' ? 'Title' : 'Description'))} value={value} onChange={e => onChange(e.target.value)} maxLength={multiline ? 320 : Math.max(limit, 120)} />
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', fontSize: '11px', color: over ? 'var(--red, #c0392b)' : 'var(--ink3)' }}>
-        <span>{value.length}/{limit} characters shown in Google{value ? '' : current ? ` · now: ${current}` : ''}</span>
-        <Button variant="ghost" onClick={() => setAskOpen(o => !o)} disabled={busy}>{busy ? 'Writing…' : 'Suggest with AI'}</Button>
+        <span>{value.length}/{limit} characters{hint ? ` ${hint}` : ' shown in Google'}{value ? '' : current ? ` · now: ${current}` : ''}</span>
+        {canSuggest && <Button variant="ghost" onClick={() => setAskOpen(o => !o)} disabled={busy}>{busy ? 'Writing…' : 'Suggest with AI'}</Button>}
       </div>
       {askOpen && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

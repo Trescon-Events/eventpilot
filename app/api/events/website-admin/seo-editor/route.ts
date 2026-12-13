@@ -6,6 +6,7 @@ import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
 import { recordVersion, markPublished, listVersions, restoreSnapshot } from '@/app/lib/website-admin/versions'
 import { EMPTY_OVERRIDES, OVERRIDES_FILE, needsApproval, validateOverrides, type SeoOverrides } from '@/app/lib/website-admin/seo-overrides'
 import { githubAppConfigured, commitRepoFile } from '@/app/lib/website-admin/github-app'
+import { checkLinks } from '@/app/lib/website-admin/featured-check'
 
 /* SEO editor: titles/descriptions, redirects, Organization data.
    GET  ?event_id=X                         -> the live settings, the pending change (if any) and recent versions of kind 'seo'.
@@ -67,12 +68,23 @@ export async function POST(req: NextRequest) {
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
     const before = (await live(eventId)).settings
     if (JSON.stringify(before) === JSON.stringify(checked.value)) return NextResponse.json({ error: 'Nothing has changed.' }, { status: 400 })
+    // A menu/footer link to a page that has been deleted would put a dead link on every page: refuse newly added ones that are definitely gone.
+    const had = new Set(Object.values(before.featured ?? {}).flat().map(i => i.path ?? i.url))
+    const fresh = Object.values(checked.value.featured).flat().filter(i => i.path && !had.has(i.path))
+    if (fresh.length) {
+      const { data: site } = await supabaseAdmin.from('event_sites').select('live_url').eq('event_id', eventId).maybeSingle()
+      try {
+        const res = await checkLinks(new URL(site?.live_url as string).origin, fresh)
+        const gone = fresh.filter(i => res[i.path as string]?.status === 'missing')
+        if (gone.length) return NextResponse.json({ error: `These pages no longer exist on the site: ${gone.map(i => i.path).join(', ')}. Pick another page or remove the link.` }, { status: 400 })
+      } catch { /* site not reachable from here: do not block on a check we could not make */ }
+    }
     const direct = !needsApproval(before, checked.value)
     const ver = await recordVersion({ eventId, kind: KIND, snapshot: checked.value, note: (body.note ?? '').slice(0, 300) || undefined, createdBy: sid, status: 'pending' })
     if (!ver) return NextResponse.json({ error: 'Could not save the change.' }, { status: 500 })
     await logWebsiteAudit(req, { eventId, action: 'seo_submitted', targetType: 'website_version', targetId: ver.id, before, after: checked.value, note: direct ? 'text only' : 'needs approval' })
     if (direct) return publishVersion(req, eventId, ver.id, sid, 'text-only change by an editor')
-    return NextResponse.json({ ok: true, pending: true, message: 'Saved. Redirects and Organization data need an approver before they go live.' })
+    return NextResponse.json({ ok: true, pending: true, message: 'Saved. Redirects, Organization data and menu/footer links need an approver before they go live.' })
   }
 
   if (!body?.version_id) return NextResponse.json({ error: 'version_id required' }, { status: 400 })

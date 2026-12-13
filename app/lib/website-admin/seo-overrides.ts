@@ -2,12 +2,16 @@
    apply_website_admin_overrides.py applies it to the static site (titles, descriptions, manual redirects, Organization schema). Validation is strict on purpose:
    the file is written to a production repo, so anything unexpected is rejected rather than cleaned up silently. */
 
+import { SLOT_IDS, DFS_SLOTS, type FeaturedItem } from './featured-slots'
+
 export type SeoOverrides = {
   pages: Record<string, { title?: string; description?: string }>
   redirects: { from: string; to: string; code: 301 | 302 }[]
   organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }
+  /** Featured links per slot (menus/footer), see featured-slots.ts. A slot that is absent keeps the site's own list. */
+  featured: Record<string, FeaturedItem[]>
 }
-export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null }
+export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null, featured: {} }
 export const OVERRIDES_FILE = 'website-admin-overrides.json'
 
 const PATH_RE = /^\/[A-Za-z0-9\-_./]*$/
@@ -48,10 +52,30 @@ export function validateOverrides(input: unknown): { ok: true; value: SeoOverrid
     if (sameAs.some(u => !isHttps(u)) || sameAs.length > 15) return { ok: false, error: 'Social profile links must be https:// addresses (max 15).' }
     organization = { name, url: String(o.url), ...(o.logo ? { logo: String(o.logo) } : {}), ...(sameAs.length ? { sameAs } : {}) }
   }
-  return { ok: true, value: { pages, redirects, organization } }
+  const featured: SeoOverrides['featured'] = {}
+  for (const [slot, list] of Object.entries((i.featured ?? {}) as Record<string, unknown>)) {
+    if (!SLOT_IDS.has(slot)) return { ok: false, error: `Unknown link list: ${slot.slice(0, 60)}` }
+    if (!Array.isArray(list)) return { ok: false, error: `Link list ${slot} is not a list.` }
+    const def = DFS_SLOTS.find(d => d.id === slot)!
+    if (list.length > def.max) return { ok: false, error: `${def.label}: at most ${def.max} links.` }
+    const items: FeaturedItem[] = []; const seen = new Set<string>()
+    for (const it of list as { path?: unknown; url?: unknown; label?: unknown }[]) {
+      const label = clean(it?.label, 40)
+      if (label.length < 2 || /[<>]/.test(label)) return { ok: false, error: `${def.label}: every link needs a name of 2–40 characters (no < or >).` }
+      const path = typeof it.path === 'string' ? it.path.trim() : '', url = typeof it.url === 'string' ? it.url.trim() : ''
+      if (!!path === !!url) return { ok: false, error: `${def.label}: "${label}" needs either a page of the site or an https:// address, not both.` }
+      if (path && (!PATH_RE.test(path) || path.includes('..') || !path.endsWith('/') && !/\.[a-z0-9]+$/i.test(path))) return { ok: false, error: `${def.label}: "${label}" has a bad page address.` }
+      if (url && !isHttps(url)) return { ok: false, error: `${def.label}: "${label}" must be an https:// address.` }
+      const k = path || url
+      if (seen.has(k)) return { ok: false, error: `${def.label}: ${k} is listed twice.` }
+      seen.add(k); items.push(path ? { path, label } : { url, label })
+    }
+    if (items.length) featured[slot] = items
+  }
+  return { ok: true, value: { pages, redirects, organization, featured } }
 }
 
-/* Marketing may publish text-only changes directly; redirects and structured data (which can break links or search listings) need an approver. */
+/* Marketing may publish text-only changes directly; redirects, structured data and the menu/footer link lists (which can break links, navigation or search listings) need an approver. */
 export function needsApproval(before: SeoOverrides, after: SeoOverrides): boolean {
-  return JSON.stringify(before.redirects) !== JSON.stringify(after.redirects) || JSON.stringify(before.organization) !== JSON.stringify(after.organization)
+  return JSON.stringify(before.redirects) !== JSON.stringify(after.redirects) || JSON.stringify(before.organization) !== JSON.stringify(after.organization) || JSON.stringify(before.featured ?? {}) !== JSON.stringify(after.featured ?? {})
 }

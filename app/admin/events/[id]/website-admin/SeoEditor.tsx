@@ -2,18 +2,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
 import GuardedText from './GuardedText'
+import FeaturedLinks, { type Item } from './FeaturedLinks'
 
 /* SEO settings editor: page titles/descriptions, redirects, Organization data. Saves through /api/events/website-admin/seo-editor
-   (text-only changes by an editor publish straight away; redirects and Organization data wait for an approver). */
+   (text-only changes by an editor publish straight away; redirects, Organization data and menu/footer links wait for an approver). */
 
-type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] } }
+type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }; featured: Record<string, Item[]> }
 type Ver = { id: string; status: string; note: string | null; created_at: string; published_at: string | null; restored_from: string | null }
 type State = { canApprove: boolean; publishReady: boolean; live: Settings; pending: null | { id: string; note: string | null; created_at: string; settings: Settings }; versions: Ver[] }
 type SitePage = { path: string; title: string; description: string }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
-const EMPTY: Settings = { pages: {}, redirects: [], organization: null }
+const EMPTY: Settings = { pages: {}, redirects: [], organization: null, featured: {} }
 
 export default function SeoEditor({ eventId }: { eventId: string }) {
   const [st, setSt] = useState<State | null>(null)
@@ -34,7 +35,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
 
   useEffect(() => {
     let live = true
-    fetch(`/api/events/website-admin/seo-editor?event_id=${eventId}`).then(r => r.json()).then((d: State & { error?: string }) => { if (!live || d.error) return; setSt(d); setDraft(JSON.parse(JSON.stringify(d.live))) }).catch(() => {})
+    fetch(`/api/events/website-admin/seo-editor?event_id=${eventId}`).then(r => r.json()).then((d: State & { error?: string }) => { if (!live || d.error) return; setSt(d); setDraft({ ...EMPTY, ...JSON.parse(JSON.stringify(d.live)) }) }).catch(() => {})
     return () => { live = false }
   }, [eventId, reload])
   useEffect(() => {
@@ -43,7 +44,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
     return () => { live = false }
   }, [eventId])
 
-  const dirty = useMemo(() => !!st && JSON.stringify(st.live) !== JSON.stringify(draft), [st, draft])
+  const dirty = useMemo(() => !!st && JSON.stringify({ ...EMPTY, ...st.live }) !== JSON.stringify(draft), [st, draft])
   const shown = useMemo(() => (pages ?? []).filter(p => !filter || p.path.includes(filter.toLowerCase()) || p.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 12), [pages, filter])
 
   async function post(payload: object, ok?: string) {
@@ -56,6 +57,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
     refresh()   // also after a refused publish: the change is saved as pending
   }
   const setPage = (path: string, k: 'title' | 'description', v: string) => setDraft(d => ({ ...d, pages: { ...d.pages, [path]: { ...d.pages[path], [k]: v } } }))
+  const setFeatured = (slot: string, items: Item[]) => setDraft(d => { const f = { ...d.featured }; if (items.length) f[slot] = items; else delete f[slot]; return { ...d, featured: f } })
   const org = draft.organization ?? { name: '', url: '', logo: '', sameAs: [] }
   const setOrg = (patch: Partial<NonNullable<Settings['organization']>>) => setDraft(d => ({ ...d, organization: { ...org, ...patch } }))
 
@@ -85,7 +87,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
               <Button variant="ghost" disabled={busy} onClick={() => post({ action: 'reject', version_id: st.pending!.id }, 'Rejected.')}>Reject</Button>
             </> : <span style={{ fontSize: '13px', color: 'var(--ink3)' }}>An approver for this site needs to publish it.</span>}
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>Contains: {Object.keys(st.pending.settings.pages).length} page edit(s), {st.pending.settings.redirects.length} redirect(s){st.pending.settings.organization ? ', Organization data' : ''}.</div>
+          <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>Contains: {Object.keys(st.pending.settings.pages).length} page edit(s), {st.pending.settings.redirects.length} redirect(s){st.pending.settings.organization ? ', Organization data' : ''}{Object.keys(st.pending.settings.featured ?? {}).length ? `, ${Object.keys(st.pending.settings.featured).length} menu/footer link list(s)` : ''}.</div>
         </Card>)}
 
       <Card padded>
@@ -102,6 +104,8 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
         })}
         {pages && pages.length > shown.length && <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>Showing {shown.length} of {pages.length} pages: type above to find another.</div>}
       </Card>
+
+      <FeaturedLinks eventId={eventId} value={draft.featured ?? {}} onChange={setFeatured} pages={pages} />
 
       <Card padded>
         <div style={{ fontWeight: 700, marginBottom: '4px' }}>Redirects</div>
@@ -135,7 +139,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
             const clean: Settings = { ...draft, pages: Object.fromEntries(Object.entries(draft.pages).filter(([, v]) => v.title || v.description)), organization: draft.organization && (draft.organization.name || draft.organization.url) ? draft.organization : null }
             post({ action: 'submit', settings: clean, note })
           }}>{busy ? 'Saving…' : 'Save changes'}</Button>
-          {dirty && <Button variant="ghost" onClick={() => setDraft(JSON.parse(JSON.stringify(st.live)))}>Discard edits</Button>}
+          {dirty && <Button variant="ghost" onClick={() => setDraft({ ...EMPTY, ...JSON.parse(JSON.stringify(st.live)) })}>Discard edits</Button>}
         </div>
       </Card>
 
