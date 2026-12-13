@@ -48,10 +48,43 @@ export function checkWith(guard: Guard, text: string, surface: Surface = 'social
   return { findings: validateText(text, guard.rules[surface]), unapprovedNumbers: unapprovedIn(text, guard.figures) }
 }
 
+/* STEP 1 of writing any page text: study the page. What kind of page is it, what is it for, who reads it, what would someone search to find it? The writer then works from that
+   understanding plus the reference docs, never from the raw text alone. */
+export type PageAnalysis = { page_type: string; purpose: string; audience: string; primary_topic: string; search_intent: string; key_terms: string[]; notes: string }
+
+export async function analyzePage(guard: Guard, o: { path: string; current: { title: string; description: string }; pageText: string }): Promise<PageAnalysis> {
+  const model = gemini().getGenerativeModel({ model: GEMINI_FLASH_MODEL })
+  const prompt = [
+    `You are studying one page of the website of "${guard.eventName}" before search-result text is written for it.`,
+    'Read the page and decide what it IS. Use ONLY what the page says; do not guess.',
+    `PAGE ADDRESS: ${o.path}\nCURRENT TITLE: ${o.current.title || '(none)'}\nCURRENT DESCRIPTION: ${o.current.description || '(none)'}\nPAGE TEXT:\n${o.pageText.slice(0, 6000) || '(the page text could not be read: rely on the address and current title)'}`,
+    'Return ONLY valid JSON, no markdown:',
+    '{"page_type":"one of: home | speakers roster | agenda | sponsors/partners roster | exhibitors | registration or enquiry form | application form | news article | blog index | past edition archive | about | legal/policy | other (say what)",',
+    '"purpose":"what the page is for, one sentence","audience":"who reads it","primary_topic":"the one thing the page is about","search_intent":"what a person would type or ask to find this page, in one line",',
+    '"key_terms":["3-6 words/phrases that genuinely appear on the page and matter"],"notes":"anything that matters for wording, e.g. the page lists named people, is a closed form, is about a past edition"}',
+  ].join('\n\n')
+  try {
+    const r = await model.generateContent([{ text: prompt }])
+    const m = r.response.text().match(/\{[\s\S]*\}/)
+    const j = m ? JSON.parse(m[0]) as Partial<PageAnalysis> : {}
+    const str = (x: unknown) => (typeof x === 'string' ? x.trim().slice(0, 300) : '')
+    return { page_type: str(j.page_type) || 'other', purpose: str(j.purpose), audience: str(j.audience), primary_topic: str(j.primary_topic), search_intent: str(j.search_intent), key_terms: Array.isArray(j.key_terms) ? j.key_terms.map(x => str(x)).filter(Boolean).slice(0, 6) : [], notes: str(j.notes) }
+  } catch { return { page_type: 'other', purpose: '', audience: '', primary_topic: '', search_intent: '', key_terms: [], notes: '' } }
+}
+
+/* STEP 2 input: the SEO / AEO playbook. THE EXTENSION POINT for the future SEO management system: when it exists, it supplies the current best practice (search and answer-engine
+   guidance, what performs, what to avoid) here, per field, and every title and description generator picks it up with no other change. Until then: a short, conservative default. */
+export const SEO_PLAYBOOK_VERSION = 'default-1'
+export function seoPlaybook(kind: 'page_title' | 'page_description'): string {
+  const common = ['Lead with what the page actually offers; put the most important words first.', 'Match the page honestly: never promise what the page does not contain.', 'Write for a person scanning results, in plain words, no hype, no keyword stuffing.', 'Make it answer-friendly: a clear, self-contained statement an answer engine could quote.']
+  const own = kind === 'page_title' ? ['One primary topic per title; include the event name where it fits naturally.', 'Aim for 50–60 characters so it is not cut off.'] : ['Say what the visitor can do or learn here, and for whom.', 'Aim for 140–155 characters; a short call to action is fine if the page supports it.']
+  return [...common, ...own].map(x => `- ${x}`).join('\n')
+}
+
 export type FieldKind = 'page_title' | 'page_description'
 const LIMIT: Record<FieldKind, number> = { page_title: 60, page_description: 155 }
 
-export async function generateOptions(guard: Guard, o: { kind: FieldKind; path: string; current: string; pageText: string; brandSuffix: string; instruction?: string }): Promise<{ text: string; findings: ValidationFinding[]; unapprovedNumbers: string[] }[]> {
+export async function generateOptions(guard: Guard, o: { kind: FieldKind; path: string; current: string; pageText: string; brandSuffix: string; instruction?: string; analysis?: PageAnalysis }): Promise<{ text: string; findings: ValidationFinding[]; unapprovedNumbers: string[] }[]> {
   const limit = LIMIT[o.kind]
   const what = o.kind === 'page_title' ? `the page TITLE (what Google shows as the blue headline). At most ${limit} characters INCLUDING the ending.${o.brandSuffix ? ` End it with exactly "${o.brandSuffix}" (except the home page).` : ''}` : `the page META DESCRIPTION (the grey text under the title in Google). 120–${limit} characters. A clear, specific summary; no hype.`
   const base = [
@@ -61,6 +94,8 @@ export async function generateOptions(guard: Guard, o: { kind: FieldKind; path: 
     `EVENT GUIDELINES:\n${guard.guidelinesText || '(none available: write plainly and factually)'}`,
     guard.figures.block, guard.figures.rule,
     `EVENT NAME: when you name the event write it exactly as "${guard.eventName}" (a short reference such as "the Summit" is fine).`,
+    o.analysis ? `WHAT THIS PAGE IS (studied first; write for exactly this page):\n- Type: ${o.analysis.page_type}\n- Purpose: ${o.analysis.purpose}\n- Audience: ${o.analysis.audience}\n- Main topic: ${o.analysis.primary_topic}\n- What people search to find it: ${o.analysis.search_intent}\n- Terms that really appear on the page: ${o.analysis.key_terms.join(', ')}\n- Notes: ${o.analysis.notes}` : '',
+    `SEO / ANSWER-ENGINE PLAYBOOK (${SEO_PLAYBOOK_VERSION}):\n${seoPlaybook(o.kind)}`,
     `PAGE: ${o.path}\nCURRENT ${o.kind === 'page_title' ? 'TITLE' : 'DESCRIPTION'}: ${o.current || '(none)'}\nPAGE TEXT (for context):\n${o.pageText.slice(0, 4000)}`,
     o.instruction ? `SPECIFIC INSTRUCTION: ${o.instruction}` : '',
     'Return ONLY valid JSON, no markdown: {"options":["...","...","..."]}',

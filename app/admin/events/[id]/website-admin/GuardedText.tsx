@@ -7,6 +7,7 @@ import { Button, Badge } from '@/app/components/ui'
    New website modules must use this component for text, so they get the guidelines for free. */
 
 type Finding = { rule_key: string; severity: 'error' | 'warning'; message: string; match: string; suggested_fix?: string }
+type Analysis = { page_type: string; purpose: string; primary_topic: string; search_intent: string }
 type Option = { text: string; findings: Finding[]; unapprovedNumbers: string[] }
 type Props = { eventId: string; kind: 'page_title' | 'page_description'; path: string; current: string; value: string; onChange: (v: string) => void; limit: number; multiline?: boolean }
 
@@ -18,6 +19,7 @@ export default function GuardedText({ eventId, kind, path, current, value, onCha
   const [opts, setOpts] = useState<Option[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [instruction, setInstruction] = useState('')
   const [askOpen, setAskOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -37,7 +39,7 @@ export default function GuardedText({ eventId, kind, path, current, value, onCha
     const r = await fetch('/api/events/website-admin/content', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, action: 'generate', kind, path, current: value || current, instruction }) })
     const d = await r.json().catch(() => ({}))
     setBusy(false)
-    if (!r.ok) setErr(d.error ?? 'Could not generate.'); else setOpts(d.options ?? [])
+    if (!r.ok) setErr(d.error ?? 'Could not generate.'); else { setOpts(d.options ?? []); setAnalysis(d.analysis ?? null) }
   }
 
   const Tag = multiline ? 'textarea' : 'input'
@@ -52,9 +54,10 @@ export default function GuardedText({ eventId, kind, path, current, value, onCha
       {askOpen && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input style={{ ...inp, flex: 1, minWidth: '200px' }} placeholder="Anything to steer it? (optional, e.g. mention the call for speakers)" value={instruction} onChange={e => setInstruction(e.target.value)} />
-          <Button variant="teal" onClick={suggest} disabled={busy}>{busy ? 'Writing…' : 'Write 3 options'}</Button>
+          <Button variant="teal" onClick={suggest} disabled={busy}>{busy ? 'Reading the page, then writing…' : 'Write 3 options'}</Button>
         </div>)}
       {err && <div style={{ fontSize: '12px', color: 'var(--red, #c0392b)' }}>{err}</div>}
+      {opts && analysis && analysis.page_type && <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>Understood as: <strong>{analysis.page_type}</strong>{analysis.purpose ? ` · ${analysis.purpose}` : ''}{analysis.search_intent ? ` · found by: ${analysis.search_intent}` : ''}</div>}
       {opts && (opts.length === 0 ? <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>No options came back. Try again.</div> : opts.map((o, i) => (
         <div key={i} style={{ border: '1px solid var(--line, #2a3a44)', borderRadius: '8px', padding: '8px 10px', display: 'grid', gap: '4px' }}>
           <div style={{ fontSize: '13px' }}>{o.text}</div>
