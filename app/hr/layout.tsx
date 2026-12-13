@@ -1,6 +1,7 @@
 import ModuleSidebar from '@/app/components/ModuleSidebar'
 import { getServerSession } from '@/app/lib/registry/access'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
+import { hasSalaryAccess } from '@/app/lib/finance/salary-access'
 
 /*
   HR's own access gate already lives in middleware.ts. This layout only adds
@@ -35,8 +36,8 @@ export default async function HRLayout({ children }: { children: React.ReactNode
   const session = await getServerSession()
   const admin = session ? await hasModuleAccess(session.sid, 'hr', 'admin') : false
 
-  // Pay pages are gated in middleware.ts (admin or 'finance' role); this only decides whether to SHOW the link.
-  const canSeePay = !!session && (session.adm === true || (session.roles ?? []).some(r => ['finance', 'admin', 'super_admin'].includes(r)))
+  // Pay pages are gated in their own layouts (Board + people the Board adds); this only decides whether to SHOW the link.
+  const canSeePay = !!session && (await hasSalaryAccess(session.sid))
 
   const GROUPS = [
     { label: 'Overview', items: [

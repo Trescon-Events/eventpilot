@@ -24,6 +24,7 @@ const TOOL_LABEL: Record<string, string> = {
   smart_excel:         'Smart Excel',
   admin:               'Admin Panel',
   finance:             'Finance Portal',
+  salary:              'Salary and Payroll (Board only)',
   hr:                  'HR Portal',
   knowledge_base:      'Knowledge Base',
   docuhub:             'DocuHub',

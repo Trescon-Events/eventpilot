@@ -309,18 +309,11 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
-  // /hr/salary and /hr/payroll → SAME rule as the old /finance/salary and /finance/payroll: admin OR explicit
-  // 'finance' access_role. NOT the general HR rule below (HR department alone must never open salaries), and
-  // NOT the new Finance Portal's own roles (those are separate on purpose). Moved here from /finance on 2026-12-13.
+  // /hr/salary and /hr/payroll → who may open them (Board + people the Board adds) lives in the database, which
+  // this Edge middleware cannot query. The signed-in check above has already run; the real check is in
+  // app/hr/salary/layout.tsx, app/hr/payroll/layout.tsx and every salary API (app/lib/finance/auth.ts).
+  // Returning here ALSO skips the general /hr rule below, so HR-department staff get no special entry.
   if (pathname.startsWith('/hr/salary') || pathname.startsWith('/hr/payroll')) {
-    const roles = session.roles ?? []
-    const canSeePay = session.adm || roles.includes('finance') || roles.includes('admin') || roles.includes('super_admin')
-    if (!canSeePay) {
-      const dest = req.nextUrl.clone()
-      dest.pathname = '/no-access'
-      dest.search = `?tool=finance&from=${encodeURIComponent(pathname)}`
-      return NextResponse.redirect(dest)
-    }
     return NextResponse.next()
   }
 

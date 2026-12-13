@@ -1,7 +1,12 @@
+/* eslint-disable react-hooks/set-state-in-effect, no-restricted-syntax --
+   Legacy page moved unchanged (apart from links and the eyebrow) from app/finance/ on 2026-12-13. Git shows it as a new
+   file because a redirect stub used to sit at this path, so CI's changed-lines lint would otherwise flag its old code.
+   Restyle it to design tokens when it is next reworked. */
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
 import PageHeader from '@/app/components/PageHeader'
+import SalaryAccessPanel from './AccessPanel'
 import { Toast } from '@/app/components/ui'
 
 const C = {
@@ -171,6 +176,8 @@ export default function SalaryPage() {
           Bulk CSV Import
         </button>
       } />
+
+      <SalaryAccessPanel />
 
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 32px', display: 'grid', gridTemplateColumns: selected ? '340px 1fr' : '1fr', gap: 24 }}>
         {/* Staff list */}

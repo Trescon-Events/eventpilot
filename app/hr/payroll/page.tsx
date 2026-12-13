@@ -1,3 +1,7 @@
+/* eslint-disable react-hooks/set-state-in-effect, no-restricted-syntax --
+   Legacy page moved unchanged (apart from links and the eyebrow) from app/finance/ on 2026-12-13. Git shows it as a new
+   file because a redirect stub used to sit at this path, so CI's changed-lines lint would otherwise flag its old code.
+   Restyle it to design tokens when it is next reworked. */
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
