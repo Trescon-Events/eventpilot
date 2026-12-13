@@ -11,7 +11,7 @@ import { sessionSpeakers } from '@/app/lib/session-videos/speakers'
 import { writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import { buildTeaserPrompt, chosenTeaserRange, filterTeaserOptions, type Draft, type DraftClip } from '@/app/lib/session-videos/shorts-teasers'
 import {
-  cutAfter, cutBefore, speechEnd, fixCaps, fmtClock, mergeShortsConfig, screenTags, segOfWords, sentences, trimToPauses, turnEnds,
+  DEFAULT_TRANSITION, isTransition, cutAfter, cutBefore, speechEnd, fixCaps, fmtClock, mergeShortsConfig, screenTags, segOfWords, sentences, trimToPauses, turnEnds,
   type CapLine, type NameTag, type Range, type Seg, type ShortPlan, type Word,
 } from '@/app/lib/session-videos/shorts-logic'
 import { ffmpegProcess, probe } from './ffmpeg-utils'
@@ -227,7 +227,7 @@ Reply ONLY with JSON: {"clips":[{"parts":[[12,19]],"hook":"...","keyword":"...",
       ]
       const tp = teaser.pieces[0]
       const plan: ShortPlan = {
-        v: 1, teaser, ranges, trans: TRANS, dur: { teaser: td, main: mainDur, total }, tags, tags_wide: tagsWide, split, hook: p.hook.slice(0, 80), keyword: p.keyword ?? '',
+        v: 1, teaser, ranges, trans: TRANS, transition: isTransition(draft0?.transition) ? draft0.transition : DEFAULT_TRANSITION, dur: { teaser: td, main: mainDur, total }, tags, tags_wide: tagsWide, split, hook: p.hook.slice(0, 80), keyword: p.keyword ?? '',
         rewind: { a: fr(Math.max(ranges[0].a, ta - 3)), b: tb, cropX: tp && !tp.split ? tp.crops[0].keys[0].x : null, cropW: tp && !tp.split ? tp.crops[0].w : null },
       }
       const sp = speakers.find(s => s.name.toLowerCase() === (p.speaker ?? '').toLowerCase())

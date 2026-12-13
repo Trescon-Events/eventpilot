@@ -2,6 +2,8 @@
    For each clip the editor model writes ~8 candidate opening lines; code throws out the ones that cannot stand alone and keeps the best 5,
    which the producer chooses from on the Shorts page BEFORE any short is built. The proposal is stored in session_videos.shorts_draft. */
 
+import type { ShortTransition } from './shorts-logic'
+
 /** A sentence of the clip, as the producer sees it when picking their own line. i0/i1 are WORD indices into the session's timed words. */
 export type DraftSentence = { i0: number; i1: number; at: number; text: string }
 export type TeaserOption = { i0: number; i1: number; at: number; text: string; angle: string; why: string; score: number }
@@ -13,7 +15,7 @@ export type DraftClip = {
   start_at: number; end_at: number
   sentences: DraftSentence[]; options: TeaserOption[]; choice: TeaserChoice
 }
-export type Draft = { v: 1; created_at: string; approved_at?: string; clips: DraftClip[] }
+export type Draft = { v: 1; created_at: string; approved_at?: string; transition?: ShortTransition; clips: DraftClip[] }
 
 export const OPTION_COUNT = 5
 export const ASKED_COUNT = 8
@@ -27,7 +29,7 @@ const wc = (t: string) => t.split(/\s+/).filter(Boolean).length
 
 export function buildTeaserPrompt(clip: { hook: string; summary: string; why: string }, sentences: DraftSentence[], clock: (s: number) => string): string {
   const text = sentences.map((s, i) => `#${i} [${clock(s.at)}] ${s.text}`).join('\n')
-  return `You write the opening hook (teaser) for short vertical videos from a fintech conference. The teaser is a line taken from INSIDE the clip and played first, for 3-9 seconds, then the video rewinds and the whole clip plays. It decides whether a scroller stops or swipes on.
+  return `You write the opening hook (teaser) for short vertical videos from a fintech conference. The teaser is a line taken from INSIDE the clip and played first, for 3-9 seconds, then the video moves on with a short transition effect and the whole clip plays. It decides whether a scroller stops or swipes on.
 
 CLIP: "${clip.hook}" — ${clip.summary}
 Why it was picked: ${clip.why}

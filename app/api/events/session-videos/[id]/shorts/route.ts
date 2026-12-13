@@ -4,7 +4,7 @@ import { requireVideos, videoOf, VideoError } from '@/app/lib/session-videos/ser
 import { enqueueJob } from '@/app/lib/session-videos/jobs'
 import { enqueueShortJob } from '@/app/lib/session-videos/short-jobs'
 import { presignGet } from '@/app/lib/session-videos/storage'
-import { applyCaptionEdits, mergeShortsConfig, type CapLine, type ShortPlan } from '@/app/lib/session-videos/shorts-logic'
+import { applyCaptionEdits, isTransition, mergeShortsConfig, type CapLine, type ShortPlan } from '@/app/lib/session-videos/shorts-logic'
 import { checkShortText, writeShortsText } from '@/app/lib/session-videos/shorts-text'
 import { resolveEffectiveRules } from '@/app/lib/content/resolve-validation-rules'
 import { senderFor } from '@/app/lib/badges/client-approval'
@@ -118,6 +118,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const c = d.clips.find(x => x.id === b.clip_id)
       if (!c) throw new VideoError('Clip not found.', 404)
       try { c.choice = parseChoice(b.choice, c) } catch (e) { throw new VideoError((e as Error).message, 400) }
+      await supabaseAdmin.from('session_videos').update({ shorts_draft: d, updated_at: new Date().toISOString() }).eq('id', id).eq('shorts_status', 'teasers')
+      return NextResponse.json({ ok: true })
+    }
+    // Transition effect (12 Dec 2026): one choice for the whole shorts set, kept in the draft until the build.
+    if (b.action === 'choose_transition') {
+      const d = v.shorts_status === 'teasers' ? (v.shorts_draft as Draft | null) : null
+      if (!d || d.approved_at) throw new VideoError('There is no teaser choice waiting.', 409)
+      if (!isTransition(b.transition)) throw new VideoError('Unknown effect.', 400)
+      d.transition = b.transition
       await supabaseAdmin.from('session_videos').update({ shorts_draft: d, updated_at: new Date().toISOString() }).eq('id', id).eq('shorts_status', 'teasers')
       return NextResponse.json({ ok: true })
     }
