@@ -1,4 +1,4 @@
--- Website Admin: content guard (rule checks on website text) — additive, idempotent. NOT YET APPLIED (needs Madhu's OK).
+-- Website Admin: content guard (rule checks on website text) — additive, idempotent. APPLIED 2026-12-13.
 -- 1) website_admin_recipients: who is told about problems on THIS site (several people per site; separate from approvers).
 -- 2) website_content_state: last scan of each page of the site (content hash + findings) so later scans only re-check changed pages and can alert on NEW problems only.
 -- 3) event_sites.guidelines_fallback_event_id: an event whose approved reference docs are used for generating website text while this event has none of its own.
