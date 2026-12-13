@@ -35,6 +35,9 @@ export default async function HRLayout({ children }: { children: React.ReactNode
   const session = await getServerSession()
   const admin = session ? await hasModuleAccess(session.sid, 'hr', 'admin') : false
 
+  // Pay pages are gated in middleware.ts (admin or 'finance' role); this only decides whether to SHOW the link.
+  const canSeePay = !!session && (session.adm === true || (session.roles ?? []).some(r => ['finance', 'admin', 'super_admin'].includes(r)))
+
   const GROUPS = [
     { label: 'Overview', items: [
       { label: 'Overview', href: '/hr', icon: ICONS.overview },
@@ -51,6 +54,10 @@ export default async function HRLayout({ children }: { children: React.ReactNode
       { label: 'Onboarding', href: '/hr/onboarding', icon: ICONS.onboarding },
       { label: 'Performance Reviews', href: '/hr/performance', icon: ICONS.performance },
     ] },
+    ...(canSeePay ? [{ label: 'Pay (restricted)', items: [
+      { label: 'Salary & Compensation', href: '/hr/salary', icon: ICONS.leave },
+      { label: 'Payroll Summary', href: '/hr/payroll', icon: ICONS.performance },
+    ] }] : []),
     ...(admin ? [{ label: 'Admin', items: [
       { label: 'Settings', href: '/hr/settings', icon: ICONS.settings },
     ] }] : []),

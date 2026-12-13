@@ -33,14 +33,6 @@ export default async function FinanceLayout({ children }: { children: React.Reac
     { label: 'Overview', items: [
       { label: 'Overview', href: '/finance', icon: ICONS.overview },
     ] },
-    { label: 'Manage', items: [
-      { label: 'Salary & Compensation', href: '/finance/salary', icon: ICONS.salary },
-      { label: 'Expense Claims', href: '/finance/expenses', icon: ICONS.expenses },
-      { label: 'Vendor Payments', href: '/finance/vendors', icon: ICONS.vendors },
-    ] },
-    { label: 'Reports', items: [
-      { label: 'Payroll Summary', href: '/finance/payroll', icon: ICONS.payroll },
-    ] },
     ...(admin ? [{ label: 'Admin', items: [
       { label: 'Settings', href: '/finance/settings', icon: ICONS.settings },
     ] }] : []),

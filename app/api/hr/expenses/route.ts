@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { requireFinanceAccess } from '@/app/lib/finance/auth'
 
 // GET  ?staff_id=X      — my claims
 // GET  ?pending=true     — pending approvals (manager view)
@@ -9,6 +10,8 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 // PATCH                  — approve/reject/mark paid
 
 export async function GET(req: NextRequest) {
+  const auth = await requireFinanceAccess(req)
+  if (!auth.ok) return auth.res
   const { searchParams } = new URL(req.url)
   const staff_id = searchParams.get('staff_id')
   const pending  = searchParams.get('pending') === 'true'
@@ -34,6 +37,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireFinanceAccess(req)
+  if (!auth.ok) return auth.res
   const body = await req.json()
   const { staff_id, event_id, category, description, amount, currency, receipt_url, expense_date } = body
 
@@ -61,6 +66,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const auth = await requireFinanceAccess(req)
+  if (!auth.ok) return auth.res
   const { id, status, approved_by, rejection_reason, payment_ref } = await req.json()
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 

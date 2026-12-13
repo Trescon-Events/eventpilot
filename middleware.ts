@@ -309,6 +309,21 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
+  // /hr/salary and /hr/payroll → SAME rule as the old /finance/salary and /finance/payroll: admin OR explicit
+  // 'finance' access_role. NOT the general HR rule below (HR department alone must never open salaries), and
+  // NOT the new Finance Portal's own roles (those are separate on purpose). Moved here from /finance on 2026-12-13.
+  if (pathname.startsWith('/hr/salary') || pathname.startsWith('/hr/payroll')) {
+    const roles = session.roles ?? []
+    const canSeePay = session.adm || roles.includes('finance') || roles.includes('admin') || roles.includes('super_admin')
+    if (!canSeePay) {
+      const dest = req.nextUrl.clone()
+      dest.pathname = '/no-access'
+      dest.search = `?tool=finance&from=${encodeURIComponent(pathname)}`
+      return NextResponse.redirect(dest)
+    }
+    return NextResponse.next()
+  }
+
   // /hr/* → admin, HR access role, or HR department
   if (pathname.startsWith('/hr')) {
     const isHR = session.adm || (session.roles ?? []).includes('hr') || session.dept === 'HR'
