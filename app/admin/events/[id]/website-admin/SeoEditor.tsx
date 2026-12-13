@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
+import GuardedText from './GuardedText'
 
 /* SEO settings editor: page titles/descriptions, redirects, Organization data. Saves through /api/events/website-admin/seo-editor
    (text-only changes by an editor publish straight away; redirects and Organization data wait for an approver). */
@@ -22,6 +23,12 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
+  const [guide, setGuide] = useState<null | { usedFallback: boolean; sourceEventName: string | null; noDocs: boolean; guidelinesVersion: number }>(null)
+  useEffect(() => {
+    let live = true
+    fetch('/api/events/website-admin/content', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, action: 'status' }) }).then(r => r.json()).then(d => { if (live && !d.error) setGuide(d) }).catch(() => {})
+    return () => { live = false }
+  }, [eventId])
   const [reload, setReload] = useState(0)
   const refresh = useCallback(() => setReload(n => n + 1), [])
 
@@ -61,6 +68,11 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
           Change how pages appear in Google. Titles and descriptions go live straight away for editors; redirects and Organization data wait for an approver. Every change is saved as a version you can restore.
           {!st.publishReady && <div style={{ marginTop: '6px' }}><Badge color="amber">publishing off</Badge> The website connection is not switched on on the server yet, so changes are saved but can&apos;t go live.</div>}
+          {guide && (guide.noDocs
+            ? <div style={{ marginTop: '6px' }}><Badge color="amber">no guidelines</Badge> No reference docs found for this event, so suggestions are written plainly and only checked against general rules.</div>
+            : guide.usedFallback
+              ? <div style={{ marginTop: '6px' }}><Badge color="amber">using {guide.sourceEventName} guidelines</Badge> This event has no reference docs of its own yet, so suggestions and checks use those of {guide.sourceEventName}.</div>
+              : <div style={{ marginTop: '6px' }}><Badge color="teal">guidelines v{guide.guidelinesVersion}</Badge> Suggestions and checks follow this event&apos;s reference docs.</div>)}
         </div>
       </Card>
 
@@ -84,10 +96,8 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
           return (
             <div key={p.path} style={{ borderTop: '1px solid var(--line, #2a3a44)', padding: '10px 0', display: 'grid', gap: '6px' }}>
               <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>{p.path}</div>
-              <input style={inp} placeholder={p.title || 'Title'} value={o.title ?? ''} onChange={e => setPage(p.path, 'title', e.target.value)} maxLength={120} />
-              <div style={{ fontSize: '11px', color: (o.title ?? '').length > 65 ? 'var(--red, #c0392b)' : 'var(--ink3)' }}>{(o.title ?? '').length}/65 characters shown in Google{o.title ? '' : ` · now: ${p.title}`}</div>
-              <textarea style={{ ...inp, minHeight: '54px' }} placeholder={p.description || 'Description'} value={o.description ?? ''} onChange={e => setPage(p.path, 'description', e.target.value)} maxLength={320} />
-              <div style={{ fontSize: '11px', color: (o.description ?? '').length > 165 ? 'var(--red, #c0392b)' : 'var(--ink3)' }}>{(o.description ?? '').length}/165 characters shown in Google</div>
+              <GuardedText eventId={eventId} kind="page_title" path={p.path} current={p.title} value={o.title ?? ''} onChange={v => setPage(p.path, 'title', v)} limit={65} />
+              <GuardedText eventId={eventId} kind="page_description" path={p.path} current={p.description} value={o.description ?? ''} onChange={v => setPage(p.path, 'description', v)} limit={165} multiline />
             </div>)
         })}
         {pages && pages.length > shown.length && <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>Showing {shown.length} of {pages.length} pages: type above to find another.</div>}

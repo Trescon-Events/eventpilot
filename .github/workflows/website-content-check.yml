@@ -1,0 +1,20 @@
+name: Website content check (daily)
+
+# Calls /api/cron/website-content-check once a day: re-checks changed pages of each registered website against its content rules and tells the website's chosen
+# admins about NEW issues only. Uses the Railway direct URL (the primary host is behind Cloudflare, which challenges GitHub Actions IPs).
+on:
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Call content-check endpoint
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 400 \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/website-content-check"

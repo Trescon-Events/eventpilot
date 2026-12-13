@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole } from '@/app/lib/website-admin/access'
 import { getGoogleServiceAccountToken } from '@/app/lib/security/google-service-account-auth'
+import { getUrl, sitemapUrls, decodeEntities as decode, MAX_PAGES } from '@/app/lib/website-admin/crawl'
 
 /* SEO dashboard (read-only).
    GET ?event_id=X&mode=performance  -> Search Console: totals (last 28 days vs the 28 before), top queries, top pages.
@@ -10,7 +11,6 @@ import { getGoogleServiceAccountToken } from '@/app/lib/security/google-service-
                                         missing/duplicate/long/short titles, missing/duplicate descriptions, missing H1, several H1s, no canonical, noindex, no social image.
    Nothing is changed on the site. Anyone with Website Admin access for the event may read it. */
 
-const MAX_PAGES = 300
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 const daysAgo = (n: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - n); return d }
 
@@ -51,31 +51,6 @@ async function performance(siteId: string) {
   }
 }
 
-async function get(url: string, ms = 10000) {
-  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms)
-  try { return await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'EventPilot-SEO-Audit' } }) } finally { clearTimeout(t) }
-}
-
-async function sitemapUrls(origin: string, host: string): Promise<string[]> {
-  const seen = new Set<string>(); const out: string[] = []
-  const queue = [`${origin}/sitemap.xml`]
-  while (queue.length && out.length < MAX_PAGES && seen.size < 20) {
-    const u = queue.shift()!; if (seen.has(u)) continue; seen.add(u)
-    try {
-      const r = await get(u); if (!r.ok) continue
-      const xml = await r.text()
-      for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
-        const loc = m[1].replace(/&amp;/g, '&')
-        let h = ''; try { h = new URL(loc).hostname.replace(/^www\./, '') } catch { continue }
-        if (h !== host) continue
-        if (/\.xml(\?|$)/i.test(loc)) queue.push(loc); else if (out.length < MAX_PAGES) out.push(loc)
-      }
-    } catch { /* skip unreachable sitemap */ }
-  }
-  return out
-}
-
-const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim()
 function inspect(html: string) {
   const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '')
   const meta = (n: string) => { const m = html.match(new RegExp(`<meta[^>]+(?:name|property)=["']${n}["'][^>]*>`, 'i'))?.[0]; return m ? decode(m.match(/content=["']([^"']*)["']/i)?.[1] ?? '') : '' }
@@ -101,7 +76,7 @@ async function crawl(liveUrl: string): Promise<{ pages: Crawled[]; capped: boole
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (i < urls.length) {
       const url = urls[i++]
-      try { const r = await get(url); const html = r.ok ? await r.text() : ''; pages.push({ url, status: r.status, ...inspect(html) }) }
+      try { const r = await getUrl(url); const html = r.ok ? await r.text() : ''; pages.push({ url, status: r.status, ...inspect(html) }) }
       catch { pages.push({ url, status: 0, title: '', description: '', h1: 0, canonical: false, noindex: false, ogImage: false }) }
     }
   }))
