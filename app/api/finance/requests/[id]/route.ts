@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   if (row.commitment_id) {
     const [c, used] = await Promise.all([
       supabaseAdmin.from('fp_commitments').select('id, description, agreed_total, currency').eq('id', row.commitment_id).maybeSingle(),
-      supabaseAdmin.from('fp_requests').select('amount, status').eq('commitment_id', row.commitment_id).not('status', 'in', '(cancelled,rejected,planned)'),
+      supabaseAdmin.from('fp_requests').select('amount, status').eq('commitment_id', row.commitment_id).not('status', 'in', '(cancelled,rejected)'),
     ])
     if (c.data) commitment = { ...c.data, agreed_total: Number(c.data.agreed_total), requested_so_far: (used.data ?? []).reduce((s, x) => s + Number(x.amount), 0) }
   }
