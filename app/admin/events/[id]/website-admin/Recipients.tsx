@@ -21,7 +21,7 @@ export default function Recipients({ eventId, isAdmin }: { eventId: string; isAd
   }, [eventId, reload])
   useEffect(() => {
     if (q.trim().length < 2) { const t = setTimeout(() => setFound([]), 0); return () => clearTimeout(t) }
-    const t = setTimeout(() => { fetch(`/api/events/website-admin/staff-search?event_id=${eventId}&q=${encodeURIComponent(q.trim())}`).then(r => r.json()).then(d => setFound(d.people ?? [])).catch(() => {}) }, 250)
+    const t = setTimeout(() => { fetch(`/api/events/website-admin/staff-search?event_id=${eventId}&q=${encodeURIComponent(q.trim())}`).then(r => r.json()).then(d => setFound(d.staff ?? [])).catch(() => {}) }, 250)
     return () => clearTimeout(t)
   }, [q, eventId])
 
