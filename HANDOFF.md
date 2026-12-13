@@ -5,6 +5,20 @@
 
 ---
 
+## Finance Portal rebuild — Release 1a IN PROGRESS (13 Dec 2026) — Claude Code with Madhu. NOT PUSHED
+
+PRD: `docs/build_suggestions/finance-portal.md`. Branch `feat/finance-portal`, worktree `~/EventPilot-finance` (other sessions run in the main checkout and `~/EventPilot-website`). Rule from Madhu: he applies ALL SQL himself; I never run SQL on the live database; no push to main until he says so; stop after 1a.
+
+**Done (committed locally):**
+- Preparation: salary + payroll pages moved `app/finance/` → `app/hr/salary`, `app/hr/payroll`. Gate in `middleware.ts` is the old rule (admin or `finance` access role), placed BEFORE the general `/hr` rule so the HR department alone cannot open them. HR sidebar shows a "Pay (restricted)" group only to those people. APIs (`/api/hr/salary`, `payroll-*`) untouched. Old claims/vendor screens deleted; `/api/hr/expenses` and `/api/hr/vendor-payments` now require finance access (they go away after 1a is live); `/finance` overview no longer reads payroll.
+- `supabase/finance_portal_01_core.sql` (written, tested on a throwaway local Postgres, NOT yet applied to live): all `fp_` tables, seeded offices / 17 groups / 58 types, no-delete triggers, append-only audit log, paid-request lock, Wednesday-only runs.
+
+**Known gaps found while checking the PRD:** live `events` has NO `budget`/`currency` columns (the Staff Portal sends them, the sync does not store them) — needed for 1b. `/api/finance/{config,work-logs,allocation}` (old overhead code, Phase 2) still have no permission checks and `work-logs` hard-deletes. `sendSystemMail` has no test/dry-run mode — add one before the section 8 email checks. Private files = Azure Blob (`app/lib/storage/azure-blob.ts`, `AZURE_DOCS_CONTAINER`). The "add vendor" screen in the Ops Hub needs an event/umbrella, so the portal needs its own add-vendor route. 6 vendor logins exist in `staff_members` (`account_type='vendor'`): keep them out of `/finance`.
+
+**Next:** Madhu runs `finance_portal_01_core.sql`; then step 2 (roles, permission helper, audit helper), 3 settings, 4 requests + documents, 5 approvals, 6 Board, 7 payment runs, 8 notifications + cron, 9 subscriptions, 10 reports + overview, 11 section 8 checks.
+
+---
+
 ## Website Admin module — foundation (11 Dec 2026) — Claude Code with Madhu. On branch feat/website-admin, NOT merged, NOT deployed, SQL applied
 
 Goal (Madhu): one place to manage an event's website (tracking, SEO, banners, rosters from the Stakeholder Hub) with Microsoft login, per-site approvers and a WordPress-style "restore an earlier version". EventPilot is the source of truth; later it publishes separately to the website and to KonfHub. The old website builder (event_websites) is to be scrapped later (not touched yet).
