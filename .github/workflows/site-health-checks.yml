@@ -1,0 +1,21 @@
+name: Website health checks (daily)
+
+# Calls /api/cron/site-health-checks once a day: reachable, Analytics receiving, Search Console, structured data, robots.txt for every registered event website.
+# A check that newly fails alerts the people chosen under Admin > Super Admin > Alerts. Replaces the old "register on cron-job.org by hand" step.
+# Uses the Railway direct URL (the primary host is behind Cloudflare, which challenges GitHub Actions IPs).
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call health-check endpoint
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/site-health-checks"

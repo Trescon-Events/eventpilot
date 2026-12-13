@@ -6,8 +6,7 @@ import { sendAlert } from '@/app/lib/alerts/send'
 /*
   GET /api/cron/site-health-checks
   Auth: Authorization: Bearer <CRON_SECRET>
-  Schedule on cron-job.org: daily, e.g. 0 6 * * * — register by hand, same
-  as every other cron-job.org-triggered route in this repo.
+  Scheduled daily by .github/workflows/site-health-checks.yml (GitHub Actions, like the other cron routes). No cron-job.org registration needed.
 
   Runs the Phase 3 health checks (see app/lib/site-ops/health-checks.ts)
   against every non-archived event_sites row and appends results to
