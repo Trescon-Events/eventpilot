@@ -15,9 +15,9 @@ export async function POST(req: NextRequest) {
 
   const { data: s } = await supabaseAdmin
     .from('staff_members')
-    .select('id, email, department, job_level, access_enabled, access_roles, account_type')
+    .select('id, email, department, job_level, access_roles, account_type')
     .eq('id', id).maybeSingle()
-  if (!s || !(s.email ?? '').toLowerCase().endsWith(SANDBOX_EMAIL_SUFFIX) || !s.access_enabled) {
+  if (!s || !(s.email ?? '').toLowerCase().endsWith(SANDBOX_EMAIL_SUFFIX)) {
     return NextResponse.json({ error: 'Not a sandbox person' }, { status: 403 })
   }
   // Never grant super_admin through the sandbox.

@@ -81,6 +81,15 @@ export const CREDENTIALS: Credential[] = [
     note: 'The new-style secret key may not work with every client library — test one deploy before revoking the legacy key.',
   },
   {
+    id: 'supabase-test', platform: 'Supabase (eventpilot-test, Finance Portal sandbox)', group: 'Hosting & database',
+    what: 'Separate test database (fake data only) for Fouzan to build and test the Finance Portal. Holds no real data; not connected to Railway.',
+    vars: [], stores: ['external'],
+    consoleUrl: 'https://supabase.com/dashboard/project/cuefzxswtragpnopfbzq/settings/api-keys',
+    login: 'md@tresconglobal.com (same Supabase organisation)',
+    rotate: 'Settings → API Keys / Database → reset password, then give Fouzan the new values. Safe to delete the whole project when testing ends.',
+    mode: 'none',
+  },
+  {
     id: 'oauth-encryption', platform: 'Token encryption key', group: 'Hosting & database',
     what: 'Encrypts saved OAuth tokens and global secrets in the database (AES-256-GCM).',
     vars: ['OAUTH_TOKEN_ENCRYPTION_KEY'], stores: ['railway'],

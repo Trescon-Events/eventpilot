@@ -48,3 +48,7 @@ Other EventPilot modules may not work on your machine. That is expected.
 
 ## Open questions for finance (PRD section 10)
 Cut-off for Thursday's Board batch; Isaac's role. Finance sign-off still needed: Shameem and Charan run one real week.
+
+
+## The test project (created 14 Dec 2026)
+Supabase project `eventpilot-test` (ref `cuefzxswtragpnopfbzq`, Singapore) exists in Madhu's Supabase organisation. The test schema and the seed are already loaded (11 fake people, 7 roles, 2 events, 4 requests, no salary tables). Madhu hands you one env file with the test keys, `EVENTPILOT_SANDBOX=1` and `FINANCE_EMAIL_DRY_RUN`; put it in your `.env.local` and nothing else. Never copy keys from the live project. To reset the data, re-run the seed file (it is safe to repeat).

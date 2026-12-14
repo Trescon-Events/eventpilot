@@ -10,7 +10,6 @@ export async function GET() {
     .from('staff_members')
     .select('id, name, email, department, role')
     .ilike('email', `%${SANDBOX_EMAIL_SUFFIX}`)
-    .eq('access_enabled', true)
     .order('name')
   const { data: roles } = await supabaseAdmin
     .from('fp_role_assignments').select('staff_id, role').is('ended_at', null)
