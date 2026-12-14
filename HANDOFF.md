@@ -4182,3 +4182,7 @@ Upload (R2 multipart, resumable) -> session match from the file name -> worker: 
 - **NOT yet tested:** R2 multipart upload from the browser, the page in a browser, a real 45-minute DFS session file. Waiting for Madhu to provide a clipped session MP4 — the DFFW2026 Drive folder has raw camera .mov files organised by day/stage/angle, not individual edited sessions.
 - Trial event: DFS 2026 (id 293bde73-22c0-40f0-b621-6306c9266d6a). Session video text carries no event figures.
 
+
+
+### Sandbox sign-in for the Finance test project (Dec 2026)
+Added `app/lib/access/sandbox.ts`, `app/api/auth/sandbox/{personas,login}/route.ts` and a test-only picker on `/login`. On only when `EVENTPILOT_SANDBOX=1` AND the database is not the live project AND the site URL is not the live domain; only `@example.invalid` people; never super-admin. Checked: all six on/off combinations of the guard, and both routes return 404 against the live database with the flag on. Not yet exercised end to end (needs the `eventpilot-test` project).

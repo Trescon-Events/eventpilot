@@ -6,6 +6,19 @@ import Image from 'next/image'
 export default function LoginPage() {
   const [ssoError, setSsoError] = useState('')
   const [nextParam, setNextParam] = useState('')
+  // Sandbox mode (test project only): the list stays empty, and the block hidden, on the live site.
+  const [personas, setPersonas] = useState<{ id: string; name: string; department: string | null; role: string | null; finance_roles: string[] }[]>([])
+  const [picked, setPicked] = useState('')
+  useEffect(() => {
+    fetch('/api/auth/sandbox/personas').then(r => (r.ok ? r.json() : null)).then(d => { if (d?.personas) setPersonas(d.personas) }).catch(() => {})
+  }, [])
+  async function sandboxLogin() {
+    if (!picked) return
+    const r = await fetch('/api/auth/sandbox/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staff_id: picked }) })
+    const d = await r.json().catch(() => ({}))
+    if (r.ok) window.location.href = nextParam || d.next || '/finance'
+    else setSsoError(d.error ?? 'Sandbox sign-in failed')
+  }
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const err = params.get('error')
@@ -127,6 +140,20 @@ export default function LoginPage() {
             </svg>
             Sign in with Microsoft 365
           </a>
+
+          {/* Sandbox sign-in: only appears in the separate test project */}
+          {personas.length > 0 && (
+            <div style={{ border: '1.5px dashed var(--amber, var(--border))', borderRadius: '12px', padding: '14px 16px', marginBottom: '20px', background: 'var(--surface)' }}>
+              <div style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '2px', textTransform: 'uppercase', color: C.muted, marginBottom: '8px' }}>Test environment — pick a fake person</div>
+              <select value={picked} onChange={e => setPicked(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: `1px solid ${C.border}`, fontSize: '14px', fontFamily: 'inherit', marginBottom: '10px' }}>
+                <option value="">Choose a test person…</option>
+                {personas.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}{p.finance_roles.length ? ` — ${p.finance_roles.join(', ')}` : ''}{p.department ? ` (${p.department})` : ''}</option>
+                ))}
+              </select>
+              <button onClick={sandboxLogin} disabled={!picked} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: 'none', background: C.teal, color: '#fff', fontWeight: 800, fontSize: '14px', cursor: picked ? 'pointer' : 'not-allowed', opacity: picked ? 1 : 0.5, fontFamily: 'inherit' }}>Sign in as this person</button>
+            </div>
+          )}
 
           {/* Bottom wordmark */}
           <div style={{ marginTop: '28px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>

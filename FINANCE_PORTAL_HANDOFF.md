@@ -34,7 +34,7 @@ You must NOT point your machine at the live database. Setup (Madhu creates the p
 3. Copy `.env.example` or ask Madhu for a minimal `.env.local` that has ONLY the test project keys. You get no live keys, no Staff Portal key (its feed includes salaries) and no live email-sending key.
 4. Add `FINANCE_EMAIL_DRY_RUN=/tmp/finance-mail.jsonl` to your `.env.local`: emails are written to that file instead of being sent.
 5. `npm ci`, `npx next dev -p 3000`.
-6. **Signing in as the fake people** is an open decision (EventPilot has Microsoft SSO only, by Madhu's decision of 22 Oct 2026). Until that is decided, test through scripts: forge a session with `encodeSession({ sid, adm: false, roles: [] })` from `app/lib/access/session.ts` and send it as the `tcs_session` cookie. Permissions come from the database, so a forged session only works for the person whose id you used.
+6. **Signing in as the fake people (sandbox mode).** Add `EVENTPILOT_SANDBOX=1` to your `.env.local` (test keys only). The login page then shows a "Test environment — pick a fake person" box; choose someone and you are signed in as them. Switch person by signing out and picking another. It refuses to work (the box does not appear, the routes return 404) if the database is the live project (`yuyxfxoevztugtfgduks`), if the site URL is the live domain, or if the flag is not exactly `1`. It only lists people whose email ends `@example.invalid`, and never gives super-admin. Code: `app/lib/access/sandbox.ts`, `app/api/auth/sandbox/`. Never set `EVENTPILOT_SANDBOX` on Railway. Scripts can still forge a session with `encodeSession(...)`.
 Other EventPilot modules may not work on your machine. That is expected.
 
 ## Things that surprised us (read before changing the workflow)
