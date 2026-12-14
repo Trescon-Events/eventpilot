@@ -63,19 +63,21 @@ const ROLE_HELP: Record<string, string> = {
 function RolesTab({ me, say }: { me: Me; say: Say }) {
   const [rows, setRows] = useState<RoleRow[]>([])
   const [labels, setLabels] = useState<Record<string, string>>({})
+  const [sugg, setSugg] = useState<{ id: string; name: string; email: string; role: string | null }[]>([])
   const [offices, setOffices] = useState<Office[]>([])
   const [role, setRole] = useState('finance_reviewer')
   const [office, setOffice] = useState('')
   const [busy, setBusy] = useState(false)
-  const load = useCallback(async () => { const r = await api('/api/finance/roles'); if (r.ok) { setRows(r.data.roles); setLabels(r.data.labels) } }, [])
+  const load = useCallback(async () => { const r = await api('/api/finance/roles'); if (r.ok) { setRows(r.data.roles); setLabels(r.data.labels); setSugg(r.data.board_suggestions ?? []) } }, [])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
   useEffect(() => { load(); api('/api/finance/offices').then(r => { if (r.ok) setOffices(r.data) }) }, [load])
 
   const grantable = Object.keys(ROLE_HELP).filter(k => (k === 'board_approver' ? me.roles.includes('board_approver') : me.can.financeAdmin))
-  async function add(p: Person) {
+  async function add(p: Person, forceRole?: string) {
+    const rl = forceRole ?? role
     setBusy(true)
-    const r = await api('/api/finance/roles', 'POST', { staff_id: p.id, role, office_code: role === 'finance_reviewer' ? office || undefined : undefined })
-    say(r, `${p.name} is now ${labels[role] ?? role}.`); await load(); setBusy(false)
+    const r = await api('/api/finance/roles', 'POST', { staff_id: p.id, role: rl, office_code: rl === 'finance_reviewer' ? office || undefined : undefined })
+    say(r, `${p.name} is now ${labels[rl] ?? rl}.`); await load(); setBusy(false)
   }
   async function end(x: RoleRow) {
     const who = one(x.staff)?.name ?? 'this person'
@@ -105,11 +107,21 @@ function RolesTab({ me, say }: { me: Me; say: Say }) {
           )
         })}
       </Section>
+      {me.roles.includes('board_approver') && sugg.length > 0 && (
+        <Section title="Suggested Board members" hint="These people are filed under the Board department in the Staff Portal but do not hold the Board role here yet. Giving the Board role lets them approve payments AND unlocks salary and payroll, so check each one.">
+          {sugg.map(p => (
+            <div key={p.id} style={row}>
+              <strong>{p.name}</strong><span style={{ color: 'var(--ink3)' }}>{p.email}{p.role ? ` · ${p.role}` : ''}</span>
+              <button disabled={busy} onClick={() => { if (window.confirm(`Give ${p.name} the Board role? They will be able to approve payments and see salary and payroll.`)) add({ id: p.id, name: p.name, email: p.email }, 'board_approver') }} style={{ ...smallBtn, marginLeft: 'auto' }}>Give Board role</button>
+            </div>
+          ))}
+        </Section>
+      )}
       <Section title="Give a role" hint="Pick the role, then search for the person. A finance reviewer can be limited to one office (leave it blank for all offices).">
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <select value={role} onChange={e => setRole(e.target.value)} style={inputStyle}>{grantable.map(k => <option key={k} value={k}>{labels[k] ?? k}</option>)}</select>
           {role === 'finance_reviewer' && <select value={office} onChange={e => setOffice(e.target.value)} style={inputStyle}><option value="">All offices</option>{offices.filter(o => o.active).map(o => <option key={o.code} value={o.code}>{o.name}</option>)}</select>}
-          <PersonPicker onPick={add} />
+          <PersonPicker onPick={p => add(p)} />
         </div>
       </Section>
     </>

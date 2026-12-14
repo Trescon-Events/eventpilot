@@ -33,7 +33,12 @@ export async function GET(req: NextRequest) {
     .select('id, role, office_code, created_at, staff:staff_id(id, name, email), granted:granted_by(name)')
     .eq('active', true).order('role').order('created_at')
   if (error) return NextResponse.json({ error: 'Could not load roles' }, { status: 500 })
-  return NextResponse.json({ roles: data ?? [], labels: FP_ROLE_LABEL })
+  // Suggested Board members: staff the Staff Portal files under the Board department who do not hold the Board role yet.
+  // Only a suggestion: the Board role is the authority and only a Board member can give it (it also unlocks salary).
+  const held = new Set((data ?? []).filter(r => r.role === 'board_approver').map(r => (Array.isArray(r.staff) ? r.staff[0]?.id : (r.staff as { id: string } | null)?.id)))
+  const { data: dept } = await supabaseAdmin.from('staff_members').select('id, name, email, department, role').eq('is_active', true).neq('account_type', 'vendor').ilike('department', 'board').order('name')
+  const board_suggestions = (dept ?? []).filter(d => !held.has(d.id))
+  return NextResponse.json({ roles: data ?? [], labels: FP_ROLE_LABEL, board_suggestions })
 }
 
 export async function POST(req: NextRequest) {
