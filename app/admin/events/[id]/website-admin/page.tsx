@@ -24,7 +24,7 @@ export default function EventWebsiteLink({ params }: { params: Promise<{ id: str
             <div>This event has no website registered. An admin registers one under the event&apos;s Integrations.</div>
           ) : (
             <div style={{ display: 'grid', gap: '10px' }}>
-              <div style={{ fontWeight: 700 }}>{info.siteUrl?.replace(/^https?:\/\//, '') ?? 'Website'}</div>
+              <div style={{ fontWeight: 700 }}>{info.siteUrl ? <a href={info.siteUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>{info.siteUrl.replace(/^https?:\/\//, '')} ↗</a> : 'Website'}</div>
               <div style={{ fontSize: '13px' }}>
                 {info.isCurrent ? <><Badge color="teal">current edition</Badge> This event is the edition the website serves now.</>
                   : <><Badge color="amber">not the current edition</Badge> The website now serves <b>{info.currentEventName ?? 'another event'}</b>; text for the site uses that edition&apos;s reference documents.</>}

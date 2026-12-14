@@ -5,9 +5,9 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 
 export type SiteRow = { anchorId: string; siteUrl: string | null; status: string | null; currentEventId: string; columnReady: boolean }
 
-type Raw = { event_id: string; site_url: string | null; status: string | null; current_event_id?: string | null }
+type Raw = { event_id: string; live_url?: string | null; site_url: string | null; status: string | null; current_event_id?: string | null }
 
-export const toSite = (r: Raw): SiteRow => ({ anchorId: r.event_id, siteUrl: r.site_url, status: r.status, currentEventId: r.current_event_id ?? r.event_id, columnReady: 'current_event_id' in r })
+export const toSite = (r: Raw): SiteRow => ({ anchorId: r.event_id, siteUrl: r.live_url ?? r.site_url, status: r.status, currentEventId: r.current_event_id ?? r.event_id, columnReady: 'current_event_id' in r })
 
 export async function allSites(): Promise<SiteRow[]> {
   const { data } = await supabaseAdmin.from('event_sites').select('*')

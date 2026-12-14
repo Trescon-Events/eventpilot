@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Card, Badge } from '@/app/components/ui'
+import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 
 /* Websites: every site run through EventPilot, each pointing at the event workspace it currently serves. A website is not part of any one edition: it keeps its history, versions and connections when the next edition takes over. */
@@ -23,17 +23,16 @@ export default function WebsitesPage() {
         {!rows && !err && <Card padded>Loading…</Card>}
         {rows?.length === 0 && <Card padded>No websites you can open yet. An admin registers a website under an event&apos;s Integrations, and grants access under Settings.</Card>}
         {rows?.map(r => (
-          <Link key={r.anchorId} href={`/admin/websites/${r.anchorId}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-            <Card padded>
+          <Card padded key={r.anchorId}>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ fontWeight: 700 }}>{r.siteUrl?.replace(/^https?:\/\//, '') ?? r.siteName ?? 'Website'}</div>
+                {r.siteUrl ? <a href={r.siteUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700, color: 'var(--teal)' }}>{r.siteUrl.replace(/^https?:\/\//, '')} ↗</a> : <span style={{ fontWeight: 700 }}>{r.siteName ?? 'Website'}</span>}
                 {r.status && <Badge color={r.status === 'live' ? 'teal' : 'amber'}>{r.status}</Badge>}
                 <div style={{ flex: 1 }} />
                 <span style={{ fontSize: '12px', color: 'var(--ink3)' }}>your access: {r.role}</span>
+                <Link href={`/admin/websites/${r.anchorId}`}><Button variant="teal">Manage</Button></Link>
               </div>
               <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px' }}>Current edition: <b>{r.currentEventName ?? 'not set'}</b>{r.currentEventDate ? ` · ${r.currentEventDate.slice(0, 10)}` : ''}</div>
-            </Card>
-          </Link>))}
+            </Card>))}
       </div>
     </div>
   )
