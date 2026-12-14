@@ -180,3 +180,42 @@ export async function sweepAutoMove(now = new Date(), afterDays = 2): Promise<{ 
   }
   return { moved }
 }
+
+/* ── Board decisions (PRD 3.2) ──────────────────────────────────────────────────────────────── */
+export type BoardAction = 'approve' | 'hold' | 'reject' | 'ask_info'
+export interface BoardOptions { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string; needsInvoice?: boolean }
+const BOARD_OPEN = ['awaiting_board', 'approved', 'on_hold']
+
+/** What may THIS person do at the Board on THIS request right now? null = not a Board matter for them. */
+export async function boardOptions(ctx: FpContext, r: RequestRow): Promise<BoardOptions | null> {
+  if (!can.boardAct(ctx) || !BOARD_OPEN.includes(r.status) || r.locked) return null
+  const none = { approve: false, hold: false, reject: false, ask_info: false }
+  if (r.requested_by === ctx.staffId) return { ...none, why: 'This is your own request, so another Board member has to decide it' }
+  const needsInvoice = !(await hasBoardDocument(r))
+  return {
+    // One approval is enough: once approved, other Board members have no Approve button. A hold can be released by approving.
+    approve: r.status !== 'approved' && !needsInvoice,
+    hold: r.status !== 'on_hold', reject: true, ask_info: true,
+    needsInvoice: needsInvoice && r.status !== 'approved',
+    why: needsInvoice && r.status !== 'approved' ? 'The invoice is not attached yet, so it cannot be approved. Ask the requester for it.' : undefined,
+  }
+}
+
+export async function decideBoard(ctx: FpContext, r: RequestRow, action: BoardAction, comment: string): Promise<Result> {
+  const opt = await boardOptions(ctx, r)
+  if (!opt) return fail('Not found', 404)
+  if (!opt[action]) return fail(opt.why ?? (action === 'approve' && r.status === 'approved' ? 'Already approved' : 'You cannot do that on this request'), r.status === 'approved' && action === 'approve' ? 409 : 403)
+  const text = comment.trim().slice(0, 1000)
+  if (action !== 'approve' && text.length < 3) return fail(action === 'hold' ? 'Say why it is on hold' : action === 'reject' ? 'Give a reason for rejecting' : 'Say what you need to know')
+  const now = new Date().toISOString()
+  // A hold, reject or question after an approval overrides it, so the approval fields are cleared (the trail still shows who approved).
+  const patch: Record<string, unknown> =
+    action === 'approve' ? { status: 'approved', board_approved_by: ctx.staffId, board_approved_at: now, waiting_on_id: null, waiting_since: null }
+    : action === 'hold' ? { status: 'on_hold', board_approved_by: null, board_approved_at: null, waiting_on_id: null, waiting_since: now }
+    : action === 'reject' ? { status: 'rejected', board_approved_by: null, board_approved_at: null, waiting_on_id: null, waiting_since: null }
+    : { status: 'sent_back', board_approved_by: null, board_approved_at: null, waiting_on_id: r.requested_by, waiting_since: now }
+  if (!(await move(r, patch))) return fail('Someone else just decided this request. Reload it.', 409)
+  await addStep(r.id, 'board', action, ctx.staffId, null, text || null)
+  await logAudit({ actorId: ctx.staffId, action: `request.board.${action}`, recordType: 'request', recordId: r.id, requestId: r.id, oldValues: { status: r.status, board_approved_by: r.board_approved_by }, newValues: { status: patch.status }, note: text || null })
+  return { ok: true, status: String(patch.status), waitingOn: (patch.waiting_on_id as string | null) ?? null }
+}

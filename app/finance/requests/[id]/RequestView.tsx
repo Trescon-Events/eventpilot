@@ -12,7 +12,9 @@ const nm = (v: Named | undefined) => (Array.isArray(v) ? v[0]?.name : v?.name) ?
 type Step = { id: string; step: string; action: string; comment: string | null; created_at: string; actor: Named; expected: Named }
 type Comment = { id: string; body: string; created_at: string; author: Named }
 type Doc = { id: string; kind: string; file_name: string; size_bytes: number | null; created_at: string; uploader: Named }
+type BoardOpt = { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string; needsInvoice?: boolean }
 type Detail = {
+  board: BoardOpt | null
   decision: { step: 'internal' | 'finance'; can: boolean; why?: string; needsInvoice?: boolean } | null
   request: Req; steps: Step[]; comments: Comment[]; documents: Doc[]; documents_hidden: boolean
   commitment: { description: string; agreed_total: number; currency: string; requested_so_far: number } | null
@@ -67,6 +69,14 @@ export default function RequestView({ id }: { id: string }) {
     if (x.ok) setNote('')
     await load(); setBusy(false)
   }
+  async function boardAct(action: 'approve' | 'hold' | 'reject' | 'ask_info') {
+    if (action === 'reject' && !window.confirm('Reject this request? The requester will have to raise a new one.')) return
+    setBusy(true)
+    const x = await api(`/api/finance/requests/${id}/board`, 'POST', { action, comment: note })
+    say(x.ok ? { approve: 'Approved.', hold: 'Put on hold.', reject: 'Rejected.', ask_info: 'Question sent to the requester.' }[action] : x.error || 'Failed', x.ok ? 'success' : 'error')
+    if (x.ok) setNote('')
+    await load(); setBusy(false)
+  }
   const voidDoc = (doc: Doc) => { if (window.confirm(`Remove ${doc.file_name}? It stays in the record but disappears from this list.`)) act(() => api(`/api/finance/requests/${id}/documents`, 'PATCH', { document_id: doc.id }), 'File removed.') }
 
   const cell = (k: string, v: React.ReactNode) => <div style={{ minWidth: 160 }}><div style={{ fontSize: 11, color: 'var(--ink3)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.4 }}>{k}</div><div style={{ fontSize: 14, marginTop: 2 }}>{v}</div></div>
@@ -118,6 +128,21 @@ export default function RequestView({ id }: { id: string }) {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {d.board && (
+        <div style={{ ...box, borderColor: 'var(--amber-border)' }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>Board decision</div>
+          {r.status === 'approved' && <div style={{ fontSize: 12, color: 'var(--ink3)', marginBottom: 8 }}>Already approved. You can still put it on hold, reject it or ask a question until it is paid.</div>}
+          {d.board.why && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 8 }}>{d.board.why}</div>}
+          <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="Comment (needed for hold, reject or a question)" style={{ ...inputStyle, width: '100%', marginBottom: 8, resize: 'vertical' }} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {d.board.approve && <button disabled={busy} onClick={() => boardAct('approve')} className="tbtn tbtn-teal">{r.status === 'on_hold' ? 'Release and approve' : 'Approve'}</button>}
+            {d.board.hold && <button disabled={busy} onClick={() => boardAct('hold')} style={smallBtn}>Hold</button>}
+            {d.board.ask_info && <button disabled={busy} onClick={() => boardAct('ask_info')} style={smallBtn}>Ask for more information</button>}
+            {d.board.reject && <button disabled={busy} onClick={() => boardAct('reject')} style={{ ...smallBtn, color: 'var(--red)' }}>Reject</button>}
+          </div>
         </div>
       )}
 
