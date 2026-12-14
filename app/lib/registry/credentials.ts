@@ -289,6 +289,16 @@ export const CREDENTIALS: Credential[] = [
 
   /* ── CRM, social & marketing ──────────────────────────────────────── */
   {
+    id: 'google-ads-reporting', platform: 'Google Ads — read-only reporting (OAuth client + grant)', group: 'CRM, social & marketing',
+    what: 'Website Admin > Ads & campaigns: budgets, campaign status, keywords and search terms via the Google Ads API (reports only, no changes). The OAuth client ID/secret and the refresh token are stored encrypted in the DB (Global Integration Secrets: google_ads_oauth_client_id, google_ads_oauth_client_secret, google_ads_refresh_token); no env var.',
+    vars: [], stores: ['database'],
+    consoleUrl: 'https://console.cloud.google.com/google/ads-apis/overview?project=dfs-daily-summary',
+    login: 'Google Cloud project dfs-daily-summary (owner digital@tresconglobal.com) holds the Google Ads API access level (Explorer, granted 2026-12-14; developer tokens were retired Sept 2026). The grant is made by digital@tresconglobal.com, which owns the Trescon manager account 858-813-1591 (login-customer-id).',
+    rotate: 'Cloud console > APIs & Services > Credentials (project dfs-daily-summary): create a new OAuth client, paste it in Website Admin > Ads & campaigns, then Connect Google Ads again (revoke the old grant at myaccount.google.com/permissions).',
+    mode: 'old-stays',
+    note: 'The OAuth client must be created in dfs-daily-summary with redirect URI https://eventpilot.tresconglobal.com/api/admin/google-ads/callback (+ http://localhost:3000/...). Explorer allows 2,880 production operations a day; Basic needs brand verification of the project. If the consent screen is in Testing mode the refresh token expires after 7 days.',
+  },
+  {
     id: 'youtube-oauth', platform: 'YouTube — OAuth client + connected channels', group: 'CRM, social & marketing',
     what: 'Session-video upload to YouTube. The Google OAuth client ID/secret are pasted at Admin → Settings → Global Integrations (stored encrypted in the DB, no env var); each connected channel stores its own encrypted refresh token in youtube_connections. Each event picks its channel on its Integrations page.',
     vars: [], stores: ['database'],

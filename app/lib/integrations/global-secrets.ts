@@ -14,6 +14,9 @@ export const GLOBAL_SECRET_IDS = {
   hubspotDfsSummaryKey: 'hubspot_dfs_summary_key',   // read-only contacts key for the Website Admin daily summary
   youtubeOauthClientId: 'youtube_oauth_client_id',
   youtubeOauthClientSecret: 'youtube_oauth_client_secret',
+  googleAdsOauthClientId: 'google_ads_oauth_client_id',          // OAuth client in Cloud project dfs-daily-summary (where Google Ads API access is granted)
+  googleAdsOauthClientSecret: 'google_ads_oauth_client_secret',
+  googleAdsRefreshToken: 'google_ads_refresh_token',            // read-only (adwords scope) grant by digital@tresconglobal.com
 } as const
 
 export async function getGlobalSecret(id: string): Promise<string | null> {
