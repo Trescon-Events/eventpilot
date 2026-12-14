@@ -4186,3 +4186,7 @@ Upload (R2 multipart, resumable) -> session match from the file name -> worker: 
 
 ### Sandbox sign-in for the Finance test project (Dec 2026)
 Added `app/lib/access/sandbox.ts`, `app/api/auth/sandbox/{personas,login}/route.ts` and a test-only picker on `/login`. On only when `EVENTPILOT_SANDBOX=1` AND the database is not the live project AND the site URL is not the live domain; only `@example.invalid` people; never super-admin. Checked: all six on/off combinations of the guard, and both routes return 404 against the live database with the flag on. Not yet exercised end to end (needs the `eventpilot-test` project).
+
+
+### Fouzan handover: pipeline + sync permission (14 Dec 2026)
+`pr-safety-summary.{yml,js}` now pick the Safe folders by author (Khalifa: Task Manager; Fouzan: finance folders + `supabase/finance_portal_*.sql`). Fouzan's GitHub username is NOT known yet: placeholder `fouzan-github-login-pending` in both files. `dev-approvals-access.ts`: fouzan@ added to VIEW_ONLY_EMAILS. `/api/staff-portal-sync` now also allows `tool_grants.staff_portal_sync === true` (read from DB each call) and has a GET for showing the button; granted to Fouzan on live (his tool_grants row only). Button on `/finance` Overview. Checked: Fouzan allowed (GET true, POST reaches the sync), Isaac (Finance dept, no grant) gets 403.

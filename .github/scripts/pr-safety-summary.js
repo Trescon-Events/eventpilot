@@ -23,11 +23,27 @@ if (!GITHUB_TOKEN || !REPO || !PR_NUMBER || !BASE_REF) {
   process.exit(1)
 }
 
-// Changes confined to these prefixes are the SAFE case.
-const ISOLATED_PREFIXES = [
-  'app/admin/task-manager/',
-  'app/api/task-manager/',
-]
+// Changes confined to the author's own area are the SAFE case. The area depends
+// on who opened the PR (Finance Portal handover, Dec 2026). Unknown authors fall
+// back to the Task Manager profile, which was the only profile before.
+// FOUZAN_LOGIN is a placeholder until his GitHub username is known — keep it in
+// step with the same value in .github/workflows/pr-safety-summary.yml.
+const FOUZAN_LOGIN = 'fouzan-github-login-pending'
+const PROFILES = {
+  'khalifa-branding': {
+    label: 'Task Manager',
+    prefixes: ['app/admin/task-manager/', 'app/api/task-manager/'],
+    patterns: [],
+  },
+  [FOUZAN_LOGIN]: {
+    label: 'Finance Portal',
+    prefixes: ['app/finance/', 'app/api/finance/', 'app/lib/finance-portal/'],
+    patterns: [/^supabase\/finance_portal_[^/]+\.sql$/],
+  },
+}
+const PROFILE = PROFILES[PR_AUTHOR] || PROFILES['khalifa-branding']
+const ISOLATED_PREFIXES = PROFILE.prefixes
+const isIsolated = f => PROFILE.prefixes.some(p => f.startsWith(p)) || PROFILE.patterns.some(r => r.test(f))
 
 // Human-readable labels for anything outside the isolated paths, checked in order.
 const AREA_LABELS = [
@@ -64,17 +80,17 @@ async function main() {
   // small/scoped PRs and keeps the webhook payload well under any size limit.
   const diffPatch = run(`git diff origin/${BASE_REF}...HEAD -- . ':!package-lock.json'`).slice(0, 12000)
 
-  const outsideIsolated = changedFiles.filter(f => !ISOLATED_PREFIXES.some(p => f.startsWith(p)))
+  const outsideIsolated = changedFiles.filter(f => !isIsolated(f))
 
   const areasTouched = outsideIsolated.length
     ? [...new Set(outsideIsolated.map(labelFor))]
-    : ['Task Manager module only']
+    : [`${PROFILE.label} module only`]
 
   const verdict = outsideIsolated.length === 0 ? 'SAFE' : 'REVIEW_CLOSELY'
-  const badge = verdict === 'SAFE' ? '🟢 SAFE — isolated to Task Manager' : '🟡 REVIEW CLOSELY'
+  const badge = verdict === 'SAFE' ? `🟢 SAFE — isolated to ${PROFILE.label}` : '🟡 REVIEW CLOSELY'
   const verdictReason = verdict === 'SAFE'
-    ? 'Every changed file is inside the Task Manager module.'
-    : `Touches files outside the Task Manager module: ${outsideIsolated.slice(0, 10).join(', ')}${outsideIsolated.length > 10 ? '…' : ''}`
+    ? `Every changed file is inside the ${PROFILE.label} module.`
+    : `Touches files outside the ${PROFILE.label} module: ${outsideIsolated.slice(0, 10).join(', ')}${outsideIsolated.length > 10 ? '…' : ''}`
 
   const summary = `${changedFiles.length} file${changedFiles.length === 1 ? '' : 's'} changed (${shortstat || 'no line-count data'}).`
 

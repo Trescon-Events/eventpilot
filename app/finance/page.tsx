@@ -32,6 +32,17 @@ export default function FinanceOverviewPage() {
   const [denied, setDenied] = useState(false)
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
   useEffect(() => { api('/api/finance/overview').then(r => { if (r.ok) setD(r.data); else setDenied(true) }) }, [])
+  // Staff Portal sync button: only for people the server says may press it (admin, HR, or the sync-only grant).
+  const [canSync, setCanSync] = useState(false)
+  const [syncMsg, setSyncMsg] = useState('')
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
+  useEffect(() => { fetch('/api/staff-portal-sync').then(r => r.ok ? r.json() : null).then(j => setCanSync(!!j?.allowed)).catch(() => {}) }, [])
+  async function runSync() {
+    setSyncMsg('Syncing…')
+    const r = await fetch('/api/staff-portal-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    const j = await r.json().catch(() => ({}))
+    setSyncMsg(r.ok && !j.error ? (j.message ?? 'Sync finished.') : (j.error ?? 'Sync failed'))
+  }
   return (
     <div style={{ minHeight: '100vh', background: 'var(--surface)', fontFamily: 'var(--font-manrope), sans-serif' }}>
       <PageHeader eyebrow="Finance Portal" title="Overview" />
@@ -39,6 +50,13 @@ export default function FinanceOverviewPage() {
         {denied && (
           <div style={{ ...box, fontSize: 14, color: 'var(--ink2)' }}>
             Raise a payment request, or see where yours are, from the menu on the left. <Link href="/finance/requests/new" style={{ color: 'var(--info)', fontWeight: 700 }}>New request</Link> · <Link href="/finance/requests" style={{ color: 'var(--info)', fontWeight: 700 }}>My requests</Link>
+          </div>
+        )}
+        {canSync && (
+          <div style={{ ...box, marginBottom: 14, fontSize: 13, color: 'var(--ink2)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1 }}>Pull the latest people and events from the Staff Portal.</span>
+            <button onClick={runSync} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card)', fontWeight: 700, cursor: 'pointer' }}>Sync from Staff Portal</button>
+            {syncMsg && <span style={{ width: '100%', color: 'var(--ink3)' }}>{syncMsg}</span>}
           </div>
         )}
         {!d && !denied && <div style={{ color: 'var(--ink3)' }}>Loading…</div>}
