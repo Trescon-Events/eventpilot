@@ -308,6 +308,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'old-stays',
   },
   {
+    id: 'hubspot-dfs-summary', platform: 'HubSpot — DFS daily summary read-only key', group: 'CRM, social & marketing',
+    what: 'Read-only HubSpot service key ("DFS daily summary (read only)": contacts read, contact schema read, lists read) used by Website Admin > Daily summary. The portal is shared with Magure, so every query is limited to DFS-tagged contacts. Saved ENCRYPTED in the database from the Daily summary tab (Global Integration Secret hubspot_dfs_summary_key); HUBSPOT_DFS_SUMMARY_KEY is only a local-dev fallback.',
+    vars: ['HUBSPOT_DFS_SUMMARY_KEY'], stores: ['database'],
+    consoleUrl: 'https://app.hubspot.com/service-keys/2953901',
+    login: 'confirm',
+    rotate: 'Service key → Rotate → "expire this key later", then paste the new value in Website Admin > Daily summary > HubSpot key.',
+    mode: 'old-stays',
+  },
+  {
     id: 'hubspot-forms', platform: 'HubSpot — Forms service key', group: 'CRM, social & marketing',
     what: 'Forms integration (service key "EventPilot-Forms").',
     vars: ['HUBSPOT_API_KEY', 'HUBSPOT_PORTAL_ID'], stores: ['railway'],

@@ -1,0 +1,161 @@
+import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
+import { ga4Context, report } from './visit-alerts'
+
+/* DFS daily summary email, moved here from the paused Cloudflare Worker. Two sources: HubSpot (contacts that are clearly DFS; the portal is SHARED with Magure and other Trescon brands, so every
+   query is restricted to DFS markers) and Google Analytics 4 (this site's hostname only). Read-only on both. Wording and figures are a DRAFT until Madhu approves; sending is OFF until an approver
+   switches it on. A source that fails is left out of the email and reported, so one outage never blocks the other figures. */
+
+export type SummarySettings = {
+  enabled: boolean
+  recipients: string[]
+  send_time_dubai: string      // HH:MM, Dubai time (UTC+4, no DST)
+  subject_prefix: string
+  figures: Record<FigureKey, boolean>
+}
+export const FIGURE_KEYS = ['newContacts', 'forms', 'visitors', 'totals', 'industry', 'country', 'seniority', 'visits', 'leads', 'sources', 'pages', 'countries'] as const
+export type FigureKey = (typeof FIGURE_KEYS)[number]
+export const FIGURE_LABELS: Record<FigureKey, string> = {
+  newContacts: 'New DFS contacts', forms: 'Contacts who submitted a form', visitors: 'Known contacts who visited the site', totals: 'DFS contacts in HubSpot (total)',
+  industry: 'New contacts by industry', country: 'New contacts by country', seniority: 'New contacts by seniority',
+  visits: 'Website visits and people', leads: 'Form leads on the website', sources: 'Where visitors came from', pages: 'Most viewed pages', countries: 'Visitors by country',
+}
+export const DEFAULT_SUMMARY: SummarySettings = {
+  enabled: false, recipients: [], send_time_dubai: '08:00', subject_prefix: 'DFS daily summary',
+  figures: Object.fromEntries(FIGURE_KEYS.map(k => [k, true])) as Record<FigureKey, boolean>,
+}
+const emailOk = (e: unknown): e is string => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim())
+
+export function validateSummary(input: unknown): { ok: true; value: SummarySettings } | { ok: false; error: string } {
+  const i = input as Partial<SummarySettings> | null
+  if (!i || typeof i !== 'object') return { ok: false, error: 'Settings missing.' }
+  if (!Array.isArray(i.recipients) || i.recipients.length > 20 || !i.recipients.every(emailOk)) return { ok: false, error: 'Recipients must be up to 20 valid email addresses.' }
+  const recipients = [...new Set(i.recipients.map(e => e.trim().toLowerCase()))]
+  if (i.enabled && recipients.length === 0) return { ok: false, error: 'Add at least one recipient before switching the daily email on.' }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(i.send_time_dubai ?? ''))) return { ok: false, error: 'Send time must look like 08:00.' }
+  const subject = String(i.subject_prefix ?? DEFAULT_SUMMARY.subject_prefix).replace(/[\r\n<>]/g, ' ').trim().slice(0, 60) || DEFAULT_SUMMARY.subject_prefix
+  const figures = Object.fromEntries(FIGURE_KEYS.map(k => [k, !!i.figures?.[k]])) as Record<FigureKey, boolean>
+  return { ok: true, value: { enabled: !!i.enabled, recipients, send_time_dubai: String(i.send_time_dubai), subject_prefix: subject, figures } }
+}
+
+/* ------------------------------------------------------------------ HubSpot */
+const HS = 'https://api.hubapi.com'
+const INDUSTRY_PROPS = ['industry_sector_l1', 'industry_field', 'industry_sector_sf']   // enriched L1 first, then the older form fields
+type Filter = { propertyName: string; operator: string; value?: string }
+const DFS_GROUPS: { filters: Filter[] }[] = [
+  { filters: [{ propertyName: 'form_event_brand', operator: 'EQ', value: 'Dubai FinTech Summit' }] },
+  { filters: [{ propertyName: 'events_consented', operator: 'CONTAINS_TOKEN', value: 'Dubai FinTech Summit' }] },
+  { filters: [{ propertyName: 'dfs_website_pages_last_30_days', operator: 'GTE', value: '1' }] },
+]
+const withFilter = (extra: Filter[]) => DFS_GROUPS.map(g => ({ filters: [...g.filters, ...extra] }))
+type Contact = { properties: Record<string, string | null> }
+type Tally = { name: string; count: number }[]
+
+export async function hubspotKey(): Promise<string | null> {
+  return (await getGlobalSecret(GLOBAL_SECRET_IDS.hubspotDfsSummaryKey)) || process.env.HUBSPOT_DFS_SUMMARY_KEY || null
+}
+async function hsSearch(key: string, body: object): Promise<{ total: number; results: Contact[]; paging?: { next?: { after: string } } }> {
+  const r = await fetch(`${HS}/crm/v3/objects/contacts/search`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!r.ok) throw new Error(`HubSpot search failed (HTTP ${r.status})`)
+  return r.json()
+}
+function tally(rows: Contact[], keys: string[]): Tally {
+  const m: Record<string, number> = {}
+  for (const r of rows) { const v = keys.map(k => (r.properties[k] ?? '').trim()).find(Boolean) || 'Not provided'; m[v] = (m[v] ?? 0) + 1 }
+  return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))
+}
+export type HubspotFigures = { total: number; newContacts: number; formSubmitters: number; knownVisitors: number; byIndustry: Tally; byCountry: Tally; bySeniority: Tally }
+export async function hubspotFigures(key: string, sinceMs: number): Promise<HubspotFigures> {
+  const since = String(sinceMs)
+  const total = (await hsSearch(key, { filterGroups: DFS_GROUPS, limit: 1 })).total
+  const props = [...INDUSTRY_PROPS, 'country', 'hs_seniority', 'createdate']
+  const created: Contact[] = []; let after: string | undefined
+  do {
+    const d = await hsSearch(key, { filterGroups: withFilter([{ propertyName: 'createdate', operator: 'GTE', value: since }]), properties: props, limit: 100, ...(after ? { after } : {}) })
+    created.push(...d.results); after = d.paging?.next?.after
+  } while (after && created.length < 2000)
+  const converted = await hsSearch(key, { filterGroups: withFilter([{ propertyName: 'recent_conversion_date', operator: 'GTE', value: since }]), limit: 1 })
+  const active = await hsSearch(key, { filterGroups: [{ filters: [{ propertyName: 'dfs_website_pages_last_30_days', operator: 'GTE', value: '1' }, { propertyName: 'hs_analytics_last_visit_timestamp', operator: 'GTE', value: since }] }], limit: 1 })
+  return { total, newContacts: created.length, formSubmitters: converted.total, knownVisitors: active.total, byIndustry: tally(created, INDUSTRY_PROPS), byCountry: tally(created, ['country']), bySeniority: tally(created, ['hs_seniority']) }
+}
+
+/* ------------------------------------------------------------------ Google Analytics */
+export type Ga4Figures = { host: string; sessions: number; users: number; newUsers: number; leads: number; sources: Tally; pages: Tally; countries: Tally }
+export async function ga4Figures(eventId: string): Promise<Ga4Figures | { error: string }> {
+  const ctx = await ga4Context(eventId)
+  if ('error' in ctx) return ctx
+  const { token, property, host, hostFilter } = ctx
+  const range = [{ startDate: 'yesterday', endDate: 'yesterday' }]
+  const top = (dim: string, metric: string) => report(token, property, { dateRanges: range, dimensions: [{ name: dim }], metrics: [{ name: metric }], dimensionFilter: hostFilter, orderBys: [{ metric: { metricName: metric }, desc: true }], limit: 5 })
+  const asTally = (d: Awaited<ReturnType<typeof report>>): Tally => (d.rows ?? []).map(r => ({ name: r.dimensionValues[0].value || '(not set)', count: Number(r.metricValues[0].value) }))
+  try {
+    const [t, lead, src, pg, geo] = await Promise.all([
+      report(token, property, { dateRanges: range, metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'newUsers' }], dimensionFilter: hostFilter }),
+      report(token, property, { dateRanges: range, metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [hostFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } } }),
+      top('sessionDefaultChannelGroup', 'sessions'), top('pagePath', 'screenPageViews'), top('country', 'sessions'),
+    ])
+    const m = t.rows?.[0]?.metricValues ?? []
+    return { host, sessions: Number(m[0]?.value ?? 0), users: Number(m[1]?.value ?? 0), newUsers: Number(m[2]?.value ?? 0), leads: Number(lead.rows?.[0]?.metricValues?.[0]?.value ?? 0), sources: asTally(src), pages: asTally(pg), countries: asTally(geo) }
+  } catch (e) { return { error: e instanceof Error ? e.message : 'Could not read Google Analytics.' } }
+}
+
+/* ------------------------------------------------------------------ the email */
+/* eslint-disable no-restricted-syntax -- email HTML: mail clients cannot read CSS custom properties, literal colours are required (same as app/lib/email/render-template.ts) */
+const esc = (s: unknown) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
+const table = (title: string, rows: Tally, unit = '') =>
+  `<h3 style="margin:22px 0 6px;font-size:15px;color:#1b2a41">${esc(title)}</h3>` + (rows.length
+    ? `<table cellpadding="6" style="border-collapse:collapse;font-size:14px;min-width:260px">${rows.slice(0, 8).map(r => `<tr><td style="border-bottom:1px solid #e5e7eb">${esc(r.name)}</td><td style="border-bottom:1px solid #e5e7eb;text-align:right"><b>${r.count}</b>${unit}</td></tr>`).join('')}</table>`
+    : '<p style="margin:0;color:#6b7280;font-size:14px">None</p>')
+const line = (label: string, value: number | string) => `<tr><td style="padding:6px 16px 6px 0">${esc(label)}</td><td style="text-align:right"><b style="font-size:18px">${esc(value)}</b></td></tr>`
+
+export type Built = { subject: string; html: string; problems: string[]; hubspot: HubspotFigures | null; ga4: Ga4Figures | null }
+export async function buildSummary(eventId: string, s: SummarySettings): Promise<Built> {
+  const problems: string[] = []
+  const f = s.figures
+  const wantsHs = f.newContacts || f.forms || f.visitors || f.totals || f.industry || f.country || f.seniority
+  const wantsGa = f.visits || f.leads || f.sources || f.pages || f.countries
+  let hubspot: HubspotFigures | null = null, ga4: Ga4Figures | null = null
+  if (wantsHs) {
+    const key = await hubspotKey()
+    if (!key) problems.push('HubSpot: no read-only key has been saved yet, so contact figures are left out.')
+    else { try { hubspot = await hubspotFigures(key, Date.now() - 24 * 3600e3) } catch (e) { problems.push(`HubSpot: ${e instanceof Error ? e.message : 'failed'}; contact figures are left out.`) } }
+  }
+  if (wantsGa) {
+    const g = await ga4Figures(eventId)
+    if ('error' in g) problems.push(`Google Analytics: ${g.error} Website figures are left out.`); else ga4 = g
+  }
+  const parts: string[] = []
+  if (hubspot) {
+    const top: string[] = []
+    if (f.newContacts) top.push(line('New DFS contacts', hubspot.newContacts))
+    if (f.forms) top.push(line('Contacts who submitted a form', hubspot.formSubmitters))
+    if (f.visitors) top.push(line('Known contacts who visited the site', hubspot.knownVisitors))
+    if (f.totals) top.push(line('DFS contacts in HubSpot (total)', hubspot.total))
+    if (top.length) parts.push(`<table style="font-size:15px;margin-top:8px">${top.join('')}</table>`)
+    if (f.industry) parts.push(table('New contacts by industry', hubspot.byIndustry))
+    if (f.country) parts.push(table('New contacts by country', hubspot.byCountry))
+    if (f.seniority) parts.push(table('New contacts by seniority', hubspot.bySeniority))
+  }
+  if (ga4) {
+    const top: string[] = []
+    if (f.visits) { top.push(line('Website visits yesterday', ga4.sessions)); top.push(line('People who visited', ga4.users)); top.push(line('...of them new', ga4.newUsers)) }
+    if (f.leads) top.push(line('Form leads on the website', ga4.leads))
+    if (top.length) parts.push(`<h3 style="margin:22px 0 6px;font-size:15px;color:#1b2a41">Website (${esc(ga4.host)}, yesterday)</h3><table style="font-size:15px">${top.join('')}</table>`)
+    if (f.sources) parts.push(table('Where visitors came from', ga4.sources))
+    if (f.pages) parts.push(table('Most viewed pages', ga4.pages))
+    if (f.countries) parts.push(table('Visitors by country', ga4.countries))
+  }
+  const dubai = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')
+  const notes = ['Website figures come from Google Analytics and only count visitors who accepted cookies, so they are lower than real traffic.',
+    'Contact figures: the last 24 hours. Only contacts clearly tagged as Dubai FinTech Summit are counted. Industry comes from enrichment where available; "Not provided" means the person was not asked or has not been enriched yet.']
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:620px;margin:0 auto;padding:16px">
+<h2 style="margin:0 0 2px;color:#1b2a41">Dubai FinTech Summit: daily summary</h2>
+<p style="margin:0 0 12px;color:#6b7280;font-size:13px">To ${esc(dubai)} Dubai time</p>
+${parts.length ? parts.join('\n') : '<p>No figures are available right now.</p>'}
+${problems.length ? `<p style="margin:18px 0 0;padding:10px;background:#fef3c7;font-size:13px">${problems.map(esc).join('<br>')}</p>` : ''}
+<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 8px">
+<p style="color:#6b7280;font-size:12px;line-height:1.5">${notes.map(esc).join('<br>')}</p>
+</body></html>`
+  const n = hubspot?.newContacts
+  return { subject: `${s.subject_prefix}${n === undefined ? '' : `: ${n} new contact${n === 1 ? '' : 's'}`}`, html, problems, hubspot, ga4 }
+}
+/* eslint-enable no-restricted-syntax */

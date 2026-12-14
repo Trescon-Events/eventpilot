@@ -36,14 +36,14 @@ export function validateAlerts(input: unknown): { ok: true; value: VisitAlerts }
 export type Day = { date: string; sessions: number; leads: number }
 export type Daily = { days: Day[]; host: string; leadEvent: string } | { error: string }
 
-async function report(token: string, property: string, body: object) {
+export async function report(token: string, property: string, body: object) {
   const r = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${property}:runReport`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e?.error?.message ?? `GA4 error (HTTP ${r.status})`) }
   return await r.json() as { rows?: { dimensionValues: { value: string }[]; metricValues: { value: string }[] }[] }
 }
 
-/** Last 29 complete days (yesterday back), this site's hostname only. */
-export async function fetchDaily(eventId: string, leadEvent: string): Promise<Daily> {
+/** Shared by the visit alerts and the daily summary: this site's GA4 property, hostname and a service-account token (or the reason it is not available). */
+export async function ga4Context(eventId: string): Promise<{ token: string; property: string; host: string; hostFilter: object } | { error: string }> {
   const { data: site } = await supabaseAdmin.from('event_sites').select('id, live_url').eq('event_id', eventId).maybeSingle()
   if (!site) return { error: 'This event has no registered website.' }
   const { data: conn } = await supabaseAdmin.from('site_connections').select('property_ref').eq('site_id', site.id).eq('provider', 'ga4').maybeSingle()
@@ -51,7 +51,15 @@ export async function fetchDaily(eventId: string, leadEvent: string): Promise<Da
   let host = ''; try { host = new URL(site.live_url as string).hostname.replace(/^www\./, '') } catch { return { error: 'No live web address registered.' } }
   const token = await getGoogleServiceAccountToken()
   if (!token) return { error: 'The Google connection is not configured on the server.' }
-  const hostFilter = { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: host } } }
+  return { token, property: conn.property_ref as string, host, hostFilter: { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: host } } } }
+}
+
+/** Last 29 complete days (yesterday back), this site's hostname only. */
+export async function fetchDaily(eventId: string, leadEvent: string): Promise<Daily> {
+  const ctx = await ga4Context(eventId)
+  if ('error' in ctx) return ctx
+  const { token, host, hostFilter } = ctx
+  const conn = { property_ref: ctx.property }
   const range = [{ startDate: '29daysAgo', endDate: 'yesterday' }]
   try {
     const [s, l] = await Promise.all([

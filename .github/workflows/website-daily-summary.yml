@@ -1,0 +1,20 @@
+name: Website daily summary (every 30 minutes)
+
+# Calls /api/cron/website-daily-summary. The endpoint sends each site's daily summary email at most once a day, at or after the send time chosen in Website Admin > Daily summary (Dubai time),
+# and only for sites where an approver switched it on. Uses the Railway direct URL (the primary host is behind Cloudflare, which challenges GitHub Actions IPs).
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call daily-summary endpoint
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/website-daily-summary"

@@ -11,6 +11,7 @@ import { encryptToken, decryptToken } from '@/app/lib/security/token-crypto'
 
 export const GLOBAL_SECRET_IDS = {
   hubspotCrmServiceKey: 'hubspot_crm_service_key',
+  hubspotDfsSummaryKey: 'hubspot_dfs_summary_key',   // read-only contacts key for the Website Admin daily summary
   youtubeOauthClientId: 'youtube_oauth_client_id',
   youtubeOauthClientSecret: 'youtube_oauth_client_secret',
 } as const

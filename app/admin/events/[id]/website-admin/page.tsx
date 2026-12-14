@@ -5,6 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 import SeoPanel from './SeoPanel'
 import TrackingPanel from './TrackingPanel'
 import VisitAlertsPanel from './VisitAlertsPanel'
+import DailySummaryPanel from './DailySummaryPanel'
 import ContentCheck from './ContentCheck'
 import Recipients from './Recipients'
 
@@ -20,7 +21,7 @@ type Person = { id: string; name: string; email: string; department: string | nu
 type Audit = { id: number; actor_name: string | null; action: string; target_type: string | null; target_id: string | null; note: string | null; created_at: string }
 type Version = { id: string; kind: string; note: string | null; status: string; created_at: string; published_at: string | null; restored_from: string | null }
 
-const TABS = ['Overview', 'SEO', 'Tracking', 'Traffic alerts', 'Content check', 'Access', 'Activity', 'History'] as const
+const TABS = ['Overview', 'SEO', 'Tracking', 'Traffic alerts', 'Daily summary', 'Content check', 'Access', 'Activity', 'History'] as const
 const statusColor = (s: string) => s === 'pass' || s === 'verified' || s === 'published' ? 'teal' : s === 'fail' || s === 'error' || s === 'rejected' ? 'red' : s === 'warn' || s === 'pending' || s === 'connected_unverified' ? 'amber' : 'grey'
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const label = (s: string) => s.replace(/_/g, ' ')
@@ -121,6 +122,7 @@ export default function WebsiteAdminPage({ params }: { params: Promise<{ id: str
         {tab === 'SEO' && <SeoPanel eventId={eventId} />}
         {tab === 'Tracking' && <TrackingPanel eventId={eventId} />}
         {tab === 'Traffic alerts' && <VisitAlertsPanel eventId={eventId} />}
+        {tab === 'Daily summary' && <DailySummaryPanel eventId={eventId} />}
         {tab === 'Content check' && <ContentCheck eventId={eventId} />}
 
         {tab === 'Access' && (
