@@ -1,4 +1,6 @@
 'use client'
+// event-dates: project-dates-ok — shows the Staff Portal project span next to each event as a label only
+
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'

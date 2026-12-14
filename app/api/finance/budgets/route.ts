@@ -1,3 +1,4 @@
+// event-dates: project-dates-ok — finance lists events by their Staff Portal project span (a label for picking an event), not to decide which days the event runs
 /**
  * /api/finance/budgets — Release 1b budgets (PRD 3.6).
  *

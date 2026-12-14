@@ -1,3 +1,4 @@
+// event-dates: project-dates-ok — finance lists events by their Staff Portal project span (a label for picking an event), not to decide which days the event runs
 /** GET /api/finance/events — a light list of events (id, name, dates) for pickers: the request form and approval rules. Any signed-in staff. */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
