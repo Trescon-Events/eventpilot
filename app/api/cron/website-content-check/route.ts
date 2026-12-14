@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     out[eventId] = `${r.pages} pages, ${r.rechecked} re-checked, ${r.newCount} new`
     if (!fresh.length) continue
     const lines = fresh.slice(0, 12).map(p => `${p.path}: ${p.isNew.slice(0, 3).map(f => `${f.message} ("${f.match}")`).join('; ')}`)
-    const link = `/admin/events/${eventId}/website-admin`
+    const link = `/admin/websites/${eventId}`
     await notifyWebsiteAdmins(eventId, {
       subject: `Website content: ${r.newCount} new guideline issue(s)`,
       html: `<p>The daily website check found <b>${r.newCount}</b> new guideline issue(s) on ${fresh.length} page(s). These are warnings; nothing was changed on the site.</p><ul>${lines.map(l => `<li>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`).join('')}</ul><p>Open Website Admin &gt; Content check to see everything.</p>`,
@@ -58,7 +58,7 @@ async function trackingDrift(eventId: string): Promise<string> {
     await notifyWebsiteAdmins(eventId, {
       subject: `Website tracking: ${fresh.length} tag(s) not on the approved list`,
       html: `<p>The daily check found tracking on the website that is <b>not on the approved list</b>:</p><ul>${list.map(l => `<li>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</li>`).join('')}</ul><p>If it is legitimate, add it under Website &gt; Tracking; if not, it should be removed from Tag Manager. Nothing was changed on the site.</p>`,
-      bellTitle: 'Website tracking: unapproved tag', bellBody: `${fresh.length} tag(s) are not on the approved list. Open Tracking.`, link: `/admin/events/${eventId}/website-admin`,
+      bellTitle: 'Website tracking: unapproved tag', bellBody: `${fresh.length} tag(s) are not on the approved list. Open Tracking.`, link: `/admin/websites/${eventId}`,
     })
   }
   return `${scan.found.length} found, ${bad.length} not approved, ${fresh.length} new`
@@ -81,7 +81,7 @@ async function visitCheck(eventId: string): Promise<string> {
   await notifyWebsiteAdmins(eventId, {
     subject: `Website visits: ${ev.alerts.length} alert(s) for ${d.host}`,
     html: `<p>Yesterday's figures for <b>${esc(d.host)}</b> crossed a threshold set in Website &gt; Traffic alerts:</p><ul>${ev.alerts.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul><p>Figures come from Google Analytics and only count visitors who accepted cookies. Nothing was changed on the site.</p>`,
-    bellTitle: 'Website visits: alert', bellBody: ev.alerts[0].text, link: `/admin/events/${eventId}/website-admin`,
+    bellTitle: 'Website visits: alert', bellBody: ev.alerts[0].text, link: `/admin/websites/${eventId}`,
   })
   return `${day}: ${ev.alerts.length} alert(s) sent`
 }

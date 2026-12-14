@@ -56,7 +56,7 @@ export type ModuleAccess =
   // "Tool Permissions" drawer (or a tool's own Settings→Access tab) grant a
   // specific person access without changing their role or department.
 
-export type ModuleHrefCtx = { staffId?: string; eventId?: string; umbrellaId?: string }
+export type ModuleHrefCtx = { staffId?: string; eventId?: string; umbrellaId?: string; siteId?: string }
 
 // Closed union, deliberately not `string` — only these five sections exist
 // in the new persistent sidebar as of 2026-08-17. Adding a 6th (e.g.
@@ -1253,14 +1253,31 @@ export function getModuleRegistry(): ModuleDef[] {
     },
     {
       key: 'website-admin', label: 'Website',
-      description: 'Manage this event\'s website: who approves publishing, what changed and when, and restore an earlier version. Tracking, banners, SEO and rosters are added here as they are built.',
+      description: 'The website this event belongs to, and whether this event is its current edition. The website itself is managed under Websites, outside any one event workspace.',
       icon: I.gear, color: '#009C89',
       href: ctx => `/admin/events/${ctx.eventId}/website-admin`,
       needsEvent: true,
       breadcrumbPattern: '/admin/events/:eventId/website-admin', breadcrumbParent: 'admin-event-workspace',
-      // Real gate is website-admin/layout.tsx (admin, this event's approver, or module_access 'website-admin'); the sidebar tile follows the module grant.
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'always' },
       sidebar: { section: 'events', parent: 'events', order: 7.2 },
+    },
+    {
+      key: 'websites', label: 'Websites',
+      description: 'Every website run through EventPilot (SEO, banners, tracking, alerts, daily summary, ads), managed outside any one event workspace and pointing at the edition it currently serves.',
+      icon: I.browser, color: '#009C89',
+      href: '/admin/websites',
+      breadcrumbPattern: '/admin/websites', breadcrumbParent: 'admin',
+      // Real gate is websites/[id]/layout.tsx (admin, this site's approver, or module_access 'website-admin'); the list only shows sites the person can open.
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      sidebar: { section: 'home', order: 9.6 },
+    },
+    {
+      key: 'website-workspace', label: 'Website',
+      description: 'One website: Overview and current edition, SEO, banners, ads, tracking, traffic alerts, daily summary, content check, access, activity and history.',
+      icon: I.browser, color: '#009C89',
+      href: ctx => `/admin/websites/${ctx.siteId}`,
+      breadcrumbPattern: '/admin/websites/:siteId', breadcrumbParent: 'websites',
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
     },
     {
       key: 'admin-event-integrations', label: 'Integrations',

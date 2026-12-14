@@ -23,17 +23,19 @@ export type Guard = {
 }
 
 export async function loadGuard(eventId: string): Promise<Guard | null> {
-  const g = await getEventGuidelines(eventId)
-  if (!g) return null
+  // eventId is the site's permanent anchor; the reference documents, rules and figures come from the edition the site currently serves (event_sites.current_event_id), never a concluded one.
   const { data: site } = await supabaseAdmin.from('event_sites').select('*').eq('event_id', eventId).maybeSingle()
+  const currentId = (site as { current_event_id?: string | null } | null)?.current_event_id ?? eventId
+  const g = await getEventGuidelines(currentId)
+  if (!g) return null
   const fallbackId = (site as { guidelines_fallback_event_id?: string | null } | null)?.guidelines_fallback_event_id ?? null
-  let src: EventGuidelines = g, srcId = eventId, usedFallback = false
+  let src: EventGuidelines = g, srcId = currentId, usedFallback = false
   const hasOwn = g.sections.some(s => s.source === 'event')
   if (!hasOwn && fallbackId) {
     const f = await getEventGuidelines(fallbackId)
     if (f && f.sections.length) { src = f; srcId = fallbackId; usedFallback = true }
   }
-  const [social, longForm, figures] = await Promise.all([resolveEffectiveRules(srcId, 'social'), resolveEffectiveRules(srcId, 'long_form'), figuresContextFor(eventId)])
+  const [social, longForm, figures] = await Promise.all([resolveEffectiveRules(srcId, 'social'), resolveEffectiveRules(srcId, 'long_form'), figuresContextFor(currentId)])
   return {
     eventId, eventName: g.event.name ?? 'the event',
     guidelinesText: src.sections.length ? renderGuidelinesMarkdown(src, ['style_guide', 'messaging', 'production_pack']) : '',
