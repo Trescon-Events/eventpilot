@@ -28,7 +28,7 @@ export function StatusChip({ status, label }: { status: string; label: string })
 export type Req = {
   id: string; ref: string; kind: string; status: string; status_label: string; stage: string; payment_kind: string; urgent: boolean; urgent_reason: string | null
   description: string; amount: number; currency: string; due_date: string; amount_usd: number | null; rate_exact: boolean | null
-  cost_kind: string; event_id: string | null; event_name: string | null; office_code: string | null
+  cost_kind: string; event_id: string | null; event_name: string | null; office_code: string | null; finance_office: string | null
   type_id: string; type_name: string | null; group_name: string | null; vendor_id: string | null; vendor_name: string | null; payee_name: string | null
   requested_by: string; requester_name: string | null; waiting_on_name: string | null; waiting_since: string | null; commitment_id: string | null; cancelled_reason: string | null; created_at: string
 }

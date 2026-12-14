@@ -23,7 +23,7 @@ async function addStep(requestId: string, step: Step, action: string, actorId: s
 }
 
 /** Move only if the request is still in the status we read. Returns false when someone else got there first. */
-async function move(r: RequestRow, patch: Record<string, unknown>): Promise<boolean> {
+export async function move(r: RequestRow, patch: Record<string, unknown>): Promise<boolean> {
   const { data, error } = await supabaseAdmin.from('fp_requests').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', r.id).eq('status', r.status).select('id')
   if (error) throw new Error(`Could not move the request: ${error.message}`)
   return (data?.length ?? 0) === 1
@@ -184,7 +184,7 @@ export async function sweepAutoMove(now = new Date(), afterDays = 2): Promise<{ 
 /* ── Board decisions (PRD 3.2) ──────────────────────────────────────────────────────────────── */
 export type BoardAction = 'approve' | 'hold' | 'reject' | 'ask_info'
 export interface BoardOptions { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string; needsInvoice?: boolean }
-const BOARD_OPEN = ['awaiting_board', 'approved', 'on_hold']
+const BOARD_OPEN = ['awaiting_board', 'approved', 'in_run', 'on_hold']
 
 /** What may THIS person do at the Board on THIS request right now? null = not a Board matter for them. */
 export async function boardOptions(ctx: FpContext, r: RequestRow): Promise<BoardOptions | null> {
@@ -194,17 +194,17 @@ export async function boardOptions(ctx: FpContext, r: RequestRow): Promise<Board
   const needsInvoice = !(await hasBoardDocument(r))
   return {
     // One approval is enough: once approved, other Board members have no Approve button. A hold can be released by approving.
-    approve: r.status !== 'approved' && !needsInvoice,
+    approve: r.status !== 'approved' && r.status !== 'in_run' && !needsInvoice,
     hold: r.status !== 'on_hold', reject: true, ask_info: true,
-    needsInvoice: needsInvoice && r.status !== 'approved',
-    why: needsInvoice && r.status !== 'approved' ? 'The invoice is not attached yet, so it cannot be approved. Ask the requester for it.' : undefined,
+    needsInvoice: needsInvoice && r.status !== 'approved' && r.status !== 'in_run',
+    why: needsInvoice && r.status !== 'approved' && r.status !== 'in_run' ? 'The invoice is not attached yet, so it cannot be approved. Ask the requester for it.' : undefined,
   }
 }
 
 export async function decideBoard(ctx: FpContext, r: RequestRow, action: BoardAction, comment: string): Promise<Result> {
   const opt = await boardOptions(ctx, r)
   if (!opt) return fail('Not found', 404)
-  if (!opt[action]) return fail(opt.why ?? (action === 'approve' && r.status === 'approved' ? 'Already approved' : 'You cannot do that on this request'), r.status === 'approved' && action === 'approve' ? 409 : 403)
+  if (!opt[action]) return fail(opt.why ?? (action === 'approve' && (r.status === 'approved' || r.status === 'in_run') ? 'Already approved' : 'You cannot do that on this request'), (r.status === 'approved' || r.status === 'in_run') && action === 'approve' ? 409 : 403)
   const text = comment.trim().slice(0, 1000)
   if (action !== 'approve' && text.length < 3) return fail(action === 'hold' ? 'Say why it is on hold' : action === 'reject' ? 'Give a reason for rejecting' : 'Say what you need to know')
   const now = new Date().toISOString()

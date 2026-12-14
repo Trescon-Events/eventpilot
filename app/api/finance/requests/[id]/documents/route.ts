@@ -11,14 +11,11 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can, isUuid } from '@/app/lib/finance-portal/access'
 import { loadRequest, DOC_KINDS } from '@/app/lib/finance-portal/requests'
 import { logAudit } from '@/app/lib/finance-portal/audit'
+import { MAX_BYTES, MIME, safeName } from '@/app/lib/finance-portal/files'
 import { azureConfigured, azureUpload, azureDelete } from '@/app/lib/storage/azure-blob'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
-const MAX_BYTES = 15 * 1024 * 1024
-const MIME = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'text/csv',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'message/rfc822'])
-const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.\- ]+/g, '').trim().replace(/\s+/g, '_').slice(-80) || 'file'
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const a = await requireFp(req)

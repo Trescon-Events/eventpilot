@@ -34,11 +34,17 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     ])
     if (c.data) commitment = { ...c.data, agreed_total: Number(c.data.agreed_total), requested_so_far: (used.data ?? []).reduce((s, x) => s + Number(x.amount), 0) }
   }
+  let payment = null
+  if (row.status === 'paid') {
+    const { data: p } = await supabaseAdmin.from('fp_payments').select('amount_paid, currency, paid_date, bank_reference, rate_to_usd, outside_run, proof_document_id, payer:paid_by(name)').eq('request_id', row.id).maybeSingle()
+    if (p) { const pr = p.payer as { name: string } | { name: string }[] | null; payment = { ...p, payer: (Array.isArray(pr) ? pr[0]?.name : pr?.name) ?? '', proof_document_id: showDocs ? p.proof_document_id : null } }
+  }
+  const canPay = (can.financeAdmin(a.ctx) || can.payer(a.ctx)) && (row.status === 'in_run' || (row.status === 'approved' && row.urgent)) && !row.locked
   const mine = row.requested_by === a.ctx.staffId
   const decision = await decisionOptions(a.ctx, row)
   const board = await boardOptions(a.ctx, row)
   return NextResponse.json({
-    request: shaped, decision, board, steps: steps.data ?? [], comments: comments.data ?? [], documents: docs.data ?? [], documents_hidden: !showDocs, commitment,
+    request: shaped, decision, board, payment, can_pay: canPay, outside_run: row.status === 'approved', steps: steps.data ?? [], comments: comments.data ?? [], documents: docs.data ?? [], documents_hidden: !showDocs, commitment,
     actions: {
       edit: mine && (row.status === 'planned' || row.status === 'sent_back'),
       submit: mine && (row.status === 'planned' || row.status === 'sent_back'),

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Toast } from '@/app/components/ui'
 import { api, box, inputStyle, smallBtn, row } from '../../settings/ui'
+import PayForm from '../../runs/PayForm'
 import { StatusChip, fmtMoney, fmtDate, daysSince, whereOf, type Req } from '../shared'
 
 type Named = { name: string } | { name: string }[] | null
@@ -13,7 +14,9 @@ type Step = { id: string; step: string; action: string; comment: string | null; 
 type Comment = { id: string; body: string; created_at: string; author: Named }
 type Doc = { id: string; kind: string; file_name: string; size_bytes: number | null; created_at: string; uploader: Named }
 type BoardOpt = { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string; needsInvoice?: boolean }
+type Pay = { amount_paid: number; currency: string; paid_date: string; bank_reference: string | null; rate_to_usd: number; outside_run: boolean; proof_document_id: string | null; payer: string }
 type Detail = {
+  payment: Pay | null; can_pay: boolean; outside_run: boolean
   board: BoardOpt | null
   decision: { step: 'internal' | 'finance'; can: boolean; why?: string; needsInvoice?: boolean } | null
   request: Req; steps: Step[]; comments: Comment[]; documents: Doc[]; documents_hidden: boolean
@@ -131,10 +134,26 @@ export default function RequestView({ id }: { id: string }) {
         </div>
       )}
 
+      {d.payment && (
+        <div style={box}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>Payment</div>
+          <div style={{ fontSize: 13 }}>Paid <strong>{fmtMoney(d.payment.amount_paid, d.payment.currency)}</strong> on {fmtDate(d.payment.paid_date)} by {d.payment.payer}{d.payment.outside_run ? ' (outside the run)' : ''}{d.payment.bank_reference ? ` · bank reference ${d.payment.bank_reference}` : ''}</div>
+          {d.payment.currency !== 'USD' && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 3 }}>Rate used: 1 {d.payment.currency} = {d.payment.rate_to_usd} USD ≈ {fmtMoney(d.payment.amount_paid * d.payment.rate_to_usd, 'USD')}. This rate is kept even if rates change later.</div>}
+          {d.payment.proof_document_id && <div style={{ marginTop: 6 }}><a href={`/api/finance/documents/${d.payment.proof_document_id}`} style={{ color: 'var(--info)', fontWeight: 700, fontSize: 13 }}>Proof of payment</a></div>}
+          <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>This request is paid and locked.</div>
+        </div>
+      )}
+      {d.can_pay && (
+        <div style={{ ...box, borderColor: 'var(--amber-border)' }}>
+          <div style={{ fontWeight: 800, fontSize: 14 }}>{d.outside_run ? 'Pay outside the run (urgent)' : 'Mark paid'}</div>
+          <PayForm id={id} amount={Number(r.amount)} currency={r.currency} outside={d.outside_run} onDone={m => { say(m, 'success'); load() }} onError={m => say(m)} />
+        </div>
+      )}
+
       {d.board && (
         <div style={{ ...box, borderColor: 'var(--amber-border)' }}>
           <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>Board decision</div>
-          {r.status === 'approved' && <div style={{ fontSize: 12, color: 'var(--ink3)', marginBottom: 8 }}>Already approved. You can still put it on hold, reject it or ask a question until it is paid.</div>}
+          {(r.status === 'approved' || r.status === 'in_run') && <div style={{ fontSize: 12, color: 'var(--ink3)', marginBottom: 8 }}>Already approved. You can still put it on hold, reject it or ask a question until it is paid.</div>}
           {d.board.why && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 8 }}>{d.board.why}</div>}
           <textarea value={note} onChange={e => setNote(e.target.value)} rows={2} placeholder="Comment (needed for hold, reject or a question)" style={{ ...inputStyle, width: '100%', marginBottom: 8, resize: 'vertical' }} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
