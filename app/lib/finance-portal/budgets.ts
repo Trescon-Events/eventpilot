@@ -42,6 +42,12 @@ export async function canEditEventBudget(c: FpContext, eventId: string): Promise
   return !!data && (data.sp_coordinator_staff_id === c.staffId || data.finance_owner_id === c.staffId)
 }
 
+/** May see this budget set: anyone who sees budgets, or (event sets) the people who may edit that event's breakdown. */
+export async function canViewSet(c: FpContext, set: Pick<BudgetSet, 'scope' | 'event_id'>): Promise<boolean> {
+  if (canViewBudgets(c)) return true
+  return set.scope === 'event' && !!set.event_id && (await canEditEventBudget(c, set.event_id))
+}
+
 /* ── Rates (cached per call) ─────────────────────────────────────────────────────────────────── */
 export function rateCache() {
   const m = new Map<string, number | null>()

@@ -18,9 +18,10 @@ export const runtime = 'nodejs'
 const CUR = /^[A-Z]{3}$/
 
 export async function GET(req: NextRequest) {
-  const a = await requireFp(req, canViewBudgets, 'You do not have access to budgets')
+  const a = await requireFp(req)   // everyone signed in may open the list; what it shows is limited below
   if (!a.ok) return a.res
   const ctx = a.ctx
+  const viewAll = canViewBudgets(ctx)
   // ?waiting=1 — budgets (any year) waiting for the Board: first approvals and revisions.
   if (new URL(req.url).searchParams.get('waiting') === '1') {
     if (!can.boardAct(ctx)) return NextResponse.json({ waiting: [] })
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
   const yr = Number(new URL(req.url).searchParams.get('year'))
   const year = Number.isInteger(yr) && yr >= 2024 && yr <= 2100 ? yr : new Date().getUTCFullYear()
 
-  const { data: sets } = await supabaseAdmin.from('fp_budget_sets').select(SET_COLS)
+  const { data: sets } = viewAll ? await supabaseAdmin.from('fp_budget_sets').select(SET_COLS) : await supabaseAdmin.from('fp_budget_sets').select(SET_COLS).eq('scope', 'event')
   const all = (sets ?? []) as unknown as BudgetSet[]
   const lineSums = new Map<string, { amount: number; original: number | null; proposed: number | null }>()
   const { data: lines } = await supabaseAdmin.from('fp_budget_lines').select('set_id, amount, original_amount, proposed_amount')
@@ -45,15 +46,20 @@ export async function GET(req: NextRequest) {
   }
   const setOut = (s: BudgetSet) => ({ ...s, total: Math.round((lineSums.get(s.id)?.amount ?? 0) * 100) / 100, original_total: lineSums.get(s.id)?.original ?? null, proposed_total: lineSums.get(s.id)?.proposed ?? null })
 
-  const { data: evs } = await supabaseAdmin.from('events').select('id, name, start_date, end_date, sp_budget, sp_currency, sp_coordinator_staff_id, finance_owner_id')
-    .order('end_date', { ascending: false, nullsFirst: false }).limit(400)
+  // Events that have a Staff Portal budget (newest first), plus every event that already has a breakdown, so none is cut off by the limit.
+  const EV_COLS = 'id, name, event_date, end_date, sp_budget, sp_currency, sp_coordinator_staff_id, finance_owner_id'
+  type Ev = { id: string; name: string; event_date: string | null; end_date: string | null; sp_budget: number | null; sp_currency: string | null; sp_coordinator_staff_id: string | null; finance_owner_id: string | null }
+  const withSet = all.filter(s => s.scope === 'event').map(s => s.event_id as string)
+  const evA = ((await supabaseAdmin.from('events').select(EV_COLS).not('sp_budget', 'is', null).order('end_date', { ascending: false, nullsFirst: false }).limit(400)).data ?? []) as unknown as Ev[]
+  const evB = (withSet.length ? ((await supabaseAdmin.from('events').select(EV_COLS).in('id', withSet)).data ?? []) : []) as unknown as Ev[]
+  const evs = [...new Map([...evA, ...evB].map(e => [e.id, e])).values()]
   const evSet = new Map(all.filter(s => s.scope === 'event').map(s => [s.event_id as string, s]))
-  const events = (evs ?? []).filter(e => e.sp_budget !== null || evSet.has(e.id)).map(e => {
+  const events = evs.filter(e => (e.sp_budget !== null || evSet.has(e.id)) && (viewAll || e.sp_coordinator_staff_id === ctx.staffId || e.finance_owner_id === ctx.staffId)).map(e => {
     const s = evSet.get(e.id)
     const o = s ? setOut(s) : null
     const diff = s && e.sp_budget !== null && (!e.sp_currency || e.sp_currency === s.currency) ? Math.round(((o?.total ?? 0) - Number(e.sp_budget)) * 100) / 100 : null
     return {
-      event_id: e.id, name: e.name, start_date: e.start_date, end_date: e.end_date, sp_budget: e.sp_budget === null ? null : Number(e.sp_budget), sp_currency: e.sp_currency,
+      event_id: e.id, name: e.name, start_date: e.event_date, end_date: e.end_date, sp_budget: e.sp_budget === null ? null : Number(e.sp_budget), sp_currency: e.sp_currency,
       mine: e.sp_coordinator_staff_id === ctx.staffId || e.finance_owner_id === ctx.staffId,
       set: o, mismatch: diff === null ? null : Math.abs(diff) >= 0.5, difference: diff,
     }
@@ -61,15 +67,15 @@ export async function GET(req: NextRequest) {
   const offices = (await supabaseAdmin.from('fp_offices').select('code, name').eq('active', true).order('name')).data ?? []
   return NextResponse.json({
     year, events,
-    office_sets: all.filter(s => s.scope === 'office' && s.year === year).map(setOut),
-    corporate_set: all.filter(s => s.scope === 'corporate' && s.year === year).map(setOut)[0] ?? null,
-    offices,
+    office_sets: !viewAll ? [] : all.filter(s => s.scope === 'office' && s.year === year).map(setOut),
+    corporate_set: !viewAll ? null : all.filter(s => s.scope === 'corporate' && s.year === year).map(setOut)[0] ?? null,
+    offices: viewAll ? offices : [],
     can_create_office: can.financeAdmin(ctx), can_create_event: can.financeAdmin(ctx) || ctx.roles.has('budget_owner'),
   })
 }
 
 export async function POST(req: NextRequest) {
-  const a = await requireFp(req, canViewBudgets, 'You do not have access to budgets')
+  const a = await requireFp(req)   // each scope checks its own permission below
   if (!a.ok) return a.res
   const ctx = a.ctx
   const b = (await req.json().catch(() => null)) as Record<string, unknown> | null

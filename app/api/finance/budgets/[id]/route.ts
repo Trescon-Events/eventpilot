@@ -2,12 +2,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can, isUuid } from '@/app/lib/finance-portal/access'
-import { canViewBudgets, canEditEventBudget, computeSet, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
+import { canViewSet, canEditEventBudget, computeSet, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
 
 export const runtime = 'nodejs'
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const a = await requireFp(req, canViewBudgets, 'You do not have access to budgets')
+  const a = await requireFp(req)
   if (!a.ok) return a.res
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -15,6 +15,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!full) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const { set, lines } = full
   const ctx = a.ctx
+  if (!(await canViewSet(ctx, set))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const numbers = await computeSet(set, lines)
   const { data: types } = await supabaseAdmin.from('fp_expense_types').select('id, name, group_code, active, group:group_code(name)').eq('active', true).order('sort_order')
   const isEvent = set.scope === 'event'

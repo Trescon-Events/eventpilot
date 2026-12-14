@@ -11,14 +11,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can, isUuid } from '@/app/lib/finance-portal/access'
 import { logAudit } from '@/app/lib/finance-portal/audit'
-import { canViewBudgets, canEditEventBudget, computeSet, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
+import { canViewSet, canEditEventBudget, computeSet, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
 import { boardMembers, roleHolders, financePool } from '@/app/lib/finance-portal/notifications'
 import { notifyStaff } from '@/app/lib/notify'
 
 export const runtime = 'nodejs'
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const a = await requireFp(req, canViewBudgets, 'You do not have access to budgets')
+  const a = await requireFp(req)
   if (!a.ok) return a.res
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -26,6 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!full) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const { set, lines } = full
   const ctx = a.ctx
+  if (!(await canViewSet(ctx, set))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const b = (await req.json().catch(() => null)) as { action?: string; reason?: string } | null
   const action = b?.action
   const reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, 1000) : ''

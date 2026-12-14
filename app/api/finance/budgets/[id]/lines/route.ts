@@ -11,13 +11,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can, isUuid } from '@/app/lib/finance-portal/access'
 import { logAudit } from '@/app/lib/finance-portal/audit'
-import { canViewBudgets, canEditEventBudget, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
+import { canViewSet, canEditEventBudget, loadSetWithLines } from '@/app/lib/finance-portal/budgets'
 
 export const runtime = 'nodejs'
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const a = await requireFp(req, canViewBudgets, 'You do not have access to budgets')
+  const a = await requireFp(req)
   if (!a.ok) return a.res
   const { id } = await params
   if (!isUuid(id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -25,6 +25,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!full) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const { set, lines } = full
   const ctx = a.ctx
+  if (!(await canViewSet(ctx, set))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const isEvent = set.scope === 'event'
   if (isEvent ? !(await canEditEventBudget(ctx, set.event_id as string)) : !can.financeAdmin(ctx)) return NextResponse.json({ error: 'You may not change this budget' }, { status: 403 })
   if (!isEvent && set.status === 'awaiting_board') return NextResponse.json({ error: 'This budget is waiting for the Board and cannot be changed now' }, { status: 409 })
