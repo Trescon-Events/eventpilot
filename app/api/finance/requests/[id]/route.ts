@@ -9,6 +9,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can } from '@/app/lib/finance-portal/access'
 import { logAudit } from '@/app/lib/finance-portal/audit'
 import { decisionOptions, boardOptions } from '@/app/lib/finance-portal/workflow'
+import { budgetBoxFor } from '@/app/lib/finance-portal/budgets'
 import { loadRequest, canSeeRequest, canSeeDocuments, shapeRequests, parseRequestInput, checkRequestRefs, type RequestRow } from '@/app/lib/finance-portal/requests'
 
 export const runtime = 'nodejs'
@@ -45,7 +46,11 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const mine = row.requested_by === a.ctx.staffId
   const decision = await decisionOptions(a.ctx, row)
   const board = await boardOptions(a.ctx, row)
+  // Budget box (PRD 3.6): for the people who decide (internal approver, finance, Board) and finance viewers. Never for a plain requester.
+  const seesBudget = can.seeAll(a.ctx) || can.anyReviewer(a.ctx) || row.internal_approver_id === a.ctx.staffId
+  const budget = seesBudget ? await budgetBoxFor({ id: row.id, cost_kind: row.cost_kind, event_id: row.event_id, office_code: row.office_code, expense_type_id: row.expense_type_id, amount: Number(row.amount), currency: row.currency, due_date: row.due_date, status: row.status }).catch(() => null) : null
   return NextResponse.json({
+    budget,
     request: shaped, decision, board, payment, can_pay: canPay, outside_run: row.status === 'approved', steps: steps.data ?? [], comments: comments.data ?? [], documents: docs.data ?? [], documents_hidden: !showDocs, commitment,
     actions: {
       edit: mine && (row.status === 'planned' || row.status === 'sent_back'),

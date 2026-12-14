@@ -5,10 +5,11 @@ import Link from 'next/link'
 import PageHeader from '@/app/components/PageHeader'
 import { Toast } from '@/app/components/ui'
 import { api, box, inputStyle, smallBtn } from '../settings/ui'
+import BudgetBox, { type Box } from '../budgets/BudgetBox'
 import { StatusChip, fmtMoney, fmtDate, daysSince, type Req } from '../requests/shared'
 
 type Opt = { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string } | null
-type Row = Req & { trail: { step: string; action: string; comment: string | null; at: string; by: string }[]; documents: { id: string; kind: string; file_name: string }[]; board: Opt }
+type Row = Req & { trail: { step: string; action: string; comment: string | null; at: string; by: string }[]; documents: { id: string; kind: string; file_name: string }[]; board: Opt; budget?: Box | null }
 const STEP = { internal: 'Internal', finance: 'Finance', board: 'Board' } as Record<string, string>
 const ACT = { approve: 'approved', send_back: 'sent back', reject: 'rejected', hold: 'held', ask_info: 'asked a question', skipped: 'skipped', auto_moved: 'moved on automatically', answered: 'answered' } as Record<string, string>
 
@@ -21,6 +22,9 @@ export default function BoardPage() {
   const [open, setOpen] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [budgetsWaiting, setBudgetsWaiting] = useState<{ id: string; label: string; revision: boolean; reason: string | null }[]>([])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
+  useEffect(() => { api('/api/finance/budgets?waiting=1').then(r => { if (r.ok) setBudgetsWaiting(r.data.waiting ?? []) }) }, [])
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
 
   const load = useCallback(async () => {
@@ -54,6 +58,12 @@ export default function BoardPage() {
           ))}
           {tab === 'waiting' && ticked.length > 0 && <button disabled={busy} onClick={() => act(ticked.filter(id => rows?.find(r => r.id === id && canApprove(r))), 'approve')} className="tbtn tbtn-teal" style={{ marginLeft: 'auto' }}>Approve {ticked.length} ticked</button>}
         </div>
+        {tab === 'waiting' && budgetsWaiting.length > 0 && (
+          <div style={{ ...box, marginBottom: 14 }}>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>Budgets waiting for the Board</div>
+            {budgetsWaiting.map(b => <div key={b.id} style={{ fontSize: 13, padding: '3px 0' }}><Link href={`/finance/budgets/${b.id}`} style={{ color: 'var(--info)', fontWeight: 700 }}>{b.label}</Link> <span style={{ color: 'var(--ink3)' }}>{b.revision ? `revision${b.reason ? `: ${b.reason}` : ''}` : 'yearly approval'}</span></div>)}
+          </div>
+        )}
         {err && <div style={{ color: 'var(--red)', marginBottom: 10 }}>{err}</div>}
         {rows === null && <div style={{ color: 'var(--ink3)' }}>Loading…</div>}
         {rows?.length === 0 && !err && <div style={{ border: '1px dashed var(--border)', borderRadius: 10, padding: 28, textAlign: 'center', color: 'var(--ink3)' }}>{tab === 'waiting' ? 'Nothing is waiting for the Board.' : 'Nothing decided yet.'}</div>}
@@ -83,6 +93,7 @@ export default function BoardPage() {
                 {r.currency !== 'USD' && <div style={{ color: 'var(--ink3)', fontSize: 12 }}>{r.amount_usd !== null ? `≈ ${fmtMoney(r.amount_usd, 'USD')}` : 'no rate set yet'}</div>}
               </div>
             </div>
+            {tab === 'waiting' && <BudgetBox budget={r.budget} />}
             {r.board && (
               <div style={{ marginTop: 10 }}>
                 {r.board.why && <div style={{ fontSize: 12, color: 'var(--red)', marginBottom: 6 }}>{r.board.why}</div>}

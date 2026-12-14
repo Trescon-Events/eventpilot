@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Toast } from '@/app/components/ui'
 import { api, box, inputStyle, smallBtn, row } from '../../settings/ui'
 import PayForm from '../../runs/PayForm'
+import BudgetBox, { type Box } from '../../budgets/BudgetBox'
 import { StatusChip, fmtMoney, fmtDate, daysSince, whereOf, type Req } from '../shared'
 
 type Named = { name: string } | { name: string }[] | null
@@ -16,7 +17,7 @@ type Doc = { id: string; kind: string; file_name: string; size_bytes: number | n
 type BoardOpt = { approve: boolean; hold: boolean; reject: boolean; ask_info: boolean; why?: string; needsInvoice?: boolean }
 type Pay = { amount_paid: number; currency: string; paid_date: string; bank_reference: string | null; rate_to_usd: number; outside_run: boolean; proof_document_id: string | null; payer: string }
 type Detail = {
-  payment: Pay | null; can_pay: boolean; outside_run: boolean
+  payment: Pay | null; can_pay: boolean; outside_run: boolean; budget?: Box | null
   board: BoardOpt | null
   decision: { step: 'internal' | 'finance'; can: boolean; why?: string; needsInvoice?: boolean } | null
   request: Req; steps: Step[]; comments: Comment[]; documents: Doc[]; documents_hidden: boolean
@@ -112,6 +113,8 @@ export default function RequestView({ id }: { id: string }) {
         {r.cancelled_reason && <div style={{ marginTop: 12, fontSize: 13, color: 'var(--ink2)' }}>Cancelled: {r.cancelled_reason}</div>}
         {d.commitment && <div style={{ marginTop: 14, fontSize: 13, color: 'var(--ink2)' }}>Agreed with the vendor: <strong>{fmtMoney(d.commitment.agreed_total, d.commitment.currency)}</strong> · paid so far <strong>{fmtMoney(d.commitment.paid_so_far, d.commitment.currency)}</strong> · balance due <strong>{fmtMoney(d.commitment.balance_due, d.commitment.currency)}</strong> · requested so far {fmtMoney(d.commitment.requested_so_far, d.commitment.currency)}</div>}
       </div>
+
+      <BudgetBox budget={d.budget} />
 
       {d.decision && (
         <div style={{ ...box, borderColor: 'var(--amber-border)' }}>

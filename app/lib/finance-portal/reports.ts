@@ -16,7 +16,7 @@ export interface ReportRow { kind: 'data' | 'group' | 'total'; cells: Cell[] }
 export interface Report { key: string; title: string; subtitle: string; columns: Col[]; rows: ReportRow[]; note?: string }
 type Shaped = Awaited<ReturnType<typeof shapeRequests>>[number]
 
-export const REPORT_KEYS = ['run', 'pending', 'upcoming', 'renewals'] as const
+export const REPORT_KEYS = ['run', 'pending', 'upcoming', 'renewals', 'monthly', 'vendors', 'forecast'] as const
 export type ReportKey = (typeof REPORT_KEYS)[number]
 const money = (n: number, cur: string): Cell => ({ n, cur })
 const usd = (r: Pick<Shaped, 'amount_usd'>): Cell => (r.amount_usd === null ? 'no rate' : money(r.amount_usd, 'USD'))
@@ -152,10 +152,15 @@ export async function renewalsReport(ctx: FpContext, days = 60, now = new Date()
   return { key: 'renewals', title: 'Subscription renewals', subtitle: `Active subscriptions renewing in the next ${days} days (to ${end}) · usage-credit tools are not listed · ${rows.length ? rows.length - 1 : 0} renewal(s)`, columns: cols, rows }
 }
 
-export async function buildReport(ctx: FpContext, key: ReportKey, p: { runId?: string | null; weeks?: number }): Promise<Report | { error: string; code: number }> {
+export async function buildReport(ctx: FpContext, key: ReportKey, p: { runId?: string | null; weeks?: number; year?: number; eventId?: string | null }): Promise<Report | { error: string; code: number }> {
   if (key === 'run') return runReport(ctx, p.runId ?? null)
   if (key === 'pending') return pendingReport(ctx)
   if (key === 'upcoming') return upcomingReport(ctx, p.weeks ?? 8)
+  if (key === 'monthly' || key === 'vendors' || key === 'forecast') {
+    const b = await import('./reports-budget')
+    const year = p.year && p.year >= 2024 && p.year <= 2100 ? p.year : new Date().getUTCFullYear()
+    return key === 'monthly' ? b.monthlySpendReport(ctx, year) : key === 'vendors' ? b.vendorBalancesReport(ctx) : b.forecastReport(ctx, year, p.eventId ?? null)
+  }
   return renewalsReport(ctx)
 }
 

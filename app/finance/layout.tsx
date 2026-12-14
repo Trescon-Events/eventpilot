@@ -51,6 +51,7 @@ export default async function FinanceLayout({ children }: { children: React.Reac
       ...(ctx && can.boardAct(ctx) ? [{ label: 'Board approvals', href: '/finance/board', icon: ICONS.overview }] : []),
       ...(ctx && (can.seeAll(ctx) || can.payer(ctx)) ? [{ label: 'Payment runs', href: '/finance/runs', icon: ICONS.overview }] : []),
       ...(ctx && (can.seeAll(ctx) || owns) ? [{ label: 'Subscriptions', href: '/finance/subscriptions', icon: ICONS.overview }] : []),
+      ...(ctx && (can.seeAll(ctx) || can.anyReviewer(ctx) || ctx.roles.has('budget_owner')) ? [{ label: 'Budgets', href: '/finance/budgets', icon: ICONS.overview }] : []),
       { label: 'Reports', href: '/finance/reports', icon: ICONS.overview },
       ...(ctx && can.auditLog(ctx) ? [{ label: 'Audit log', href: '/finance/audit', icon: ICONS.overview }] : []),
       ...(approver ? [{ label: 'My approvals', href: '/finance/approvals', icon: ICONS.overview }] : []),

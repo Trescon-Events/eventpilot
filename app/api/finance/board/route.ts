@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, can } from '@/app/lib/finance-portal/access'
+import { budgetBoxFor } from '@/app/lib/finance-portal/budgets'
 import { REQUEST_SELECT, shapeRequests, loadRequest } from '@/app/lib/finance-portal/requests'
 import { boardOptions, decideBoard } from '@/app/lib/finance-portal/workflow'
 
@@ -34,7 +35,8 @@ export async function GET(req: NextRequest) {
     const raw = rows.find(r => r.id === s.id)!
     const trail = (steps.data ?? []).filter(x => x.request_id === s.id).map(x => ({ step: x.step, action: x.action, comment: x.comment, at: x.created_at, by: nm(x.actor as Named) }))
     const opt = await boardOptions(a.ctx, raw)
-    out.push({ ...s, trail, documents: (docs.data ?? []).filter(d => d.request_id === s.id), board: opt })
+    const budget = decided ? null : await budgetBoxFor({ id: raw.id, cost_kind: raw.cost_kind, event_id: raw.event_id, office_code: raw.office_code, expense_type_id: raw.expense_type_id, amount: Number(raw.amount), currency: raw.currency, due_date: raw.due_date, status: raw.status }).catch(() => null)
+    out.push({ ...s, trail, documents: (docs.data ?? []).filter(d => d.request_id === s.id), board: opt, budget })
   }
   return NextResponse.json(out)
 }

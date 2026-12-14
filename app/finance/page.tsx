@@ -15,6 +15,7 @@ type Data = {
   upcoming_weeks: ({ week_start: string } & Bucket)[]
   overdue: Bucket
   renewals: { tool: Cell; date: Cell; amount: Cell; status: Cell }[]
+  budget?: { year: number; budget: number; committed: number; paid: number; remaining: number; sets: number; waiting: number } | null
 }
 const STEPS: [string, string][] = [['awaiting_internal', 'Internal approval'], ['awaiting_finance', 'Finance check'], ['awaiting_board', 'The Board'], ['sent_back', 'Sent back to requesters'], ['on_hold', 'On hold'], ['approved', 'Approved, waiting for a run'], ['in_run', 'In the payment run']]
 const money = (c: Cell) => (c && typeof c === 'object' ? fmtMoney(c.n, c.cur) : String(c ?? ''))
@@ -80,6 +81,16 @@ export default function FinanceOverviewPage() {
             <Tile title="Due in the next 4 weeks" href="/finance/reports">
               {d.upcoming_weeks.length === 0 && <div style={{ color: 'var(--ink3)', fontSize: 13 }}>Nothing due.</div>}
               {d.upcoming_weeks.map(w => <div key={w.week_start} style={{ display: 'flex', fontSize: 13, padding: '3px 0' }}><span style={{ flex: 1 }}>Week of {fmtDate(w.week_start)}</span><span style={{ width: 70, textAlign: 'right', color: 'var(--ink3)' }}>{w.count} item(s)</span><strong style={{ width: 120, textAlign: 'right' }}>{fmtMoney(w.usd, 'USD')}</strong></div>)}
+            </Tile>
+            <Tile title={`Office and corporate budgets ${d.budget?.year ?? new Date().getFullYear()}`} href="/finance/budgets">
+              {!d.budget ? <div style={{ color: 'var(--ink3)', fontSize: 13 }}>No approved budget for this year yet.</div> : (
+                <>
+                  <div style={{ fontSize: 22, fontWeight: 800 }}>{fmtMoney(d.budget.budget, 'USD')} <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink3)' }}>budget</span></div>
+                  <div style={{ fontSize: 13, color: 'var(--ink2)' }}>committed {fmtMoney(d.budget.committed, 'USD')} · paid {fmtMoney(d.budget.paid, 'USD')}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: d.budget.remaining < 0 ? 'var(--red)' : 'var(--ink)' }}>remaining {fmtMoney(d.budget.remaining, 'USD')}</div>
+                </>
+              )}
+              {!!d.budget?.waiting && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>{d.budget.waiting} budget(s) waiting for the Board</div>}
             </Tile>
             <Tile title="Subscription renewals in the next 30 days" href="/finance/subscriptions">
               {d.renewals.length === 0 && <div style={{ color: 'var(--ink3)', fontSize: 13 }}>No renewals coming up.</div>}

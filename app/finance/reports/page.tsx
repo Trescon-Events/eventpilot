@@ -7,7 +7,7 @@ import { fmtDate } from '../requests/shared'
 
 type Cell = string | number | null | { n: number; cur: string }
 type Report = { title: string; subtitle: string; columns: { header: string; date?: boolean }[]; rows: { kind: 'data' | 'group' | 'total'; cells: Cell[] }[] }
-const REPORTS = [['run', 'Wednesday payment run'], ['pending', 'Pending approvals'], ['upcoming', 'Upcoming payments'], ['renewals', 'Subscription renewals']] as const
+const REPORTS = [['run', 'Wednesday payment run'], ['pending', 'Pending approvals'], ['upcoming', 'Upcoming payments'], ['renewals', 'Subscription renewals'], ['monthly', 'Monthly spend'], ['vendors', 'Vendor balances'], ['forecast', 'Forecast']] as const
 
 const show = (c: Cell, date?: boolean) => {
   if (c === null || c === undefined) return ''
@@ -21,10 +21,15 @@ export default function ReportsPage() {
   const [key, setKey] = useState<(typeof REPORTS)[number][0]>('pending')
   const [weeks, setWeeks] = useState('8')
   const [runId, setRunId] = useState('')
+  const [year, setYear] = useState(String(new Date().getFullYear()))
+  const [eventId, setEventId] = useState('')
+  const [evs, setEvs] = useState<{ event_id: string; name: string }[]>([])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch once
+  useEffect(() => { api('/api/finance/budgets').then(r => { if (r.ok) setEvs(r.data.events.filter((e: { set: unknown }) => e.set)) }) }, [])
   const [runs, setRuns] = useState<{ id: string; run_date: string }[]>([])
   const [rep, setRep] = useState<Report | null>(null)
   const [err, setErr] = useState('')
-  const qs = `${key === 'upcoming' ? `weeks=${weeks}` : ''}${key === 'run' && runId ? `run_id=${runId}` : ''}`
+  const qs = key === 'upcoming' ? `weeks=${weeks}` : key === 'run' && runId ? `run_id=${runId}` : key === 'monthly' ? `year=${year}` : key === 'forecast' ? `year=${year}${eventId ? `&event_id=${eventId}` : ''}` : ''
   const load = useCallback(async () => { setRep(null); setErr(''); const r = await api(`/api/finance/reports/${key}?${qs}`); if (r.ok) setRep(r.data); else setErr(r.error === 'Forbidden' ? 'You do not have access to this report.' : r.error || 'Could not load') }, [key, qs])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load and when the report or filters change
   useEffect(() => { load() }, [load])
@@ -39,6 +44,8 @@ export default function ReportsPage() {
           {REPORTS.map(([k, t]) => <button key={k} onClick={() => setKey(k)} style={{ ...smallBtn, padding: '8px 14px', fontWeight: 800, background: key === k ? 'var(--card-hi)' : 'transparent', color: key === k ? 'var(--ink)' : 'var(--ink3)' }}>{t}</button>)}
           <div style={{ flex: 1 }} />
           {key === 'upcoming' && <select value={weeks} onChange={e => setWeeks(e.target.value)} style={inputStyle}><option value="4">Next 4 weeks</option><option value="6">Next 6 weeks</option><option value="8">Next 8 weeks</option></select>}
+          {(key === 'monthly' || key === 'forecast') && <select value={year} onChange={e => setYear(e.target.value)} style={inputStyle}>{[2026, 2027, 2028, 2029].map(y => <option key={y} value={y}>{y}</option>)}</select>}
+          {key === 'forecast' && <select value={eventId} onChange={e => setEventId(e.target.value)} style={inputStyle}><option value="">All budgets</option>{evs.map(e => <option key={e.event_id} value={e.event_id}>{e.name}</option>)}</select>}
           {key === 'run' && <select value={runId} onChange={e => setRunId(e.target.value)} style={inputStyle}><option value="">Latest run</option>{runs.map(r => <option key={r.id} value={r.id}>Wednesday {fmtDate(r.run_date)}</option>)}</select>}
           <a href={`/api/finance/reports/${key}?format=xlsx${qs ? `&${qs}` : ''}`} className="tbtn tbtn-teal" style={{ textDecoration: 'none' }}>Download spreadsheet</a>
         </div>
