@@ -10,6 +10,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { resolveApprover } from './rules'
 import { logAudit } from './audit'
 import { can, type FpContext } from './access'
+import { financePool, notifyEvent } from './notifications'
 import type { RequestRow } from './requests'
 
 export type Step = 'internal' | 'finance' | 'board'
@@ -49,18 +50,6 @@ async function internalApprover(requestId: string): Promise<string | null> {
   return data?.[0]?.actor_id ?? null
 }
 
-/** Everyone who could do the finance check for this office: reviewers of the office, finance admins, Madhu. */
-export async function financePool(office: string | null): Promise<string[]> {
-  const [roles, owner] = await Promise.all([
-    supabaseAdmin.from('fp_role_assignments').select('staff_id, role, office_code').eq('active', true).in('role', ['finance_reviewer', 'finance_admin']),
-    supabaseAdmin.from('staff_members').select('id').eq('email', 'md@tresconglobal.com').eq('is_active', true),
-  ])
-  const ids = new Set<string>()
-  for (const r of roles.data ?? []) if (r.role === 'finance_admin' || !r.office_code || !office || r.office_code === office) ids.add(r.staff_id)
-  for (const o of owner.data ?? []) ids.add(o.id)
-  return [...ids]
-}
-
 /* ── Submit ─────────────────────────────────────────────────────────────────────────────────── */
 /** Draft or sent-back request -> into the chain. Only the requester may submit. */
 export async function submitRequest(ctx: FpContext, r: RequestRow): Promise<Result> {
@@ -95,6 +84,7 @@ export async function submitRequest(ctx: FpContext, r: RequestRow): Promise<Resu
   if (!(await move(r, { status, waiting_on_id: waitingOn, waiting_since: now, internal_approver_id: internalApproverId, restart_internal: false }))) return fail('Someone else just changed this request. Reload it.', 409)
   if (stepRow) await addStep(r.id, stepRow.step, stepRow.action, stepRow.actor, stepRow.expected, stepRow.comment)
   await logAudit({ actorId: ctx.staffId, action: 'request.submit', recordType: 'request', recordId: r.id, requestId: r.id, oldValues: { status: r.status }, newValues: { status, waiting_on_id: waitingOn } })
+  await notifyEvent(status === 'awaiting_internal' ? 'to_internal' : status === 'awaiting_finance' ? 'to_finance' : 'to_board', { ...r, internal_approver_id: internalApproverId, status }, ctx.staffId)
   return { ok: true, status, waitingOn }
 }
 
@@ -155,6 +145,7 @@ export async function decide(ctx: FpContext, r: RequestRow, action: DecisionActi
   await addStep(r.id, step, action, ctx.staffId, expected, text || null)
   if (extraSkip) await addStep(r.id, extraSkip.step, 'skipped', null, null, extraSkip.note)
   await logAudit({ actorId: ctx.staffId, action: `request.${step}.${action}`, recordType: 'request', recordId: r.id, requestId: r.id, oldValues: { status: r.status }, newValues: { status: patch.status }, note: text || null })
+  await notifyEvent(action === 'send_back' ? 'sent_back' : action === 'reject' ? 'rejected' : patch.status === 'awaiting_board' ? 'to_board' : 'to_finance', { ...r, status: String(patch.status) }, ctx.staffId, text)
   return { ok: true, status: String(patch.status), waitingOn: (patch.waiting_on_id as string | null) ?? null }
 }
 
@@ -176,6 +167,7 @@ export async function sweepAutoMove(now = new Date(), afterDays = 2): Promise<{ 
     if (!(await move(r, { status: 'awaiting_finance', waiting_on_id: null, waiting_since: now.toISOString() }))) continue
     await addStep(r.id, 'internal', 'auto_moved', null, r.internal_approver_id, `The internal approver did not act within ${afterDays} working days, so the request moved to the finance check`)
     await logAudit({ actorId: null, action: 'request.internal.auto_moved', recordType: 'request', recordId: r.id, requestId: r.id, oldValues: { status: 'awaiting_internal' }, newValues: { status: 'awaiting_finance' }, note: `No action in ${afterDays} working days` })
+    await notifyEvent('auto_moved', r, null)
     moved.push(r.id)
   }
   return { moved }
@@ -217,5 +209,6 @@ export async function decideBoard(ctx: FpContext, r: RequestRow, action: BoardAc
   if (!(await move(r, patch))) return fail('Someone else just decided this request. Reload it.', 409)
   await addStep(r.id, 'board', action, ctx.staffId, null, text || null)
   await logAudit({ actorId: ctx.staffId, action: `request.board.${action}`, recordType: 'request', recordId: r.id, requestId: r.id, oldValues: { status: r.status, board_approved_by: r.board_approved_by }, newValues: { status: patch.status }, note: text || null })
+  await notifyEvent(action === 'approve' ? 'board_approved' : action === 'hold' ? 'board_hold' : action === 'reject' ? 'board_reject' : 'ask_info', { ...r, status: String(patch.status) }, ctx.staffId, text)
   return { ok: true, status: String(patch.status), waitingOn: (patch.waiting_on_id as string | null) ?? null }
 }

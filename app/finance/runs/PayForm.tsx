@@ -7,7 +7,7 @@ import { inputStyle, smallBtn } from '../settings/ui'
 export default function PayForm({ id, amount, currency, outside, onDone, onError }: {
   id: string; amount: number; currency: string; outside?: boolean; onDone: (message: string) => void; onError: (message: string) => void
 }) {
-  const today = new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10)
+  const [today] = useState(() => new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10))
   const [date, setDate] = useState(today)
   const [paid, setPaid] = useState(String(amount))
   const [ref, setRef] = useState('')

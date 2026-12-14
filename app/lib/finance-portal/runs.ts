@@ -12,7 +12,9 @@ import { logAudit } from './audit'
 import { getRateToUsd } from './fx'
 import { MAX_BYTES, MIME, safeName } from './files'
 import { move } from './workflow'
+import { notifyEvent } from './notifications'
 import { can, type FpContext } from './access'
+type Actor = { staffId: string | null }   // null = the scheduled job
 import type { RequestRow } from './requests'
 import { azureConfigured, azureUpload, azureDelete } from '@/app/lib/storage/azure-blob'
 
@@ -43,7 +45,7 @@ export async function loadRun(id: string): Promise<RunRow | null> {
 }
 
 /** The run for this Wednesday, created if it does not exist yet. If that run is already closed, the following week's. */
-export async function ensureCurrentRun(ctx: FpContext, today = dubaiToday()): Promise<RunRow> {
+export async function ensureCurrentRun(ctx: Actor, today = dubaiToday()): Promise<RunRow> {
   let date = wednesdayOnOrAfter(today)
   for (let i = 0; i < 3; i++) {
     const { data } = await supabaseAdmin.from('fp_payment_runs').select('*').eq('run_date', date).maybeSingle()
@@ -64,7 +66,7 @@ export async function ensureCurrentRun(ctx: FpContext, today = dubaiToday()): Pr
 }
 
 /** Put every Board-approved request (approved by this run's cut-off, not yet in a run of this date) into the run. */
-export async function syncRun(ctx: FpContext, run: RunRow): Promise<Res<{ added: number }>> {
+export async function syncRun(ctx: Actor, run: RunRow): Promise<Res<{ added: number }>> {
   if (run.status !== 'open') return fail('This run is closed', 409)
   const cutoff = cutoffFor(run.run_date)
   const [{ data: cand }, { data: have }] = await Promise.all([
@@ -165,5 +167,6 @@ export async function markPaid(ctx: FpContext, r: RequestRow, input: PayInput): 
   }
   await logAudit({ actorId: ctx.staffId, action: outsideRun ? 'request.paid_outside_run' : 'request.paid', recordType: 'request', recordId: r.id, requestId: r.id,
     oldValues: { status: r.status }, newValues: { status: 'paid', amount_paid: input.amountPaid, currency: r.currency, paid_date: input.paidDate, rate_to_usd: fx.rate, run_id: runId, bank_reference: input.bankReference } })
+  await notifyEvent('paid', { ...r, status: 'paid' }, ctx.staffId)
   return { ok: true, outsideRun }
 }

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp } from '@/app/lib/finance-portal/access'
 import { canSeeRequest, loadRequest } from '@/app/lib/finance-portal/requests'
 import { logAudit } from '@/app/lib/finance-portal/audit'
+import { notifyEvent } from '@/app/lib/finance-portal/notifications'
 
 export const runtime = 'nodejs'
 
@@ -19,5 +20,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   try { await logAudit({ actorId: a.ctx.staffId, action: 'comment.add', recordType: 'comment', recordId: data.id, requestId: row.id, newValues: { body: text } }) }
   catch (e) { console.error(e); return NextResponse.json({ error: 'Saved, but the audit log failed — tell Madhu' }, { status: 500 }) }
+  await notifyEvent('comment', row, a.ctx.staffId, text)
   return NextResponse.json({ ok: true })
 }

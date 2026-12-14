@@ -1,0 +1,34 @@
+name: Finance Portal Scheduled Jobs
+
+# Hourly on weekdays (UTC). The endpoint works out Dubai time itself, so the schedule only needs to run often enough:
+#   - moves requests whose internal approver did nothing for 2 working days on to the finance check
+#   - adds Board-approved requests to this week's payment run (Tuesday 6 pm Dubai cut-off)
+#   - sends the 9 am approver email and the Thursday / Friday / Monday Board emails, each at most once (fp_email_log)
+# Lives under /api/cron/* so middleware.ts passes it through to CRON_SECRET auth. Uses the Railway direct URL:
+# the primary host is behind Cloudflare.
+
+on:
+  schedule:
+    - cron: '5 * * * 0-5'
+  workflow_dispatch:
+
+concurrency:
+  group: finance-portal-cron
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the Finance Portal scheduled-jobs endpoint
+        run: |
+          status=$(curl --silent --show-error --max-time 150 \
+            -o /tmp/resp.txt -w "%{http_code}" \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/finance-portal-sweep")
+          cat /tmp/resp.txt
+          echo ""
+          echo "HTTP $status"
+          test "$status" -eq 200
