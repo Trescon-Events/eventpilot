@@ -115,7 +115,7 @@ export default function AdsPanel({ eventId, siteUrl }: { eventId: string; siteUr
       {detailErr && !loading && <Card padded><Badge color="amber">Google Ads detail</Badge> {detailErr}</Card>}
       {detail && !loading && (
         <Card padded>
-          <div style={{ fontWeight: 600, marginBottom: '8px' }}>Campaigns, budgets and status (Google Ads, last {days === 28 ? 30 : days} days)</div>
+          <div style={{ fontWeight: 600, marginBottom: '8px' }}>Campaigns, budgets and status (Google Ads, last {days} days)</div>
           <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr><th style={th}>Campaign</th><th style={th}>Status</th><th style={th}>Type</th><th style={th}>Daily budget</th><th style={th}>Spend</th><th style={th}>Clicks</th><th style={th}>Conversions</th></tr></thead>
             <tbody>{detail.campaigns.map(c => <tr key={c.name}><td style={td}>{c.name}</td><td style={td}>{c.status}</td><td style={td}>{c.channel}</td><td style={td}>{detail.currency} {num(c.budget)}</td><td style={td}>{detail.currency} {num(c.cost)}</td><td style={td}>{num(c.clicks)}</td><td style={td}>{c.conversions.toFixed(1)}</td></tr>)}</tbody></table></div>

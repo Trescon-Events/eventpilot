@@ -20,12 +20,18 @@ async function accessToken(): Promise<string | { error: string }> {
 }
 
 async function gaql(token: string, customerId: string, query: string): Promise<{ results?: Record<string, Record<string, unknown>>[] } | { error: string }> {
-  const r = await fetch(`https://googleads.googleapis.com/${ADS_API_VERSION}/customers/${customerId}/googleAds:search`, {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'login-customer-id': ADS_LOGIN_CUSTOMER_ID, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, pageSize: 200 }),
-  })
-  const j = await r.json().catch(() => ({})) as { results?: Record<string, Record<string, unknown>>[]; error?: { message?: string; details?: { errors?: { message?: string }[] }[] } }
-  if (!r.ok) return { error: j.error?.details?.[0]?.errors?.[0]?.message ?? j.error?.message ?? `Google Ads returned ${r.status}.` }
-  return { results: j.results ?? [] }
+  // Accounts the login can open directly (like DFS) need no manager header; accounts that sit under the Trescon manager need it. Try direct first, then through the manager.
+  let last = 'Google Ads returned an error.'
+  for (const login of [undefined, ADS_LOGIN_CUSTOMER_ID]) {
+    const r = await fetch(`https://googleads.googleapis.com/${ADS_API_VERSION}/customers/${customerId}/googleAds:search`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(login ? { 'login-customer-id': login } : {}) }, body: JSON.stringify({ query }),
+    })
+    const j = await r.json().catch(() => ({})) as { results?: Record<string, Record<string, unknown>>[]; error?: { message?: string; details?: { errors?: { message?: string }[] }[] } }
+    if (r.ok) return { results: j.results ?? [] }
+    last = j.error?.details?.[0]?.errors?.[0]?.message ?? j.error?.message ?? `Google Ads returned ${r.status}.`
+    if (r.status !== 403) break
+  }
+  return { error: last }
 }
 
 const n = (x: unknown) => Number(x ?? 0) || 0
@@ -36,17 +42,17 @@ export async function adsDetail(customerId: string, days: number, prefixes: stri
   if (!/^\d{10}$/.test(customerId)) return { error: 'Enter the 10-digit Google Ads account number.' }
   const token = await accessToken()
   if (typeof token !== 'string') return token
-  const range = days === 7 ? 'LAST_7_DAYS' : days === 90 ? 'LAST_90_DAYS' : 'LAST_30_DAYS'   // 28 is shown as 30: GAQL has no 28-day preset
+  const day = (back: number) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10)
+  const range = `BETWEEN '${day(days)}' AND '${day(1)}'`   // explicit dates: GAQL only has a few presets (no 28 or 90 days)
   const want = prefixes.map(p => p.toLowerCase()).filter(Boolean)
   const keep = (name: unknown) => !want.length || want.some(p => String(name ?? '').toLowerCase().startsWith(p))
   const notes: string[] = []
-  if (days === 28) notes.push('Google Ads detail covers the last 30 days.')
 
   const [cur, camp, kw, term] = await Promise.all([
     gaql(token, customerId, 'SELECT customer.currency_code FROM customer LIMIT 1'),
-    gaql(token, customerId, `SELECT campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date DURING ${range} AND campaign.status != 'REMOVED' ORDER BY metrics.cost_micros DESC`),
-    gaql(token, customerId, `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM keyword_view WHERE segments.date DURING ${range} ORDER BY metrics.cost_micros DESC LIMIT 100`),
-    gaql(token, customerId, `SELECT search_term_view.search_term, campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM search_term_view WHERE segments.date DURING ${range} ORDER BY metrics.cost_micros DESC LIMIT 100`),
+    gaql(token, customerId, `SELECT campaign.name, campaign.status, campaign.advertising_channel_type, campaign_budget.amount_micros, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date ${range} AND campaign.status != 'REMOVED' ORDER BY metrics.cost_micros DESC`),
+    gaql(token, customerId, `SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM keyword_view WHERE segments.date ${range} ORDER BY metrics.cost_micros DESC LIMIT 100`),
+    gaql(token, customerId, `SELECT search_term_view.search_term, campaign.name, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM search_term_view WHERE segments.date ${range} ORDER BY metrics.cost_micros DESC LIMIT 100`),
   ])
   if ('error' in camp) return { error: camp.error }
   const campaigns: AdsCampaign[] = (camp.results ?? []).filter(r => keep(r.campaign?.name)).map(r => ({
