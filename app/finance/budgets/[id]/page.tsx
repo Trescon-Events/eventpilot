@@ -19,8 +19,6 @@ type D = {
 }
 type Draft = { key: string; expense_type_id: string; month: string; amount: string; note: string }
 const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Submitted, waiting for finance', reviewed: 'Reviewed by finance', awaiting_board: 'Waiting for the Board', approved: 'Approved by the Board', rejected: 'Rejected by the Board' }
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const monthName = (p: string) => `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`
 let n = 0
 
 export default function BudgetPage({ params }: { params: Promise<{ id: string }> }) {

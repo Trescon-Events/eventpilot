@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import PageHeader from '@/app/components/PageHeader'
 import { Toast } from '@/app/components/ui'
 import { api, box, inputStyle, smallBtn } from '../settings/ui'
@@ -14,6 +15,7 @@ const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Submitted, 
 
 /* Budgets (Release 1b): event breakdowns against the Staff Portal total, and the yearly office and corporate budgets. */
 export default function BudgetsPage() {
+  const router = useRouter()
   const [year, setYear] = useState(new Date().getFullYear() + (new Date().getMonth() >= 9 ? 1 : 0))
   const [d, setD] = useState<Data | null>(null)
   const [err, setErr] = useState('')
@@ -27,7 +29,7 @@ export default function BudgetsPage() {
     setBusy(true)
     const r = await api('/api/finance/budgets', 'POST', body)
     setBusy(false)
-    if (r.ok) window.location.href = `/finance/budgets/${r.data.id}`
+    if (r.ok) router.push(`/finance/budgets/${r.data.id}`)
     else setToast({ message: r.error || 'Failed', type: 'error' })
   }
   const link = { color: 'var(--info)', fontWeight: 700, textDecoration: 'none' } as const
