@@ -4,6 +4,8 @@ import { scanSite } from '@/app/lib/website-admin/content-scan'
 import { notifyWebsiteAdmins } from '@/app/lib/website-admin/notify'
 import { compare, scanTracking } from '@/app/lib/website-admin/tracking'
 import { liveRegister } from '@/app/lib/website-admin/tracking-register'
+import { evaluate, fetchDaily } from '@/app/lib/website-admin/visit-alerts'
+import { liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
 
 /* GET /api/cron/website-content-check   Auth: Authorization: Bearer <CRON_SECRET>   Scheduled daily by .github/workflows/website-content-check.yml.
    It also compares each site's live tracking with its approved register (Tracking tab) and tells the same people about tags that are NEW and not approved.
@@ -20,6 +22,7 @@ export async function GET(req: NextRequest) {
     const { data: site } = await supabaseAdmin.from('event_sites').select('commissioning_state').eq('event_id', eventId).maybeSingle()
     if (!site || site.commissioning_state === 'archived') continue
     try { out[eventId + ':tracking'] = await trackingDrift(eventId) } catch (e) { out[eventId + ':tracking'] = `failed: ${e instanceof Error ? e.message : 'unknown'}` }
+    try { out[eventId + ':visits'] = await visitCheck(eventId) } catch (e) { out[eventId + ':visits'] = `failed: ${e instanceof Error ? e.message : 'unknown'}` }
     const r = await scanSite(eventId)
     if (r.error) { out[eventId] = `skipped: ${r.error}`; continue }
     const fresh = (r.results ?? []).filter(p => p.isNew.length)
@@ -59,4 +62,26 @@ async function trackingDrift(eventId: string): Promise<string> {
     })
   }
   return `${scan.found.length} found, ${bad.length} not approved, ${fresh.length} new`
+}
+
+/* Web-visit alerts: yesterday vs the same weekday over the previous 4 weeks, against the thresholds the team saved (Traffic alerts tab). Once per day per site (last alerted date kept under the reserved path '__visits__'). */
+async function visitCheck(eventId: string): Promise<string> {
+  const a = await liveAlerts(eventId)
+  if (!a || !a.enabled) return 'switched off'
+  const d = await fetchDaily(eventId, a.leads.event_name)
+  if ('error' in d) return `skipped: ${d.error}`      // a failed read never raises an alert
+  const ev = evaluate(a, d.days)
+  if (!ev.yesterday) return 'not enough days'
+  const day = ev.yesterday.date
+  const { data: prev } = await supabaseAdmin.from('website_content_state').select('content_hash').eq('event_id', eventId).eq('path', '__visits__').maybeSingle()
+  if (prev?.content_hash === day) return `already checked ${day}`
+  await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path: '__visits__', content_hash: day, findings: ev.alerts, checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
+  if (!ev.alerts.length) return `${day}: ${ev.yesterday.sessions} visits, no alert`
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  await notifyWebsiteAdmins(eventId, {
+    subject: `Website visits: ${ev.alerts.length} alert(s) for ${d.host}`,
+    html: `<p>Yesterday's figures for <b>${esc(d.host)}</b> crossed a threshold set in Website &gt; Traffic alerts:</p><ul>${ev.alerts.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul><p>Figures come from Google Analytics and only count visitors who accepted cookies. Nothing was changed on the site.</p>`,
+    bellTitle: 'Website visits: alert', bellBody: ev.alerts[0].text, link: `/admin/events/${eventId}/website-admin`,
+  })
+  return `${day}: ${ev.alerts.length} alert(s) sent`
 }

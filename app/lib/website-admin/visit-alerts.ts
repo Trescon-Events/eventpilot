@@ -1,0 +1,86 @@
+import { supabaseAdmin } from '@/app/lib/supabase'
+import { getGoogleServiceAccountToken } from '@/app/lib/security/google-service-account-auth'
+
+/* Web-visit alerts: the team sets thresholds, a daily check compares YESTERDAY's visits (and form leads) on THIS site's hostname with the average of the SAME WEEKDAY over the previous 4 weeks (so a quiet Sunday is not compared with busy weekdays), and tells the people
+   chosen under Access when a threshold is crossed. Figures come from Google Analytics 4, which only counts visitors who accepted cookies: they are lower than real traffic, but the comparison
+   with the site's own average is still meaningful. Settings are low-risk, so editors save them directly; every save is a version that can be restored. */
+
+export type VisitAlerts = {
+  enabled: boolean
+  min_avg_sessions: number                       // ignore visits when the usual figure for that weekday is below this (too small to judge)
+  drop: { on: boolean; below_percent: number }   // alert when yesterday is below X% of the average
+  spike: { on: boolean; above_percent: number }  // alert when yesterday is above X% of the average
+  leads: { on: boolean; event_name: string; below_percent: number; min_avg: number } // same, for the lead/form event
+}
+export const DEFAULT_ALERTS: VisitAlerts = {
+  enabled: false, min_avg_sessions: 30,
+  drop: { on: true, below_percent: 50 }, spike: { on: true, above_percent: 300 },
+  leads: { on: true, event_name: 'generate_lead', below_percent: 30, min_avg: 2 },
+}
+const num = (x: unknown, lo: number, hi: number) => { const n = Number(x); return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n) : null }
+
+export function validateAlerts(input: unknown): { ok: true; value: VisitAlerts } | { ok: false; error: string } {
+  const i = input as Partial<VisitAlerts> | null
+  if (!i || typeof i !== 'object') return { ok: false, error: 'Settings missing.' }
+  const min = num(i.min_avg_sessions, 1, 100000), dropP = num(i.drop?.below_percent, 1, 99), spikeP = num(i.spike?.above_percent, 101, 10000)
+  const leadP = num(i.leads?.below_percent, 1, 99), leadMin = num(i.leads?.min_avg, 1, 100000)
+  if (min === null) return { ok: false, error: 'Minimum daily visits must be a whole number from 1 to 100000.' }
+  if (dropP === null) return { ok: false, error: 'The drop threshold must be between 1% and 99% of the average.' }
+  if (spikeP === null) return { ok: false, error: 'The spike threshold must be above 100% of the average (up to 10000%).' }
+  if (leadP === null || leadMin === null) return { ok: false, error: 'The lead thresholds must be whole numbers (percent 1–99; minimum average at least 1).' }
+  const ev = String(i.leads?.event_name ?? '').trim()
+  if (!/^[A-Za-z0-9_]{1,40}$/.test(ev)) return { ok: false, error: 'The lead event name can only use letters, numbers and underscores (for example generate_lead).' }
+  return { ok: true, value: { enabled: !!i.enabled, min_avg_sessions: min, drop: { on: !!i.drop?.on, below_percent: dropP }, spike: { on: !!i.spike?.on, above_percent: spikeP }, leads: { on: !!i.leads?.on, event_name: ev, below_percent: leadP, min_avg: leadMin } } }
+}
+
+export type Day = { date: string; sessions: number; leads: number }
+export type Daily = { days: Day[]; host: string; leadEvent: string } | { error: string }
+
+async function report(token: string, property: string, body: object) {
+  const r = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${property}:runReport`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e?.error?.message ?? `GA4 error (HTTP ${r.status})`) }
+  return await r.json() as { rows?: { dimensionValues: { value: string }[]; metricValues: { value: string }[] }[] }
+}
+
+/** Last 29 complete days (yesterday back), this site's hostname only. */
+export async function fetchDaily(eventId: string, leadEvent: string): Promise<Daily> {
+  const { data: site } = await supabaseAdmin.from('event_sites').select('id, live_url').eq('event_id', eventId).maybeSingle()
+  if (!site) return { error: 'This event has no registered website.' }
+  const { data: conn } = await supabaseAdmin.from('site_connections').select('property_ref').eq('site_id', site.id).eq('provider', 'ga4').maybeSingle()
+  if (!conn?.property_ref) return { error: 'Google Analytics is not connected for this site yet.' }
+  let host = ''; try { host = new URL(site.live_url as string).hostname.replace(/^www\./, '') } catch { return { error: 'No live web address registered.' } }
+  const token = await getGoogleServiceAccountToken()
+  if (!token) return { error: 'The Google connection is not configured on the server.' }
+  const hostFilter = { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: host } } }
+  const range = [{ startDate: '29daysAgo', endDate: 'yesterday' }]
+  try {
+    const [s, l] = await Promise.all([
+      report(token, conn.property_ref as string, { dateRanges: range, dimensions: [{ name: 'date' }], metrics: [{ name: 'sessions' }], dimensionFilter: hostFilter }),
+      report(token, conn.property_ref as string, { dateRanges: range, dimensions: [{ name: 'date' }], metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [hostFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: leadEvent } } }] } } }),
+    ])
+    const sess = new Map((s.rows ?? []).map(r => [r.dimensionValues[0].value, Number(r.metricValues[0].value)]))
+    const lead = new Map((l.rows ?? []).map(r => [r.dimensionValues[0].value, Number(r.metricValues[0].value)]))
+    const dates: string[] = []
+    for (let n = 29; n >= 1; n--) { const d = new Date(Date.now() - n * 86400000); dates.push(d.toISOString().slice(0, 10).replace(/-/g, '')) }
+    return { host, leadEvent, days: dates.map(d => ({ date: d, sessions: sess.get(d) ?? 0, leads: lead.get(d) ?? 0 })) }
+  } catch (e) { return { error: e instanceof Error ? e.message : 'Could not read Google Analytics.' } }
+}
+
+export type Alert = { key: string; text: string }
+const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1)
+
+/** Pure: which thresholds does the latest day cross? days = oldest..newest (29 days), the newest being yesterday.
+    Baseline = the same weekday in each of the 4 weeks before (days -8, -15, -22, -29). */
+export function evaluate(a: VisitAlerts, days: Day[]): { alerts: Alert[]; yesterday: Day | null; avgSessions: number; avgLeads: number } {
+  if (days.length < 29) return { alerts: [], yesterday: null, avgSessions: 0, avgLeads: 0 }
+  const y = days[days.length - 1], same = [8, 15, 22, 29].map(n => days[days.length - n])
+  const aS = avg(same.map(d => d.sessions)), aL = avg(same.map(d => d.leads))
+  const alerts: Alert[] = []
+  const basis = 'the same weekday over the previous 4 weeks'
+  if (aS >= a.min_avg_sessions) {
+    if (a.drop.on && y.sessions < aS * a.drop.below_percent / 100) alerts.push({ key: 'drop', text: `Visits fell: ${y.sessions} yesterday against an average of ${Math.round(aS)} on ${basis} (threshold: below ${a.drop.below_percent}% of that).` })
+    if (a.spike.on && y.sessions > aS * a.spike.above_percent / 100) alerts.push({ key: 'spike', text: `Visits jumped: ${y.sessions} yesterday against an average of ${Math.round(aS)} on ${basis} (threshold: above ${a.spike.above_percent}% of that).` })
+  }
+  if (a.leads.on && aL >= a.leads.min_avg && y.leads < aL * a.leads.below_percent / 100) alerts.push({ key: 'leads', text: `Form leads (${a.leads.event_name}) fell: ${y.leads} yesterday against an average of ${aL.toFixed(1)} on ${basis} (threshold: below ${a.leads.below_percent}% of that).` })
+  return { alerts, yesterday: y, avgSessions: aS, avgLeads: aL }
+}
