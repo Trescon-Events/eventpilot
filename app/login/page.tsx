@@ -151,7 +151,7 @@ export default function LoginPage() {
                   <option key={p.id} value={p.id}>{p.name}{p.finance_roles.length ? ` — ${p.finance_roles.join(', ')}` : ''}{p.department ? ` (${p.department})` : ''}</option>
                 ))}
               </select>
-              <button onClick={sandboxLogin} disabled={!picked} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: 'none', background: C.teal, color: '#fff', fontWeight: 800, fontSize: '14px', cursor: picked ? 'pointer' : 'not-allowed', opacity: picked ? 1 : 0.5, fontFamily: 'inherit' }}>Sign in as this person</button>
+              <button onClick={sandboxLogin} disabled={!picked} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: 'none', background: C.teal, color: 'var(--card)', fontWeight: 800, fontSize: '14px', cursor: picked ? 'pointer' : 'not-allowed', opacity: picked ? 1 : 0.5, fontFamily: 'inherit' }}>Sign in as this person</button>
             </div>
           )}
 
