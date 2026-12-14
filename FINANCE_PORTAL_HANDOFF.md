@@ -55,7 +55,7 @@ Supabase project `eventpilot-test` (ref `cuefzxswtragpnopfbzq`, Singapore) exist
 
 
 ## Your access in the live app (set 14 Dec 2026)
-- **PR pipeline:** your pull requests get the same automatic safety summary as Khalifa's. Safe folders for you: `app/finance/`, `app/api/finance/`, `app/lib/finance-portal/`, `supabase/finance_portal_*.sql`. Anything else is "Review closely". NOTE: the check recognises you by GitHub username; until it is set, the placeholder `fouzan-github-login-pending` in `.github/workflows/pr-safety-summary.yml` and `.github/scripts/pr-safety-summary.js` must be replaced with your real username.
+- **PR pipeline:** your pull requests get the same automatic safety summary as Khalifa's. Safe folders for you: `app/finance/`, `app/api/finance/`, `app/lib/finance-portal/`, `supabase/finance_portal_*.sql`. Anything else is "Review closely". NOTE: the check recognises you by GitHub username; until it is set, the placeholder `FouzanTrescon` in `.github/workflows/pr-safety-summary.yml` and `.github/scripts/pr-safety-summary.js` must be replaced with your real username.
 - **PR Approvals page:** you can view it (`/admin/dev-approvals`); only Madhu can approve or reject.
 - **Staff Portal sync:** you have the narrow `staff_portal_sync` permission (not admin, not HR). A "Sync from Staff Portal" box shows on the Finance Overview for you. It runs the sync and nothing else.
 

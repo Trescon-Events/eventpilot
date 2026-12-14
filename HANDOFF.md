@@ -4189,7 +4189,7 @@ Added `app/lib/access/sandbox.ts`, `app/api/auth/sandbox/{personas,login}/route.
 
 
 ### Fouzan handover: pipeline + sync permission (14 Dec 2026)
-`pr-safety-summary.{yml,js}` now pick the Safe folders by author (Khalifa: Task Manager; Fouzan: finance folders + `supabase/finance_portal_*.sql`). Fouzan's GitHub username is NOT known yet: placeholder `fouzan-github-login-pending` in both files. `dev-approvals-access.ts`: fouzan@ added to VIEW_ONLY_EMAILS. `/api/staff-portal-sync` now also allows `tool_grants.staff_portal_sync === true` (read from DB each call) and has a GET for showing the button; granted to Fouzan on live (his tool_grants row only). Button on `/finance` Overview. Checked: Fouzan allowed (GET true, POST reaches the sync), Isaac (Finance dept, no grant) gets 403.
+`pr-safety-summary.{yml,js}` now pick the Safe folders by author (Khalifa: Task Manager; Fouzan: finance folders + `supabase/finance_portal_*.sql`). Fouzan's GitHub username is NOT known yet: placeholder `FouzanTrescon` in both files. `dev-approvals-access.ts`: fouzan@ added to VIEW_ONLY_EMAILS. `/api/staff-portal-sync` now also allows `tool_grants.staff_portal_sync === true` (read from DB each call) and has a GET for showing the button; granted to Fouzan on live (his tool_grants row only). Button on `/finance` Overview. Checked: Fouzan allowed (GET true, POST reaches the sync), Isaac (Finance dept, no grant) gets 403.
 
 
 ### Release 1b — budgets (14 Dec 2026)

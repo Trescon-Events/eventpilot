@@ -28,7 +28,7 @@ if (!GITHUB_TOKEN || !REPO || !PR_NUMBER || !BASE_REF) {
 // back to the Task Manager profile, which was the only profile before.
 // FOUZAN_LOGIN is a placeholder until his GitHub username is known — keep it in
 // step with the same value in .github/workflows/pr-safety-summary.yml.
-const FOUZAN_LOGIN = 'fouzan-github-login-pending'
+const FOUZAN_LOGIN = 'FouzanTrescon'
 const PROFILES = {
   'khalifa-branding': {
     label: 'Task Manager',
