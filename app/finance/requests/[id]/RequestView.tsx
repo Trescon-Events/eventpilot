@@ -20,7 +20,7 @@ type Detail = {
   board: BoardOpt | null
   decision: { step: 'internal' | 'finance'; can: boolean; why?: string; needsInvoice?: boolean } | null
   request: Req; steps: Step[]; comments: Comment[]; documents: Doc[]; documents_hidden: boolean
-  commitment: { description: string; agreed_total: number; currency: string; requested_so_far: number } | null
+  commitment: { description: string; agreed_total: number; currency: string; requested_so_far: number; paid_so_far: number; balance_due: number } | null
   actions: { edit: boolean; submit: boolean; cancel: boolean; attach: boolean }
 }
 const STEP_LABEL: Record<string, string> = { internal: 'Internal approval', finance: 'Finance check', board: 'Board' }
@@ -110,7 +110,7 @@ export default function RequestView({ id }: { id: string }) {
           {r.waiting_on_name && cell('Waiting on', <>{r.waiting_on_name}{r.waiting_since ? <div style={{ color: 'var(--ink3)', fontSize: 12 }}>{daysSince(r.waiting_since)} day(s)</div> : null}</>)}
         </div>
         {r.cancelled_reason && <div style={{ marginTop: 12, fontSize: 13, color: 'var(--ink2)' }}>Cancelled: {r.cancelled_reason}</div>}
-        {d.commitment && <div style={{ marginTop: 14, fontSize: 13, color: 'var(--ink2)' }}>Agreed with the vendor: <strong>{fmtMoney(d.commitment.agreed_total, d.commitment.currency)}</strong> · requested so far {fmtMoney(d.commitment.requested_so_far, d.commitment.currency)} · left {fmtMoney(Math.max(0, d.commitment.agreed_total - d.commitment.requested_so_far), d.commitment.currency)}</div>}
+        {d.commitment && <div style={{ marginTop: 14, fontSize: 13, color: 'var(--ink2)' }}>Agreed with the vendor: <strong>{fmtMoney(d.commitment.agreed_total, d.commitment.currency)}</strong> · paid so far <strong>{fmtMoney(d.commitment.paid_so_far, d.commitment.currency)}</strong> · balance due <strong>{fmtMoney(d.commitment.balance_due, d.commitment.currency)}</strong> · requested so far {fmtMoney(d.commitment.requested_so_far, d.commitment.currency)}</div>}
       </div>
 
       {d.decision && (

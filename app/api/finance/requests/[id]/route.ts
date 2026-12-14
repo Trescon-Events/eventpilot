@@ -32,7 +32,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       supabaseAdmin.from('fp_commitments').select('id, description, agreed_total, currency').eq('id', row.commitment_id).maybeSingle(),
       supabaseAdmin.from('fp_requests').select('amount, status').eq('commitment_id', row.commitment_id).not('status', 'in', '(cancelled,rejected)'),
     ])
-    if (c.data) commitment = { ...c.data, agreed_total: Number(c.data.agreed_total), requested_so_far: (used.data ?? []).reduce((s, x) => s + Number(x.amount), 0) }
+    if (c.data) commitment = { ...c.data, agreed_total: Number(c.data.agreed_total), requested_so_far: (used.data ?? []).reduce((s, x) => s + Number(x.amount), 0),
+      paid_so_far: (used.data ?? []).filter(x => x.status === 'paid').reduce((s, x) => s + Number(x.amount), 0),
+      balance_due: Math.max(0, Number(c.data.agreed_total) - (used.data ?? []).filter(x => x.status === 'paid').reduce((s, x) => s + Number(x.amount), 0)) }
   }
   let payment = null
   if (row.status === 'paid') {
