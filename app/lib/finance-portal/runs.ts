@@ -13,6 +13,7 @@ import { getRateToUsd } from './fx'
 import { MAX_BYTES, MIME, safeName } from './files'
 import { move } from './workflow'
 import { notifyEvent } from './notifications'
+import { advanceAfterPayment } from './subscriptions'
 import { can, type FpContext } from './access'
 type Actor = { staffId: string | null }   // null = the scheduled job
 import type { RequestRow } from './requests'
@@ -167,6 +168,7 @@ export async function markPaid(ctx: FpContext, r: RequestRow, input: PayInput): 
   }
   await logAudit({ actorId: ctx.staffId, action: outsideRun ? 'request.paid_outside_run' : 'request.paid', recordType: 'request', recordId: r.id, requestId: r.id,
     oldValues: { status: r.status }, newValues: { status: 'paid', amount_paid: input.amountPaid, currency: r.currency, paid_date: input.paidDate, rate_to_usd: fx.rate, run_id: runId, bank_reference: input.bankReference } })
+  await advanceAfterPayment(r, ctx.staffId)
   await notifyEvent('paid', { ...r, status: 'paid' }, ctx.staffId)
   return { ok: true, outsideRun }
 }

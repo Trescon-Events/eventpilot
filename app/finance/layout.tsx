@@ -33,6 +33,8 @@ export default async function FinanceLayout({ children }: { children: React.Reac
   const ctx = session ? await loadFpContext(session.sid) : null
   const admin = moduleAdmin || (!!ctx && can.financeAdmin(ctx))
   // "My approvals" shows to finance reviewers/admins and to anyone named as an internal approver in a rule.
+  let owns = false
+  if (ctx && !can.seeAll(ctx)) { const { count } = await supabaseAdmin.from('fp_subscriptions').select('id', { count: 'exact', head: true }).eq('owner_staff_id', ctx.staffId); owns = (count ?? 0) > 0 }
   let approver = !!ctx && can.anyReviewer(ctx)
   if (ctx && !approver) {
     const { count } = await supabaseAdmin.from('fp_approval_rules').select('id', { count: 'exact', head: true }).eq('approver_staff_id', ctx.staffId).eq('active', true)
@@ -48,6 +50,7 @@ export default async function FinanceLayout({ children }: { children: React.Reac
       { label: 'New request', href: '/finance/requests/new', icon: ICONS.overview },
       ...(ctx && can.boardAct(ctx) ? [{ label: 'Board approvals', href: '/finance/board', icon: ICONS.overview }] : []),
       ...(ctx && (can.seeAll(ctx) || can.payer(ctx)) ? [{ label: 'Payment runs', href: '/finance/runs', icon: ICONS.overview }] : []),
+      ...(ctx && (can.seeAll(ctx) || owns) ? [{ label: 'Subscriptions', href: '/finance/subscriptions', icon: ICONS.overview }] : []),
       ...(approver ? [{ label: 'My approvals', href: '/finance/approvals', icon: ICONS.overview }] : []),
     ] },
     ...(admin ? [{ label: 'Admin', items: [

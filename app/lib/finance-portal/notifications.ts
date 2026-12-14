@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- email HTML: mail apps do not support CSS variables, so colours must be literal */
 /*
   Finance Portal notifications (PRD 3.2, 4.7): the in-app bell (existing `notifications` table via notifyStaff) and system emails
   (existing sendSystemMail / Resend). Nothing here may ever break the action that triggered it: every function catches its own errors.
@@ -81,6 +82,7 @@ export async function notifyEvent(event: FpEvent, r: RequestRow, actorId: string
       if (!p) return
       await sendFinanceMail(p.email, subject, wrap(subject, `<p>${esc(lead)}</p>${comment ? `<p style="background:#f3f4f6;padding:10px;border-radius:6px">${esc(comment)}</p>` : ''}<p>${link(reqLink(r.id), 'Open the request')}</p>`))
     }
+    if ((event === 'rejected' || event === 'board_reject') && r.kind === 'subscription_renewal') await (await import('./subscriptions')).notifyRenewalRejected(r)
     switch (event) {
       case 'to_internal': return void await bell(not([r.internal_approver_id]), r, 'A payment request needs your approval', what)
       case 'to_finance': return void await bell(not(await financePool(r.finance_office)), r, 'A payment request is ready for the finance check', what)

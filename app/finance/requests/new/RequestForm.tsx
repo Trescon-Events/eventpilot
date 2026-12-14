@@ -13,6 +13,7 @@ type Office = { code: string; name: string }
 type Vendor = { id: string; name: string }
 type Commit = { id: string; description: string; agreed_total: number; currency: string; remaining: number }
 type Pending = { file: File; kind: string }
+type Sub = { id: string; tool_name: string; currency: string; amount: number; expense_type_id: string | null }
 
 const CURRENCIES = ['AED', 'INR', 'USD', 'SAR', 'AUD', 'EUR', 'GBP', 'SGD', 'IDR', 'MYR']
 const KINDS: [string, string][] = [['invoice', 'Invoice'], ['quote', 'Quote'], ['po', 'Purchase order'], ['receipt', 'Receipt'], ['other', 'Other']]
@@ -25,7 +26,8 @@ export default function RequestForm() {
   const [groups, setGroups] = useState<Group[]>([]); const [types, setTypes] = useState<EType[]>([])
   const [events, setEvents] = useState<Ev[]>([]); const [offices, setOffices] = useState<Office[]>([])
 
-  const [kind, setKind] = useState<'vendor_payment' | 'reimbursement'>('vendor_payment')
+  const [kind, setKind] = useState<'vendor_payment' | 'reimbursement' | 'top_up' | 'subscription_renewal'>('vendor_payment')
+  const [subs, setSubs] = useState<Sub[]>([]); const [subId, setSubId] = useState('')
   const [costKind, setCostKind] = useState<'event' | 'office' | 'corporate'>('event')
   const [eventId, setEventId] = useState(''); const [office, setOffice] = useState('')
   const [typeId, setTypeId] = useState('')
@@ -46,6 +48,7 @@ export default function RequestForm() {
     api('/api/finance/types').then(r => { if (r.ok) { setGroups(r.data.groups); setTypes(r.data.types) } })
     api('/api/finance/events').then(r => { if (r.ok) setEvents(r.data) })
     api('/api/finance/offices').then(r => { if (r.ok) setOffices(r.data) })
+    api('/api/finance/subscriptions?pick=1').then(r => { if (r.ok) setSubs(r.data) })
   }, [])
   // Editing a draft / sent-back request: fill the form from it.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
@@ -54,7 +57,7 @@ export default function RequestForm() {
     api(`/api/finance/requests/${editId}`).then(r => {
       if (!r.ok) { setToast({ message: r.error || 'Could not load the request', type: 'error' }); return }
       const q: Req = r.data.request
-      setStatus(q.status); setKind(q.kind as 'vendor_payment' | 'reimbursement'); setCostKind(q.cost_kind as 'event'); setEventId(q.event_id ?? ''); setOffice(q.office_code ?? '')
+      setStatus(q.status); setKind(q.kind as 'vendor_payment'); setSubId(q.subscription_id ?? ''); setCostKind(q.cost_kind as 'event'); setEventId(q.event_id ?? ''); setOffice(q.office_code ?? '')
       setTypeId(q.type_id); setVendor(q.vendor_id ? { id: q.vendor_id, name: q.vendor_name ?? '' } : null); setDescription(q.description); setAmount(String(q.amount))
       setCurrency(q.currency); setDueDate(q.due_date); setStage(q.stage as 'planned'); setPaymentKind(q.payment_kind); setCommitId(q.commitment_id ?? '')
       setUrgent(q.urgent); setUrgentReason(q.urgent_reason ?? '')
@@ -90,7 +93,7 @@ export default function RequestForm() {
 
   const body = () => ({
     kind, cost_kind: costKind, event_id: costKind === 'event' ? eventId : undefined, office_code: costKind === 'office' ? office : undefined,
-    expense_type_id: typeId, vendor_id: kind === 'vendor_payment' ? vendor?.id : undefined, description, amount, currency, due_date: dueDate, stage,
+    expense_type_id: typeId, vendor_id: kind === 'vendor_payment' ? vendor?.id : undefined, subscription_id: kind === 'top_up' || kind === 'subscription_renewal' ? subId : undefined, description, amount, currency, due_date: dueDate, stage,
     payment_kind: kind === 'vendor_payment' ? paymentKind : 'full', commitment_id: commitId || undefined, new_commitment_total: !commitId && paymentKind !== 'full' ? newTotal : undefined,
     urgent, urgent_reason: urgent ? urgentReason : undefined,
   })
@@ -125,7 +128,7 @@ export default function RequestForm() {
       {status === 'sent_back' && <div style={{ ...box, borderColor: 'var(--red-border)', background: 'var(--red-light)', fontSize: 13 }}>This request was sent back. Fix what was asked, then send it again.</div>}
       <div style={box}>
         <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-          {([['vendor_payment', 'Pay a vendor'], ['reimbursement', 'Claim back an expense']] as const).map(([k, t]) => (
+          {([['vendor_payment', 'Pay a vendor'], ['reimbursement', 'Claim back an expense'], ['top_up', 'Top up a subscription']] as const).map(([k, t]) => (
             <button key={k} disabled={!!editId} onClick={() => { setKind(k); setFiles(f => f.map(x => ({ ...x, kind: k === 'reimbursement' ? 'receipt' : 'invoice' }))) }} style={{ ...smallBtn, padding: '8px 14px', fontWeight: 800, background: kind === k ? 'var(--card-hi)' : 'transparent', color: kind === k ? 'var(--ink)' : 'var(--ink3)' }}>{t}</button>
           ))}
         </div>
@@ -142,6 +145,16 @@ export default function RequestForm() {
           <option value="">Choose the type of expense</option>
           {visibleTypes.map(({ g, items }) => <optgroup key={g.code} label={g.name}>{items.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}
         </select>
+
+        {(kind === 'top_up' || kind === 'subscription_renewal') && (
+          <div style={{ marginBottom: 14 }}>
+            <label style={label}>Subscription</label>
+            <select value={subId} disabled={kind === 'subscription_renewal'} onChange={e => { const s = subs.find(x => x.id === e.target.value); setSubId(e.target.value); if (s) { setCurrency(s.currency); if (s.expense_type_id) setTypeId(s.expense_type_id) } }} style={field}>
+              <option value="">Choose the subscription</option>{subs.map(s => <option key={s.id} value={s.id}>{s.tool_name} ({s.currency})</option>)}
+            </select>
+            {subs.length === 0 && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>No subscriptions in the register yet. Finance adds them under Subscriptions.</div>}
+          </div>
+        )}
 
         {kind === 'vendor_payment' && (
           <div style={{ marginBottom: 14 }}>

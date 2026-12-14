@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- email HTML: mail apps do not support CSS variables, so colours must be literal */
 /*
   The scheduled work (PRD 3.1–3.3), run by GitHub Actions through /api/cron/finance-portal-sweep every hour on weekdays:
     1. Auto-move: an internal approver who has not acted in 2 working days -> the request moves to the finance check.
@@ -13,6 +14,7 @@ import { sweepAutoMove, workingDaysBetween } from './workflow'
 import { ensureCurrentRun, syncRun } from './runs'
 import { boardMembers, emailsOf, financePool, itemsTable, sendFinanceMail, reqLink } from './notifications'
 import { notifyStaff } from '@/app/lib/notify'
+import { raiseDueRenewals } from './subscriptions'
 
 type Shaped = Awaited<ReturnType<typeof shapeRequests>>[number]
 const APP = process.env.NEXT_PUBLIC_APP_URL ?? 'https://eventpilot.tresconglobal.com'
@@ -72,6 +74,8 @@ export async function boardEmail(kind: 'thursday' | 'friday' | 'monday', now: Da
 export async function runScheduled(now = new Date()) {
   const out: Record<string, unknown> = {}
   const moved = await sweepAutoMove(now); out.auto_moved = moved.moved.length
+  // Subscription renewals due within 14 days get a renewal request (once per renewal date).
+  out.renewals = await raiseDueRenewals(new Date(now.getTime() + 4 * 3600000).toISOString().slice(0, 10))
   // Payment run: only when something is waiting, so no empty run is created every week.
   const { count } = await supabaseAdmin.from('fp_requests').select('id', { count: 'exact', head: true }).eq('status', 'approved')
   if ((count ?? 0) > 0) {

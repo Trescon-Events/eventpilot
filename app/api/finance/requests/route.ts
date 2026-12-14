@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
   const parsed = parseRequestInput(body)
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const v = parsed.value
+  if (v.kind === 'subscription_renewal') return NextResponse.json({ error: 'Renewal requests are raised automatically from the subscription register' }, { status: 400 })
   const bad = await checkRequestRefs(v)
   if (bad) return NextResponse.json({ error: bad }, { status: 400 })
 
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
 
   const { data, error } = await supabaseAdmin.from('fp_requests').insert({
     kind: v.kind, requested_by: a.ctx.staffId, cost_kind: v.cost_kind, event_id: v.event_id, office_code: v.office_code,
-    expense_type_id: v.expense_type_id, vendor_id: v.vendor_id, payee_staff_id: v.kind === 'reimbursement' ? a.ctx.staffId : null,
+    expense_type_id: v.expense_type_id, vendor_id: v.vendor_id, subscription_id: v.subscription_id, payee_staff_id: v.kind === 'reimbursement' ? a.ctx.staffId : null,
     commitment_id: commitmentId, description: v.description, amount: v.amount, currency: v.currency, due_date: v.due_date,
     stage: v.stage, payment_kind: v.payment_kind, urgent: v.urgent, urgent_reason: v.urgent_reason, status: 'planned', finance_office: financeOffice,
   }).select('id, number').single()

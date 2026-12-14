@@ -24,7 +24,7 @@ export const STATUS_LABEL: Record<string, string> = {
   sent_back: 'Sent back to you', on_hold: 'On hold', rejected: 'Rejected', cancelled: 'Cancelled',
 }
 export const OPEN_STATUSES = ['awaiting_internal', 'awaiting_finance', 'awaiting_board', 'approved', 'in_run', 'sent_back', 'on_hold']
-export const REQUEST_KINDS = ['vendor_payment', 'reimbursement'] as const         // top_up / subscription_renewal arrive with Subscriptions
+export const REQUEST_KINDS = ['vendor_payment', 'reimbursement', 'top_up', 'subscription_renewal'] as const   // a renewal is raised only by the system (subscriptions.ts)
 export const COST_KINDS = ['event', 'office', 'corporate'] as const
 export const PAYMENT_KINDS = ['full', 'advance', 'part', 'balance'] as const
 export const STAGES = ['planned', 'invoice_received'] as const
@@ -80,7 +80,7 @@ export const REQUEST_SELECT = `
   id, number, kind, requested_by, cost_kind, event_id, office_code, expense_type_id, vendor_id, payee_staff_id, subscription_id, commitment_id,
   description, amount, currency, due_date, stage, payment_kind, urgent, urgent_reason, status, internal_approver_id, waiting_on_id,
   waiting_since, board_approved_by, board_approved_at, cancelled_reason, locked, finance_office, restart_internal, created_at, updated_at,
-  requester:requested_by(name), waiting:waiting_on_id(name), vendor:vendor_id(name), event:event_id(name),
+  requester:requested_by(name), waiting:waiting_on_id(name), vendor:vendor_id(name), event:event_id(name), subscription:subscription_id(tool_name),
   type:expense_type_id(name, group_code, group:group_code(name)), payee:payee_staff_id(name)`
 
 type Named = { name: string } | { name: string }[] | null
@@ -103,7 +103,7 @@ export async function shapeRequests(rows: (RequestRow & Record<string, unknown>)
       amount_usd: fx ? Math.round(Number(r.amount) * fx.rate * 100) / 100 : null, rate_exact: fx?.exact ?? null,
       cost_kind: r.cost_kind, event_id: r.event_id, event_name: nm(r.event as Named), office_code: r.office_code, finance_office: r.finance_office,
       type_id: r.expense_type_id, type_name: type?.name ?? null, group_code: type?.group_code ?? null, group_name: nm(type?.group ?? null),
-      vendor_id: r.vendor_id, vendor_name: nm(r.vendor as Named), payee_name: nm(r.payee as Named),
+      vendor_id: r.vendor_id, vendor_name: nm(r.vendor as Named), subscription_id: r.subscription_id, subscription_name: (() => { const x = r.subscription as { tool_name: string } | { tool_name: string }[] | null; return (Array.isArray(x) ? x[0]?.tool_name : x?.tool_name) ?? null })(), payee_name: nm(r.payee as Named),
       requested_by: r.requested_by, requester_name: nm(r.requester as Named), waiting_on_id: r.waiting_on_id, waiting_on_name: nm(r.waiting as Named),
       waiting_since: r.waiting_since, internal_approver_id: r.internal_approver_id, commitment_id: r.commitment_id,
       cancelled_reason: r.cancelled_reason, locked: r.locked, restart_internal: r.restart_internal, created_at: r.created_at, updated_at: r.updated_at,
@@ -115,7 +115,7 @@ export async function shapeRequests(rows: (RequestRow & Record<string, unknown>)
 /* ── Checking what the requester typed ───────────────────────────────────────────────────────── */
 export interface RequestInput {
   kind: (typeof REQUEST_KINDS)[number]; cost_kind: (typeof COST_KINDS)[number]; event_id: string | null; office_code: string | null
-  expense_type_id: string; vendor_id: string | null; description: string; amount: number; currency: string; due_date: string
+  expense_type_id: string; vendor_id: string | null; subscription_id: string | null; description: string; amount: number; currency: string; due_date: string
   stage: (typeof STAGES)[number]; payment_kind: (typeof PAYMENT_KINDS)[number]; commitment_id: string | null; new_commitment_total: number | null
   urgent: boolean; urgent_reason: string | null
 }
@@ -125,12 +125,13 @@ const inList = <T extends readonly string[]>(list: T, v: unknown): v is T[number
 /** Plain checks of the form. Database-backed checks (type active, vendor exists, commitment) are in checkRequestRefs. */
 export function parseRequestInput(b: Record<string, unknown> | null): { error: string } | { value: RequestInput } {
   if (!b) return { error: 'Missing details' }
-  if (!inList(REQUEST_KINDS, b.kind)) return { error: 'Choose vendor payment or reimbursement' }
+  if (!inList(REQUEST_KINDS, b.kind)) return { error: 'Choose vendor payment, reimbursement or subscription top-up' }
   if (!inList(COST_KINDS, b.cost_kind)) return { error: 'Choose event, office or corporate' }
   if (b.cost_kind === 'event' && !isUuid(b.event_id)) return { error: 'Choose the event' }
   if (b.cost_kind === 'office' && !(typeof b.office_code === 'string' && b.office_code)) return { error: 'Choose the office' }
   if (!isUuid(b.expense_type_id)) return { error: 'Choose the expense type' }
   if (b.kind === 'vendor_payment' && !isUuid(b.vendor_id)) return { error: 'Choose the vendor' }
+  if (b.kind === 'top_up' && !isUuid(b.subscription_id)) return { error: 'Choose the subscription' }
   const description = typeof b.description === 'string' ? b.description.trim().replace(/\s+\n/g, '\n').slice(0, 600) : ''
   if (description.length < 3) return { error: 'Describe what the payment is for' }
   const amount = Number(b.amount)
@@ -139,7 +140,7 @@ export function parseRequestInput(b: Record<string, unknown> | null): { error: s
   if (!/^[A-Z]{3}$/.test(currency)) return { error: 'Currency must be a 3-letter code such as AED, INR, USD' }
   if (!isDate(b.due_date)) return { error: 'Choose the due date' }
   const stage = inList(STAGES, b.stage) ? b.stage : 'planned'
-  const payment_kind = b.kind === 'reimbursement' ? 'full' : inList(PAYMENT_KINDS, b.payment_kind) ? b.payment_kind : 'full'
+  const payment_kind = b.kind !== 'vendor_payment' ? 'full' : inList(PAYMENT_KINDS, b.payment_kind) ? b.payment_kind : 'full'
   const urgent = b.urgent === true
   const urgent_reason = typeof b.urgent_reason === 'string' ? b.urgent_reason.trim().slice(0, 300) || null : null
   if (urgent && !urgent_reason) return { error: 'Say why this cannot wait for the Wednesday run' }
@@ -148,7 +149,7 @@ export function parseRequestInput(b: Record<string, unknown> | null): { error: s
   return { value: {
     kind: b.kind, cost_kind: b.cost_kind, event_id: b.cost_kind === 'event' ? (b.event_id as string) : null,
     office_code: b.cost_kind === 'office' ? (b.office_code as string) : null, expense_type_id: b.expense_type_id as string,
-    vendor_id: b.kind === 'vendor_payment' ? (b.vendor_id as string) : null, description, amount, currency, due_date: b.due_date,
+    vendor_id: b.kind === 'vendor_payment' ? (b.vendor_id as string) : null, subscription_id: (b.kind === 'top_up' || b.kind === 'subscription_renewal') && isUuid(b.subscription_id) ? b.subscription_id : null, description, amount, currency, due_date: b.due_date,
     stage, payment_kind, commitment_id: isUuid(b.commitment_id) ? b.commitment_id : null, new_commitment_total: ntotal,
     urgent, urgent_reason: urgent ? urgent_reason : null,
   } }
@@ -160,6 +161,7 @@ export async function checkRequestRefs(v: RequestInput, selfRequestId?: string):
   if (!t || !t.active) return 'That expense type is not available'
   if (v.event_id) { const { data } = await supabaseAdmin.from('events').select('id').eq('id', v.event_id).maybeSingle(); if (!data) return 'Unknown event' }
   if (v.office_code) { const { data } = await supabaseAdmin.from('fp_offices').select('code').eq('code', v.office_code).eq('active', true).maybeSingle(); if (!data) return 'Unknown office' }
+  if (v.kind === 'top_up') { const { data } = await supabaseAdmin.from('fp_subscriptions').select('id, status').eq('id', v.subscription_id!).maybeSingle(); if (!data || data.status !== 'active') return 'That subscription is not available' }
   if (v.vendor_id) { const { data } = await supabaseAdmin.from('ops_vendors').select('id, active').eq('id', v.vendor_id).maybeSingle(); if (!data || data.active === false) return 'That vendor is not available' }
 
   if (v.payment_kind === 'full') return null

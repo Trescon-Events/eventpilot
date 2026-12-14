@@ -40,6 +40,7 @@ async function lastSendBackStep(requestId: string): Promise<Step | null> {
 /** Has the file the Board needs been attached? (An invoice for a vendor payment; reimbursements already require a receipt to be sent.) */
 export async function hasBoardDocument(r: Pick<RequestRow, 'id' | 'kind'>): Promise<boolean> {
   const { data } = await supabaseAdmin.from('fp_documents').select('kind').eq('request_id', r.id).is('voided_at', null)
+  if (r.kind === 'subscription_renewal' || r.kind === 'top_up') return true       // card charges: the invoice only exists after the charge
   const kinds = new Set((data ?? []).map(d => d.kind))
   return r.kind === 'reimbursement' ? kinds.has('receipt') : kinds.has('invoice')
 }

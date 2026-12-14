@@ -103,7 +103,7 @@ export default function RequestView({ id }: { id: string }) {
           {cell('Due', fmtDate(r.due_date))}
           {cell('Cost belongs to', whereOf(r, offices))}
           {cell('Expense type', `${r.group_name ?? ''} › ${r.type_name ?? ''}`)}
-          {r.kind === 'vendor_payment' ? cell('Vendor', r.vendor_name) : cell('Paid back to', r.payee_name)}
+          {r.kind === 'vendor_payment' ? cell('Vendor', r.vendor_name) : r.subscription_name ? cell(r.kind === 'top_up' ? 'Top-up for' : 'Subscription renewal', <Link href="/finance/subscriptions" style={{ color: 'var(--info)' }}>{r.subscription_name}</Link>) : cell('Paid back to', r.payee_name)}
           {cell('Raised by', r.requester_name)}
           {r.kind === 'vendor_payment' && cell('Invoice', r.stage === 'invoice_received' ? 'Received' : 'Heads-up only (no invoice yet)')}
           {r.kind === 'vendor_payment' && cell('Payment', PK[r.payment_kind] ?? r.payment_kind)}
