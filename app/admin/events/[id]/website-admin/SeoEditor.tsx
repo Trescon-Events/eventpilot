@@ -7,14 +7,14 @@ import FeaturedLinks, { type Item } from './FeaturedLinks'
 /* SEO settings editor: page titles/descriptions, redirects, Organization data. Saves through /api/events/website-admin/seo-editor
    (text-only changes by an editor publish straight away; redirects, Organization data and menu/footer links wait for an approver). */
 
-type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }; featured: Record<string, Item[]> }
+type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }; featured: Record<string, Item[]>; banners: unknown[] }   // banners are edited in the Banners tab; this editor only carries them through unchanged
 type Ver = { id: string; status: string; note: string | null; created_at: string; published_at: string | null; restored_from: string | null }
 type State = { canApprove: boolean; publishReady: boolean; live: Settings; pending: null | { id: string; note: string | null; created_at: string; settings: Settings }; versions: Ver[] }
 type SitePage = { path: string; title: string; description: string }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
-const EMPTY: Settings = { pages: {}, redirects: [], organization: null, featured: {} }
+const EMPTY: Settings = { pages: {}, redirects: [], organization: null, featured: {}, banners: [] }
 
 export default function SeoEditor({ eventId }: { eventId: string }) {
   const [st, setSt] = useState<State | null>(null)

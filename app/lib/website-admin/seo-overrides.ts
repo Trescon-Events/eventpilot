@@ -4,14 +4,23 @@
 
 import { SLOT_IDS, DFS_SLOTS, type FeaturedItem } from './featured-slots'
 
+export type Banner = {
+  id: string; name: string; type: 'bar' | 'popup'; enabled: boolean
+  title?: string; text: string; button?: string; link?: string
+  starts?: string; ends?: string                   // YYYY-MM-DD, Dubai time
+  pages: 'all' | 'home' | string[]; dismiss_days: number; delay_s?: number
+}
+
 export type SeoOverrides = {
   pages: Record<string, { title?: string; description?: string }>
   redirects: { from: string; to: string; code: 301 | 302 }[]
   organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }
   /** Featured links per slot (menus/footer), see featured-slots.ts. A slot that is absent keeps the site's own list. */
   featured: Record<string, FeaturedItem[]>
+  /** Announcement bars and pop-ups. Marketing publishes these directly (no approver). Shown by managed-banners.js on the DFS site; dates are Dubai time. */
+  banners: Banner[]
 }
-export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null, featured: {} }
+export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null, featured: {}, banners: [] }
 export const OVERRIDES_FILE = 'website-admin-overrides.json'
 
 const PATH_RE = /^\/[A-Za-z0-9\-_./]*$/
@@ -72,7 +81,41 @@ export function validateOverrides(input: unknown): { ok: true; value: SeoOverrid
     }
     if (items.length) featured[slot] = items
   }
-  return { ok: true, value: { pages, redirects, organization, featured } }
+  const banners: Banner[] = []; const bids = new Set<string>()
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v ? v : '')
+  const rawBanners = Array.isArray(i.banners) ? i.banners : []
+  if (rawBanners.length > 10) return { ok: false, error: 'Too many banners and pop-ups (max 10).' }
+  for (const b of rawBanners as Partial<Banner>[]) {
+    const id = clean(b.id, 40), name = clean(b.name, 60), type = b.type
+    if (!/^[a-z0-9-]{3,40}$/.test(id) || bids.has(id)) return { ok: false, error: 'Banner has a missing or repeated internal id.' }
+    if (name.length < 2) return { ok: false, error: 'Give every banner a name (2–60 characters) so the team can tell them apart.' }
+    if (type !== 'bar' && type !== 'popup') return { ok: false, error: `${name}: choose bar or pop-up.` }
+    const text = clean(b.text, 300), title = clean(b.title, 120), button = clean(b.button, 60), link = clean(b.link, 300)
+    if (!text) return { ok: false, error: `${name}: the message is empty.` }
+    if (text.length > (type === 'bar' ? 140 : 220)) return { ok: false, error: `${name}: the message is too long (max ${type === 'bar' ? 140 : 220} characters).` }
+    if (title.length > 80) return { ok: false, error: `${name}: the headline is too long (max 80 characters).` }
+    if (/[<>]/.test(text + title + button)) return { ok: false, error: `${name}: "<" and ">" are not allowed in banner text.` }
+    if (!!button !== !!link) return { ok: false, error: `${name}: a button needs both a label and a link.` }
+    if (button && (button.length < 2 || button.length > 30)) return { ok: false, error: `${name}: the button label must be 2–30 characters.` }
+    if (link && !((PATH_RE.test(link) && link.endsWith('/') && !link.includes('..')) || isHttps(link))) return { ok: false, error: `${name}: the link must be a page of the site (like /speakers/) or an https:// address.` }
+    const starts = day(b.starts), ends = day(b.ends)
+    if ((b.starts && !starts) || (b.ends && !ends)) return { ok: false, error: `${name}: dates must be real calendar dates.` }
+    if (starts && ends && ends < starts) return { ok: false, error: `${name}: the end date is before the start date.` }
+    let pages: Banner['pages'] = 'all'
+    if (b.pages === 'home') pages = 'home'
+    else if (Array.isArray(b.pages)) {
+      const list = b.pages.map(x => clean(x, 200)).filter(Boolean)
+      if (list.length > 20 || list.some(x => !PATH_RE.test(x) || !x.endsWith('/') || x.includes('..'))) return { ok: false, error: `${name}: page list must be addresses like /about/ (max 20).` }
+      pages = list.length ? list : 'all'
+    }
+    const dismiss = Number(b.dismiss_days ?? 7)
+    if (!Number.isInteger(dismiss) || dismiss < 1 || dismiss > 90) return { ok: false, error: `${name}: "hide for" must be 1–90 days.` }
+    const delay = b.delay_s === undefined || b.delay_s === null ? undefined : Number(b.delay_s)
+    if (delay !== undefined && (!Number.isInteger(delay) || delay < 0 || delay > 30)) return { ok: false, error: `${name}: the pop-up delay must be 0–30 seconds.` }
+    bids.add(id)
+    banners.push({ id, name, type, enabled: b.enabled !== false, ...(title && type === 'popup' ? { title } : {}), text, ...(button ? { button, link } : {}), ...(starts ? { starts } : {}), ...(ends ? { ends } : {}), pages, dismiss_days: dismiss, ...(type === 'popup' && delay !== undefined ? { delay_s: delay } : {}) })
+  }
+  return { ok: true, value: { pages, redirects, organization, featured, banners } }
 }
 
 /* Marketing may publish text-only changes directly; redirects, structured data and the menu/footer link lists (which can break links, navigation or search listings) need an approver. */

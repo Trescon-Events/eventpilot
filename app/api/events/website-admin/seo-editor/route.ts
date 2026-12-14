@@ -68,6 +68,9 @@ export async function POST(req: NextRequest) {
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
     const before = (await live(eventId)).settings
     if (JSON.stringify(before) === JSON.stringify(checked.value)) return NextResponse.json({ error: 'Nothing has changed.' }, { status: 400 })
+    // One settings file holds SEO, links and banners. If a change is waiting for approval, saving another now could be silently overwritten when it is approved (or overwrite it), so settle that one first.
+    const waiting = (await listVersions(eventId, KIND, 5)).find(v => v.status === 'pending')
+    if (waiting) return NextResponse.json({ error: 'A change is waiting for approval (see the banner at the top of the SEO tab). An approver needs to approve or reject it before another change can be saved.' }, { status: 409 })
     // A menu/footer link to a page that has been deleted would put a dead link on every page: refuse newly added ones that are definitely gone.
     const had = new Set(Object.values(before.featured ?? {}).flat().map(i => i.path ?? i.url))
     const fresh = Object.values(checked.value.featured).flat().filter(i => i.path && !had.has(i.path))
