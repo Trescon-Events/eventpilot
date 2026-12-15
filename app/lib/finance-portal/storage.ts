@@ -12,11 +12,11 @@ import { azureConfigured, azureUpload, azureDownload, azureDelete } from '@/app/
 import { sandboxStatus } from '@/app/lib/access/sandbox'
 
 const BUCKET = 'fp-docs'
-const useAzure = () => azureConfigured()
-const useSandbox = () => !azureConfigured() && sandboxStatus().on
+const onAzure = () => azureConfigured()
+const onSandbox = () => !azureConfigured() && sandboxStatus().on
 
 /** Can files be stored on this server at all? */
-export const fpStorageReady = () => useAzure() || useSandbox()
+export const fpStorageReady = () => onAzure() || onSandbox()
 
 async function ensureBucket(): Promise<void> {
   const { error } = await supabaseAdmin.storage.createBucket(BUCKET, { public: false })
@@ -24,23 +24,23 @@ async function ensureBucket(): Promise<void> {
 }
 
 export async function fpUpload(path: string, body: Uint8Array, contentType: string): Promise<void> {
-  if (useAzure()) return azureUpload('docs', path, body, contentType)
-  if (!useSandbox()) throw new Error('File storage is not set up on this server')
+  if (onAzure()) return azureUpload('docs', path, body, contentType)
+  if (!onSandbox()) throw new Error('File storage is not set up on this server')
   await ensureBucket()
   const { error } = await supabaseAdmin.storage.from(BUCKET).upload(path, body, { contentType, upsert: false })
   if (error) throw new Error(`Test file storage upload failed: ${error.message}`)
 }
 
 export async function fpDownload(path: string): Promise<Uint8Array | null> {
-  if (useAzure()) return azureDownload('docs', path)
-  if (!useSandbox()) throw new Error('File storage is not set up on this server')
+  if (onAzure()) return azureDownload('docs', path)
+  if (!onSandbox()) throw new Error('File storage is not set up on this server')
   const { data, error } = await supabaseAdmin.storage.from(BUCKET).download(path)
   if (error || !data) return null
   return new Uint8Array(await data.arrayBuffer())
 }
 
 export async function fpDelete(path: string): Promise<void> {
-  if (useAzure()) return azureDelete('docs', path)
-  if (!useSandbox()) return
+  if (onAzure()) return azureDelete('docs', path)
+  if (!onSandbox()) return
   await supabaseAdmin.storage.from(BUCKET).remove([path])
 }
