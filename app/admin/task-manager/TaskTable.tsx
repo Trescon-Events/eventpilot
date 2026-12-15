@@ -112,20 +112,26 @@ function DeadlineBadge({ deadline, status }: { deadline: string | null; status: 
   )
 }
 
-function FollowupButton({ task }: { task: Task }) {
+function FollowupButton({ task, target = 'assigner' }: { task: Task; target?: 'assigner' | 'assignee' }) {
   const [open, setOpen] = useState(false)
-  const assigner = task.assigned_by_staff
-  if (!assigner) return null
+  const person = target === 'assignee' ? task.assigned_to_staff : task.assigned_by_staff
+  if (!person) return null
 
-  const email = (assigner as { id: string; name: string; email?: string }).email
-    || `${assigner.name.toLowerCase().replace(/\s+/g, '')}@tresconglobal.com`
+  const contactName = target === 'assignee' ? task.assigned_contact?.name ?? null : null
+  const displayName = contactName ? `${person.name} (${contactName})` : person.name
+  const greetingName = contactName ? `${contactName} (${person.name})` : person.name
+
+  const email = person.email
+    || `${person.name.toLowerCase().replace(/\s+/g, '')}@tresconglobal.com`
 
   const eventName = task.event?.name ?? 'General'
-  const teamsMsg = `Hi, I am following up regarding the task "${task.description}" for ${eventName}. Current status: ${task.status}.`
+  const teamsMsg = target === 'assignee'
+    ? `Hi ${greetingName}, following up on the task "${task.description}" for ${eventName}. Current status: ${task.status}.`
+    : `Hi, I am following up regarding the task "${task.description}" for ${eventName}. Current status: ${task.status}.`
   const teamsUrl = `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(email)}&message=${encodeURIComponent(teamsMsg)}`
 
   const emailSubject = `Follow-up: [${eventName}] ${task.description}`
-  const emailBody = `Hi ${assigner.name},\n\nI'm following up on the task: "${task.description}" for "${eventName}".\n\nCurrent Status: ${task.status}\nRemarks: ${task.remarks || 'None'}\n\nBest regards`
+  const emailBody = `Hi ${greetingName},\n\nI'm following up on the task: "${task.description}" for "${eventName}".\n\nCurrent Status: ${task.status}\nRemarks: ${task.remarks || 'None'}\n\nBest regards`
   const emailUrl = `mailto:${email}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`
 
   return (
@@ -133,7 +139,7 @@ function FollowupButton({ task }: { task: Task }) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        title={`Follow-up with ${assigner.name}`}
+        title={`Follow-up with ${displayName}`}
         style={{
           background: 'none',
           border: 'none',
@@ -186,7 +192,7 @@ function FollowupButton({ task }: { task: Task }) {
             }}
           >
             <div style={{ padding: '4px 8px', color: 'var(--ink4)', fontSize: '11px', borderBottom: '1px solid var(--border-light)', marginBottom: '4px' }}>
-              Follow up with <strong>{assigner.name}</strong>
+              Follow up with <strong>{displayName}</strong>
             </div>
             <a
               href={teamsUrl}
@@ -363,6 +369,7 @@ function TaskRow({
                 {t.assigned_contact.name}
               </span>
             )}
+            <FollowupButton task={t} target="assignee" />
           </div>
         )}
       </td>
