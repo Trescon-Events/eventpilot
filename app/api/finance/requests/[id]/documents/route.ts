@@ -12,7 +12,7 @@ import { requireFp, can, isUuid } from '@/app/lib/finance-portal/access'
 import { loadRequest, DOC_KINDS } from '@/app/lib/finance-portal/requests'
 import { logAudit } from '@/app/lib/finance-portal/audit'
 import { MAX_BYTES, MIME, safeName } from '@/app/lib/finance-portal/files'
-import { azureConfigured, azureUpload, azureDelete } from '@/app/lib/storage/azure-blob'
+import { fpStorageReady, fpUpload, fpDelete } from '@/app/lib/finance-portal/storage'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const row = await loadRequest((await params).id)
   if (!row || row.requested_by !== a.ctx.staffId) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (['paid', 'cancelled', 'rejected'].includes(row.status) || row.locked) return NextResponse.json({ error: 'Files cannot be added to this request any more' }, { status: 409 })
-  if (!azureConfigured()) return NextResponse.json({ error: 'File storage is not set up on this server' }, { status: 503 })
+  if (!fpStorageReady()) return NextResponse.json({ error: 'File storage is not set up on this server' }, { status: 503 })
 
   const form = await req.formData().catch(() => null)
   const file = form?.get('file'), kind = String(form?.get('kind') ?? 'other')
@@ -35,9 +35,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const id = randomUUID()
   const path = `finance-portal/${row.id}/${id}-${safeName(file.name)}`
-  await azureUpload('docs', path, new Uint8Array(await file.arrayBuffer()), mime)
+  await fpUpload(path, new Uint8Array(await file.arrayBuffer()), mime)
   const { error } = await supabaseAdmin.from('fp_documents').insert({ id, request_id: row.id, kind, file_name: file.name.slice(0, 200), storage_path: path, mime_type: mime, size_bytes: file.size, uploaded_by: a.ctx.staffId })
-  if (error) { await azureDelete('docs', path).catch(() => {}); return NextResponse.json({ error: 'Could not save the file' }, { status: 500 }) }
+  if (error) { await fpDelete(path).catch(() => {}); return NextResponse.json({ error: 'Could not save the file' }, { status: 500 }) }
   try { await logAudit({ actorId: a.ctx.staffId, action: 'document.upload', recordType: 'document', recordId: id, requestId: row.id, newValues: { kind, file_name: file.name, size_bytes: file.size } }) }
   catch (e) { console.error(e); return NextResponse.json({ error: 'Saved, but the audit log failed — tell Madhu' }, { status: 500 }) }
   if (kind === 'invoice' && row.kind === 'vendor_payment' && row.stage === 'planned') {

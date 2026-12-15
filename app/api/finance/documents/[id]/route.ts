@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { requireFp, isUuid } from '@/app/lib/finance-portal/access'
 import { loadRequest, canSeeDocuments } from '@/app/lib/finance-portal/requests'
 import { logAudit } from '@/app/lib/finance-portal/audit'
-import { azureDownload } from '@/app/lib/storage/azure-blob'
+import { fpDownload } from '@/app/lib/finance-portal/storage'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!row || !canSeeDocuments(a.ctx, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   try { await logAudit({ actorId: a.ctx.staffId, action: 'document.download', recordType: 'document', recordId: doc.id, requestId: row.id, note: doc.file_name }) }
   catch (e) { console.error(e); return NextResponse.json({ error: 'Could not log the download, so it was not sent' }, { status: 500 }) }
-  const bytes = await azureDownload('docs', doc.storage_path)
+  const bytes = await fpDownload(doc.storage_path)
   if (!bytes) return NextResponse.json({ error: 'The file is missing from storage — tell Madhu' }, { status: 404 })
   return new Response(bytes as unknown as BodyInit, { headers: {
     'Content-Type': doc.mime_type || 'application/octet-stream',

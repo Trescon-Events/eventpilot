@@ -17,7 +17,7 @@ import { advanceAfterPayment } from './subscriptions'
 import { can, type FpContext } from './access'
 type Actor = { staffId: string | null }   // null = the scheduled job
 import type { RequestRow } from './requests'
-import { azureConfigured, azureUpload, azureDelete } from '@/app/lib/storage/azure-blob'
+import { fpStorageReady, fpUpload, fpDelete } from './storage'
 
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string; code: number }
 const fail = (error: string, code = 400): { ok: false; error: string; code: number } => ({ ok: false, error, code })
@@ -138,7 +138,7 @@ export async function markPaid(ctx: FpContext, r: RequestRow, input: PayInput): 
   if (f.size > MAX_BYTES) return fail('The file must be under 15 MB')
   const mime = f.type || 'application/octet-stream'
   if (!MIME.has(mime)) return fail('Use a PDF, image, Word, Excel, CSV or email file')
-  if (!azureConfigured()) return fail('File storage is not set up on this server', 503)
+  if (!fpStorageReady()) return fail('File storage is not set up on this server', 503)
   const fx = await getRateToUsd(r.currency, input.paidDate)
   if (!fx) return fail(`There is no exchange rate for ${r.currency} yet. Add one in Settings → Exchange rates, then try again`, 409)
 
@@ -148,7 +148,7 @@ export async function markPaid(ctx: FpContext, r: RequestRow, input: PayInput): 
   const docId = randomUUID(), path = `finance-portal/${r.id}/${docId}-${safeName(f.name)}`
   let uploaded = false, docSaved = false
   try {
-    await azureUpload('docs', path, new Uint8Array(await f.arrayBuffer()), mime); uploaded = true
+    await fpUpload(path, new Uint8Array(await f.arrayBuffer()), mime); uploaded = true
     const d = await supabaseAdmin.from('fp_documents').insert({ id: docId, request_id: r.id, kind: 'proof_of_payment', file_name: f.name.slice(0, 200), storage_path: path, mime_type: mime, size_bytes: f.size, uploaded_by: ctx.staffId })
     if (d.error) throw new Error(d.error.message)
     docSaved = true
@@ -162,7 +162,7 @@ export async function markPaid(ctx: FpContext, r: RequestRow, input: PayInput): 
   } catch (e) {
     console.error('markPaid failed', e)
     if (docSaved) await supabaseAdmin.from('fp_documents').update({ voided_at: new Date().toISOString(), voided_by: ctx.staffId }).eq('id', docId)
-    if (uploaded) await azureDelete('docs', path).catch(() => {})
+    if (uploaded) await fpDelete(path).catch(() => {})
     await undo()
     return fail('Could not record the payment. Nothing was changed — try again', 500)
   }

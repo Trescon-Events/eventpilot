@@ -10,7 +10,7 @@ Also in this repo: the PRD `docs/build_suggestions/finance-portal.md` (what to b
 
 | Date | Change | Where to look |
 |---|---|---|
-| 15 Dec 2026 | Kickoff file for Fouzan; this handoff rewritten as the living document | this file |
+| 15 Dec 2026 | **File uploads work in the sandbox.** Finance files go through `app/lib/finance-portal/storage.ts`: Azure (UAE) on live, a private Supabase bucket `fp-docs` on the test project only (sandbox mode; refuses on the live database). Kickoff file for Fouzan; this handoff rewritten as the living document | this file |
 | 14 Dec 2026 | **Release 1b — budgets.** Event breakdowns vs the Staff Portal total, yearly office and corporate budgets with Board approval and revisions, budget box on approval screens, monthly spend / vendor balances / forecast reports, Overview budget tile. Old HR expense and vendor-payment routes removed; writes on the old event budget/expense routes switched off (410) | `supabase/finance_portal_06_budgets.sql`, `app/lib/finance-portal/budgets.ts`, `reports-budget.ts`, `app/finance/budgets/`, `app/api/finance/budgets/` |
 | 14 Dec 2026 | Sandbox sign-in for the test project (pick a fake person on the login page) | `app/lib/access/sandbox.ts`, `app/api/auth/sandbox/` |
 | 14 Dec 2026 | Your access: PR safety check recognises GitHub user `FouzanTrescon`; view-only on PR Approvals; separate "Staff Portal sync" permission with a button on the Finance Overview | `.github/scripts/pr-safety-summary.js`, `app/api/staff-portal-sync/route.ts` |
@@ -62,7 +62,8 @@ Statuses: `planned` (draft) → `awaiting_internal` → `awaiting_finance` → `
 
 ## Test environment
 You work only against the separate test Supabase project `eventpilot-test`. The setup, keys and sandbox sign-in are in your kickoff file. In short: `.env.local` with the test keys, `npm ci`, `npx next dev -p 3000`, then on the login page pick a fake person (all `@example.invalid`). The test schema and seed are already loaded. Emails go to a file (`FINANCE_EMAIL_DRY_RUN`), not out.
-- **Not available on your machine:** file uploads (invoices, proof of payment) need Azure storage that you do not have, the Staff Portal feed (no key), real email. Other EventPilot modules may not work. That is expected. Ask Madhu for a test storage container if you need uploads.
+- **File uploads work** on your machine: invoices and proof of payment go to a private bucket `fp-docs` in the test Supabase project (created automatically on first upload). On live they go to Azure Blob Storage in the UAE (Madhu's rule from 26 Sep 2026: sensitive documents stay in the UAE, not in Supabase). Use `fpUpload` / `fpDownload` / `fpDelete` from `app/lib/finance-portal/storage.ts`; never call Azure or Supabase storage directly from finance code. The Supabase fallback only runs in sandbox mode, never against the live database.
+- **Not available on your machine:** the Staff Portal feed (no key), real email. Other EventPilot modules may not work. That is expected.
 - Seed people: Test Board One/Two/Three (Board), Test Finance Admin, Test Finance Reviewer, Test Payer, Test Viewer, Test Requester, Test Venue Head, Test Marketing Head, Test Office Admin.
 - To run the hourly job by hand: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/finance-portal-sweep` (add `?now=2027-01-05T09:00:00Z` to pretend it is another time; works only while `FINANCE_EMAIL_DRY_RUN` is set).
 - Reset the data any time by re-running `finance_portal_test_seed.sql` (safe to repeat). Test data can never be deleted, so tests clean up by cancelling, ending roles and switching things off.
