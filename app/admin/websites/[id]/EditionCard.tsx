@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
 
 /* Which event workspace this website currently serves. Reference documents, figures and the Website link inside the event workspace follow it. Rollover = change it (platform admin). */
-type Info = { currentEventId: string; canChange: boolean; columnReady: boolean; events: { id: string; name: string; event_date: string | null }[] }
+type Info = { currentEventId: string; canChange: boolean; columnReady: boolean; events: { id: string; name: string; date: string | null }[] }
 const sel: React.CSSProperties = { padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px', minWidth: '260px' }
 
 export default function EditionCard({ siteId }: { siteId: string }) {
@@ -37,7 +37,7 @@ export default function EditionCard({ siteId }: { siteId: string }) {
       </div>
       {info.canChange && info.columnReady && (
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <select style={sel} value={pick} onChange={e => setPick(e.target.value)}>{info.events.map(e => <option key={e.id} value={e.id}>{e.name}{e.event_date ? ` (${e.event_date.slice(0, 10)})` : ''}</option>)}</select>
+          <select style={sel} value={pick} onChange={e => setPick(e.target.value)}>{info.events.map(e => <option key={e.id} value={e.id}>{e.name}{e.date ? ` (${e.date})` : ''}</option>)}</select>
           <Button variant="teal" disabled={busy || pick === info.currentEventId} onClick={save}>{busy ? 'Saving…' : 'Make this the current edition'}</Button>
         </div>)}
     </Card>

@@ -1,3 +1,5 @@
+// event-dates: project-dates-ok — display and sort only: the edition picker labels each event with eventDays() (event days, else project dates); nothing acts on it
+import { eventDays } from '@/app/lib/events/event-days'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
@@ -16,8 +18,8 @@ export async function GET(req: NextRequest) {
   if (!role) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
   const site = await siteByAnchor(anchor)
   if (!site) return NextResponse.json({ error: 'No website registered.' }, { status: 404 })
-  const { data: evs } = await supabaseAdmin.from('events').select('id, name, event_date').order('event_date', { ascending: false, nullsFirst: false }).limit(200)
-  return NextResponse.json({ anchorId: anchor, currentEventId: site.currentEventId, canChange: role === 'admin', columnReady: site.columnReady, events: evs ?? [] })
+  const { data: evs } = await supabaseAdmin.from('events').select('id, name, actual_start_date, actual_end_date, event_date, end_date').order('event_date', { ascending: false, nullsFirst: false }).limit(200)
+  return NextResponse.json({ anchorId: anchor, currentEventId: site.currentEventId, canChange: role === 'admin', columnReady: site.columnReady, events: (evs ?? []).map(e => ({ id: e.id, name: e.name, date: eventDays(e).start })) })
 }
 
 export async function POST(req: NextRequest) {
