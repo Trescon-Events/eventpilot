@@ -1,22 +1,17 @@
 /*
-  Finance access gate — shared auth helper for every /api/hr/salary/*,
-  /api/hr/payroll-*, and /api/events/commercial/{staff-costs,executive}
-  endpoint.
+  Salary access gate — shared auth helper for every /api/hr/salary/*, /api/hr/payroll-*, and
+  /api/events/commercial/{staff-costs,executive,readiness} endpoint (anything built from salary).
 
-  Policy (matches middleware.ts /finance/* gate):
-    · admin or super_admin (via access_roles) → allow
-    · access_roles includes 'finance'         → allow
-    · everyone else                            → 403
+  Policy (Madhu, 13 Dec 2026): ONLY Board members plus people a Board member has added by name
+  (see app/lib/finance/salary-access.ts). Admins, the old 'finance' role and the HR / Finance
+  departments get NOTHING here. Checked against the database on every call, not the session cookie.
 
-  IMPORTANT: this deliberately does NOT accept `session.dept === 'Finance'`
-  as an authorization source. Department membership is set at HR onboarding
-  and is not an authorization decision — access must be explicitly granted
-  by an admin via access_roles. Middleware enforces the same rule at the
-  page-route layer.
+  (The function keeps its old name so existing routes did not need to change.)
 */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { isAdminRoleSet } from '@/app/lib/access/access-roles'
+import { hasSalaryAccess } from '@/app/lib/finance/salary-access'
 import { getSession as verifiedGetSession } from '@/app/lib/access/session'
 
 export type FinanceSession = {
@@ -60,13 +55,8 @@ export async function requireFinanceAccess(req: NextRequest): Promise<Ok | Fail>
     return { ok: false, res: NextResponse.json({ error: 'Not authenticated' }, { status: 401 }) }
   }
 
-  const isAuthorised =
-    session.adm === true ||
-    session.roles.includes('finance') ||
-    isAdminRoleSet(session.roles)
-
-  if (!isAuthorised) {
-    return { ok: false, res: NextResponse.json({ error: 'Forbidden — finance access required' }, { status: 403 }) }
+  if (!(await hasSalaryAccess(session.sid))) {
+    return { ok: false, res: NextResponse.json({ error: 'Forbidden — salary access is limited to the Board and people they have added' }, { status: 403 }) }
   }
 
   // If the session doesn't carry name (older cookies), backfill for the audit log.

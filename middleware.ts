@@ -289,23 +289,26 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
-  // /finance/* → admin OR explicit finance access_role only.
-  // Department membership is NOT sufficient — access must be granted
-  // explicitly by an admin. Matches app/lib/finance/auth.ts policy
-  // used by every /api/hr/salary/* + /api/hr/payroll-* + finance-adjacent
-  // API route. Do NOT re-add a `dept === 'Finance'` shortcut.
+  // /finance/* → every signed-in STAFF member (anyone can raise a payment request: "My requests"). Vendor and agency
+  // logins are not staff and stay out. Everything beyond that is checked per role, on the server, by
+  // app/lib/finance-portal/access.ts in each page layout and API route — this Edge middleware cannot query the
+  // database, so it never decides who may approve, pay or see other people's requests.
+  // (Salary and payroll are NOT here any more: they moved to /hr/salary and /hr/payroll, Board only.)
   if (pathname.startsWith('/finance')) {
-    const roles = session.roles ?? []
-    const isFinance = session.adm
-      || roles.includes('finance')
-      || roles.includes('admin')
-      || roles.includes('super_admin')
-    if (!isFinance) {
+    if (session.vt) {
       const dest = req.nextUrl.clone()
       dest.pathname = '/no-access'
       dest.search = `?tool=finance&from=${encodeURIComponent(pathname)}`
       return NextResponse.redirect(dest)
     }
+    return NextResponse.next()
+  }
+
+  // /hr/salary and /hr/payroll → who may open them (Board + people the Board adds) lives in the database, which
+  // this Edge middleware cannot query. The signed-in check above has already run; the real check is in
+  // app/hr/salary/layout.tsx, app/hr/payroll/layout.tsx and every salary API (app/lib/finance/auth.ts).
+  // Returning here ALSO skips the general /hr rule below, so HR-department staff get no special entry.
+  if (pathname.startsWith('/hr/salary') || pathname.startsWith('/hr/payroll')) {
     return NextResponse.next()
   }
 

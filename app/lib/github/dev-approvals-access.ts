@@ -17,7 +17,7 @@ import { getSession } from '@/app/lib/access/session'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
 const ALLOWED_EMAILS = ['md@tresconglobal.com']
-const VIEW_ONLY_EMAILS = ['khalifa@tresconglobal.com']
+const VIEW_ONLY_EMAILS = ['khalifa@tresconglobal.com', 'fouzan@tresconglobal.com'] // Fouzan added Dec 2026 (Finance Portal handover); decisions stay with Madhu
 
 async function resolveSessionEmail(req: NextRequest): Promise<{ ok: true; staffId: string; email: string } | { ok: false; status: number; error: string }> {
   const session = getSession(req)
@@ -43,7 +43,7 @@ export async function requireDevApprovalsViewAccess(req: NextRequest): Promise<{
   if (!resolved.ok) return resolved
 
   if (!ALLOWED_EMAILS.includes(resolved.email) && !VIEW_ONLY_EMAILS.includes(resolved.email)) {
-    return { ok: false, status: 403, error: 'Forbidden — PR Approvals is restricted to Madhu and Khalifa (view only)' }
+    return { ok: false, status: 403, error: 'Forbidden — PR Approvals is restricted to Madhu (decides) and Khalifa/Fouzan (view only)' }
   }
   return { ...resolved, canDecide: ALLOWED_EMAILS.includes(resolved.email) }
 }

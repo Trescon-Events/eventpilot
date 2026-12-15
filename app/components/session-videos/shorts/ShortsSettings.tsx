@@ -75,7 +75,7 @@ export default function ShortsSettings({ eventId }: { eventId: string }) {
         <div>
           <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>Shorts</div>
           <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.6, maxWidth: 680 }}>
-            The look and rules for short clips (YouTube Shorts, Reels, LinkedIn). Each short: a teaser line with music → a quick rewind → the full moment, with word-by-word captions, name tags and the watermark. Producers make the shorts in Session Videos → a session → <b>Short clips</b>.
+            The look and rules for short clips (YouTube Shorts, Reels, LinkedIn). Each short: a teaser line with music → a transition effect (chosen per set when shorts are generated) → the full moment, with word-by-word captions, name tags and the watermark. Producers make the shorts in Session Videos → a session → <b>Short clips</b>.
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

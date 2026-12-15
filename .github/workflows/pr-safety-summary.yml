@@ -7,7 +7,8 @@ on:
 
 jobs:
   summarize:
-    if: github.event.pull_request.user.login == 'khalifa-branding'
+    # Fouzan's login is a placeholder until known; change it here AND in pr-safety-summary.js.
+    if: contains(fromJSON('["khalifa-branding","FouzanTrescon"]'), github.event.pull_request.user.login)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

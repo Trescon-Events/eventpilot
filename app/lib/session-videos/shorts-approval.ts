@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { presignGet } from './storage'
+import { publicMediaUrl } from './storage'
 import { eventStaffChoices } from '@/app/lib/content/public-figures-review'
 import { senderFor, siteUrl } from '@/app/lib/badges/client-approval'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
@@ -188,9 +188,9 @@ export async function shortsReviewView(token: string) {
     return {
       id: s.id as string, title: s.title as string, summary: (s.summary as string | null) ?? null, duration_s: Number(s.duration_s),
       teaser: ((s.captions as CapLine[]).find(l => l.part === 'teaser')?.words ?? []).map(w => w.w).join(' '),
-      preview: !changed && files.preview_9x16 ? await presignGet(files.preview_9x16, 6 * 3600).catch(() => null) : null,
-      cover_9x16: files.cover_9x16 ? await presignGet(files.cover_9x16, 6 * 3600).catch(() => null) : null,
-      cover_16x9: files.cover_16x9 ? await presignGet(files.cover_16x9, 6 * 3600).catch(() => null) : null,
+      preview: !changed && files.preview_9x16 ? publicMediaUrl(files.preview_9x16, 6 * 3600) : null,
+      cover_9x16: files.cover_9x16 ? publicMediaUrl(files.cover_9x16, 6 * 3600) : null,
+      cover_16x9: files.cover_16x9 ? publicMediaUrl(files.cover_16x9, 6 * 3600) : null,
       captions: s.captions as CapLine[], split: plan.split, total: plan.dur.total, changed,
       outcome: (it.outcome as Decision | null) ?? null,
       mine: (mine ?? []).find(a => a.short_id === s.id) ? { decision: (mine ?? []).find(a => a.short_id === s.id)!.decision as Decision, comment: ((mine ?? []).find(a => a.short_id === s.id)!.comment as string | null) ?? null } : null,

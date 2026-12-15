@@ -1,13 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Badge, Button } from '@/app/components/ui'
-import { fmtClock } from '@/app/lib/session-videos/shorts-logic'
+import { DEFAULT_TRANSITION, SHORT_TRANSITIONS, fmtClock, isTransition, type ShortTransition } from '@/app/lib/session-videos/shorts-logic'
 import type { Draft, DraftClip, TeaserChoice } from '@/app/lib/session-videos/shorts-teasers'
 
 /* Teaser choice (11 Dec 2026): the first run of "Generate shorts" stops here. Each clip shows 5 opening-line options (text + where in the
    session it is said); the producer picks one — or any other line of the clip — and approves; only then are the shorts built. The best option is
-   preselected, so a clip that needs no change needs no click. The current shorts stay as they are until the approval. */
+   preselected, so a clip that needs no change needs no click. The current shorts stay as they are until the approval.
+   Step 1 on the same page (12 Dec 2026): the transition effect between each teaser and its clip — ONE choice for the whole set, shown as four looping previews. */
 
 type Api = (body: Record<string, unknown>) => Promise<Record<string, unknown>>
 const card: React.CSSProperties = { border: '1px solid var(--border-light)', borderRadius: 12, background: 'var(--card)', padding: '12px 14px', display: 'grid', gap: 10 }
@@ -15,12 +16,18 @@ const card: React.CSSProperties = { border: '1px solid var(--border-light)', bor
 export default function TeaserChooser({ draft, hasShorts, api, onDone, onError }: { draft: Draft; hasShorts: boolean; api: Api; onDone: () => void | Promise<void>; onError: (m: string) => void }) {
   const [choices, setChoices] = useState<Record<number, TeaserChoice>>(() => Object.fromEntries(draft.clips.map(c => [c.id, c.choice])))
   const [busy, setBusy] = useState(false)
+  const [fx, setFx] = useState<ShortTransition>(() => (isTransition(draft.transition) ? draft.transition : DEFAULT_TRANSITION))
   const [more, setMore] = useState<Set<number>>(new Set())
 
   async function pick(c: DraftClip, choice: TeaserChoice) {
     const before = choices[c.id]
     setChoices(x => ({ ...x, [c.id]: choice }))
     try { await api({ action: 'choose_teaser', clip_id: c.id, choice }) } catch (e) { setChoices(x => ({ ...x, [c.id]: before })); onError(e instanceof Error ? e.message : 'Could not save the choice.') }
+  }
+  async function pickFx(t: ShortTransition) {
+    const before = fx
+    setFx(t)
+    try { await api({ action: 'choose_transition', transition: t }) } catch (e) { setFx(before); onError(e instanceof Error ? e.message : 'Could not save the effect.') }
   }
   async function go(action: 'approve_teasers' | 'discard_teasers') {
     setBusy(true)
@@ -32,12 +39,24 @@ export default function TeaserChooser({ draft, hasShorts, api, onDone, onError }
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ ...card, borderColor: 'var(--teal)' }}>
-        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>Choose the teaser for each clip</div>
+        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>Set up the shorts: effect, then teasers</div>
         <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.55 }}>
-          The teaser is the line played first, before the clip rewinds to its start — it decides whether someone keeps watching. Pick the one that makes you want to know more; the best option is already selected.
+          The teaser is the line played first, before the transition effect takes the viewer to the clip — it decides whether someone keeps watching. Pick the one that makes you want to know more; the best option is already selected.
           Nothing is built until you approve{hasShorts ? ', and your current shorts stay as they are until then' : ''}.
         </div>
       </div>
+      <div style={card}>
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)' }}>1 · Choose the transition effect</div>
+          <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.55, marginTop: 3 }}>
+            The effect between each teaser and its clip. One choice for the whole set — all {draft.clips.length} shorts get the same one. Each preview shows the teaser, the effect, then the start of the clip (turn the sound on with the button under it).
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+          {SHORT_TRANSITIONS.map(t => <FxCard key={t.id} t={t} selected={fx === t.id} onPick={() => void pickFx(t.id)} />)}
+        </div>
+      </div>
+      <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--ink)', padding: '4px 2px 0' }}>2 · Choose the teaser for each clip</div>
       {draft.clips.map(c => {
         const sel = selected(c), custom = sel !== null && typeof sel === 'object'
         return (
@@ -89,6 +108,28 @@ export default function TeaserChooser({ draft, hasShorts, api, onDone, onError }
         <Button variant="teal" disabled={busy || !usable} onClick={() => void go('approve_teasers')}>{busy ? 'Starting…' : `Approve and generate ${usable} short${usable === 1 ? '' : 's'}`}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => void go('discard_teasers')}>Discard</Button>
       </div>
+    </div>
+  )
+}
+
+function FxCard({ t, selected, onPick }: { t: (typeof SHORT_TRANSITIONS)[number]; selected: boolean; onPick: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const [sound, setSound] = useState(false)
+  function toggleSound(e: React.MouseEvent) {
+    e.stopPropagation()
+    const v = ref.current; if (!v) return
+    v.muted = sound; setSound(!sound); if (!sound) { v.currentTime = 0; void v.play() }
+  }
+  return (
+    <div onClick={onPick} role="radio" aria-checked={selected} tabIndex={0} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onPick() } }}
+      style={{ cursor: 'pointer', borderRadius: 12, border: `2px solid ${selected ? 'var(--teal)' : 'var(--border-light)'}`, background: selected ? 'var(--surface)' : 'transparent', padding: 8, display: 'grid', gap: 6 }}>
+      <video ref={ref} src={`/shorts-fx/${t.id}.mp4`} autoPlay loop muted playsInline preload="auto" style={{ width: '100%', aspectRatio: '9 / 16', borderRadius: 8, background: 'var(--ink)', display: 'block' }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <input type="radio" readOnly checked={selected} tabIndex={-1} />
+        <span style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--ink)' }}>{t.label}</span>
+      </div>
+      <div style={{ fontSize: 11.5, color: 'var(--ink3)', lineHeight: 1.45 }}>{t.blurb}</div>
+      <button type="button" onClick={toggleSound} style={{ justifySelf: 'start', fontSize: 11.5, padding: '3px 8px', borderRadius: 7, border: '1px solid var(--border-light)', background: 'transparent', color: 'var(--ink2)', cursor: 'pointer' }}>{sound ? '🔇 Sound off' : '🔊 Sound on'}</button>
     </div>
   )
 }

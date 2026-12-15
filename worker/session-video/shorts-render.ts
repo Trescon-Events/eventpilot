@@ -11,6 +11,7 @@ import { captionTimeline, isSplitAt, mergeShortsConfig, norm, type CapLine, type
 import { ffmpegProcess } from './ffmpeg-utils'
 import { FPS, fr, inputArgs, vertChain, wideChain } from './shorts-layout'
 import { speakerPhotos } from './identify'
+import { transitionJob } from './shorts-transition'
 
 /* Renders one short (short_jobs 'render') and burns captions onto it (short_jobs 'export').
    render → per format (9:16, 16:9): TEASER (hook title, steady low music) → REWIND (reversed, sped-up picture + tape sound, flash) → MAIN (one
@@ -135,18 +136,24 @@ export async function runShortRender(job: ShortJob): Promise<void> {
         '-map', '[vout]', '-map', '[aout]', '-t', td.toFixed(3), ...ENC, teaser])
       void hookH
 
-      // REWIND
+      // TRANSITION — the chosen effect (12 Dec 2026), or the old REWIND for shorts made before the choice existed
+      const trans = join(dir, `p2_${f}.mp4`)
+      if (plan.transition) {
+        const tj = transitionJob(plan, f)
+        await ff([...inputArgs(src), '-ss', tj.outStart.toFixed(3), '-t', tj.len.toFixed(3), '-i', src, ...inputArgs(src), '-ss', tj.inStart.toFixed(3), '-t', tj.len.toFixed(3), '-i', src,
+          '-f', 'lavfi', '-t', String(X), '-i', tj.whooshSrc, '-filter_complex', tj.graph, '-map', '[vout]', '-map', '[aout]', '-t', String(X), ...ENC, trans])
+      } else {
       const rs = plan.rewind.a, rl = fr(Math.min(14, plan.rewind.b - rs)), speed = rl / X
       await rewindPng(join(dir, 'rewind.png'), vert ? 150 : 120)
       const cw = plan.rewind.cropW ?? 608, ch = Math.min(1080, Math.round(cw * 16 / 9 / 2) * 2), cx = plan.rewind.cropX ?? 656
       const small = vert ? `crop=${cw}:${ch}:${cx}:0,scale=360:640` : 'scale=640:-2'
-      const trans = join(dir, `p2_${f}.mp4`)
       await ff([...inputArgs(src), '-ss', rs.toFixed(3), '-t', rl.toFixed(3), '-i', src, '-i', join(dir, 'rewind.png'), '-f', 'lavfi', '-t', String(X), '-i', 'anoisesrc=c=pink:r=48000:a=0.5',
         '-filter_complex', `[0:v]fps=${FPS},${small},reverse,setpts=PTS/${speed.toFixed(4)},fps=${FPS},trim=duration=${X},setpts=PTS-STARTPTS,scale=${W}:${H},setsar=1[r0];` +
           `[r0]rgbashift=rh=-14:bh=14,noise=alls=22:allf=t,eq=saturation=0.6:contrast=1.15,gblur=sigma=1.5[r1];[1:v]format=rgba[rw];[r1][rw]overlay=(W-w)/2:(H-h)/2,fade=t=out:st=${(X - 0.14).toFixed(2)}:d=0.14:color=white,format=yuv420p[vout];` +
           `[0:a]aresample=48000,aformat=channel_layouts=stereo,areverse,asetrate=192000,aresample=48000,atempo=${Math.max(0.5, Math.min(100, speed / 4)).toFixed(3)},highpass=f=400,volume=0.35,atrim=0:${X},apad=whole_dur=${X}[sq];` +
           `[2:a]aformat=channel_layouts=stereo,bandpass=f=1600:width_type=q:w=0.7,volume='1.6*sin(PI*t/${X})':eval=frame[wh];[sq][wh]amix=inputs=2:normalize=0,afade=t=in:d=0.04,afade=t=out:st=${(X - 0.1).toFixed(2)}:d=0.1[aout]`,
         '-map', '[vout]', '-map', '[aout]', '-t', String(X), ...ENC, trans])
+      }
 
       // MAIN — every part of the session as its own input, joined; then name tags and watermark pops on the joined timeline
       const ins: string[] = []; let fc = ''
@@ -156,7 +163,7 @@ export async function runShortRender(job: ShortJob): Promise<void> {
         fc += (vert ? vertChain(r.pieces, r.a, `${i}:v`, `rv${i}`, `r${i}`) : wideChain(`${i}:v`, `rv${i}`)) + ';'
         fc += `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${d.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=0.03,afade=t=out:st=${Math.max(0, d - 0.04).toFixed(3)}:d=0.04[ra${i}];`
       })
-      fc += `${plan.ranges.map((_, i) => `[rv${i}][ra${i}]`).join('')}concat=n=${plan.ranges.length}:v=1:a=1[mv][ma];[mv]fade=t=in:st=0:d=0.18:color=white[v1]`
+      fc += `${plan.ranges.map((_, i) => `[rv${i}][ra${i}]`).join('')}concat=n=${plan.ranges.length}:v=1:a=1[mv][ma];${plan.transition ? '[mv]null[v1]' : '[mv]fade=t=in:st=0:d=0.18:color=white[v1]'}`
       let cur = 'v1', idx = plan.ranges.length
       const tagsOff = new Set((plan.tags_off ?? []).map(n => n.toLowerCase()))
       for (const [k, tg] of (vert ? plan.tags : (plan.tags_wide ?? plan.tags)).filter(x => !tagsOff.has(x.name.toLowerCase())).entries()) {

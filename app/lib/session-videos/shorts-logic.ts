@@ -52,13 +52,25 @@ export function screenTags(ranges: Range[], offs: number[], known: Map<string, {
   }
   return out
 }
+/** The effect between a short's teaser and its clip (12 Dec 2026), picked once per shorts set. `xfade` is the ffmpeg transition, `hz` the pitch of the whoosh. */
+export type ShortTransition = 'glitch' | 'blinds' | 'blinds_h' | 'smear'
+export const SHORT_TRANSITIONS: Array<{ id: ShortTransition; label: string; blurb: string; xfade: string; hz: number }> = [
+  { id: 'glitch', label: 'Digital glitch', blurb: 'The picture breaks into pixel blocks and resolves into the clip.', xfade: 'pixelize', hz: 2000 },
+  { id: 'blinds', label: 'Vertical blinds', blurb: 'Vertical slices sweep the teaser away and reveal the clip.', xfade: 'hlslice', hz: 1800 },
+  { id: 'blinds_h', label: 'Horizontal blinds', blurb: 'Horizontal strips slide through, like venetian blinds.', xfade: 'vdslice', hz: 2200 },
+  { id: 'smear', label: 'Horizontal smear', blurb: 'The picture smears sideways into the clip, like a camera whip.', xfade: 'hblur', hz: 1600 },
+]
+export const DEFAULT_TRANSITION: ShortTransition = 'glitch'
+export const isTransition = (v: unknown): v is ShortTransition => SHORT_TRANSITIONS.some(t => t.id === v)
+
 /** Everything the worker needs to render a short, worked out once by the plan job. Times in the session unless stated. */
 export type ShortPlan = {
   v: 1
   teaser: Range
   ranges: Range[]                         // the main clip: one or more parts of the session, joined with cuts
   rewind: { a: number; b: number; cropX: number | null; cropW: number | null }
-  trans: number                           // rewind length (s)
+  trans: number                           // transition length (s): the rewind, or the chosen effect's duration slot
+  transition?: ShortTransition            // the effect between the teaser and the clip, chosen once per shorts set (absent = the old rewind)
   dur: { teaser: number; main: number; total: number }
   tags: NameTag[]                         // name tags for the 9:16 picture: who is ON SCREEN (older plans: who was speaking), t on the MAIN timeline
   tags_wide?: NameTag[]                   // name tags for the 16:9 picture, which shows everyone: who is speaking

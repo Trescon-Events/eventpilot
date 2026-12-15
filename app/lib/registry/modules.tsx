@@ -291,23 +291,19 @@ export function getModuleRegistry(): ModuleDef[] {
     /* ── Finance ── */
     {
       key: 'finance', label: 'Finance Portal',
-      description: 'Salary, expenses, vendor payments and payroll',
+      description: 'Payment requests, approvals, payment runs and subscriptions',
       icon: I.bank, color: '#3D8EEA',
       href: '/finance',
-      access: { kind: 'role_or_dept_or_admin', roles: ['finance'], dept: 'Finance' },
-      // Non-admins with finance access see this under "Finance". Admins see
-      // a separate tile under "Administration" instead (finance-admin,
-      // below) with slightly different copy — matches the original code's
-      // two distinct PlatformSection entries for the same href.
-      platformMenu: { section: 'Finance', access: { kind: 'role_or_dept_not_admin', roles: ['finance'], dept: 'Finance' } },
+      // Every signed-in staff member can raise a payment request; what else they see depends on their Finance Portal role.
+      access: { kind: 'always' },
+      platformMenu: { section: 'Finance' },
       toolkitHub: {
-        category: 'Finance', badge: 'Finance', legacyId: 'finance-portal', access: { kind: 'tool_grant', grantKey: 'finance', moduleAccessKey: 'finance' },
-        description: 'Central finance hub — salary management, expense claim approvals, vendor invoice tracking, and monthly payroll summaries with department breakdowns.',
+        category: 'Finance', badge: 'Finance', legacyId: 'finance-portal', access: { kind: 'always' },
+        description: 'One place for payment requests, approvals, the Wednesday payment run, subscriptions and spend reports. (Being rebuilt; salary and payroll are now in the restricted HR area.)',
         features: [
-          { icon: '◈', label: 'Salary & compensation', detail: 'Enter and revise staff salaries, bulk CSV import, payroll grade management' },
-          { icon: '◉', label: 'Expense claims', detail: 'Review and approve staff expense submissions by category and event' },
-          { icon: '⊞', label: 'Vendor payments', detail: 'Track vendor invoices — pending, approved, paid, overdue with due date alerts' },
-          { icon: '▣', label: 'Payroll summary', detail: 'Monthly payroll overview — salaries + expenses by department and staff' },
+          { icon: '◉', label: 'Payment requests', detail: 'Raise vendor payments, reimbursements and upcoming-payment notices' },
+          { icon: '⊞', label: 'Approvals and payment runs', detail: 'Internal, finance and Board approval, then the weekly Wednesday run' },
+          { icon: '▣', label: 'Subscriptions and reports', detail: 'Renewals raised ahead of the charge; upcoming payments and pending approvals' },
         ],
       },
     },
@@ -488,14 +484,6 @@ export function getModuleRegistry(): ModuleDef[] {
       href: '/admin/vendor-accounts',
       access: { kind: 'admin_only' },
       sidebar: { section: 'admin', parent: 'admin', order: 6 },
-    },
-    {
-      key: 'finance-admin', label: 'Finance Portal',
-      description: 'Salary, expenses, vendor payments, payroll and Commercial P&L',
-      icon: I.bank, color: '#3D8EEA',
-      href: '/finance',
-      access: { kind: 'admin_only' },
-      platformMenu: { section: 'Administration' },
     },
     /* ── Brand & Content (2026-10-16) — standards: what Trescon follows. Everyone signed in can open every page;
        editing is gated per page/API (platform.branding.manage for Brand, platform.content.manage for Content,

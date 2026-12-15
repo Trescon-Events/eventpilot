@@ -24,6 +24,10 @@ export function projectBasics(p: Raw<StaffPortalEvent>, umbrellaIdToLocalId: Rec
     type:                   p.project_type ?? null,
     priority:               p.priority ?? null,
     staff_portal_series_id: p.series_id ?? null,
+    // Approved event budget and its currency, set by the project manager in the Staff Portal. Read-only here; the Finance Portal budgets compare against it.
+    // Only written when the Staff Portal actually sends the field, so a payload without it never wipes the stored figure.
+    ...(Object.prototype.hasOwnProperty.call(p, 'budget') ? { sp_budget: p.budget === null || p.budget === undefined ? null : Number(p.budget) } : {}),
+    ...(Object.prototype.hasOwnProperty.call(p, 'currency') ? { sp_currency: p.currency ? String(p.currency).trim().toUpperCase() : null } : {}),
     umbrella_id:            p.umbrella_event_id ? (umbrellaIdToLocalId[p.umbrella_event_id] ?? null) : null,
   }
 }

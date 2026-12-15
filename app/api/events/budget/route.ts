@@ -31,49 +31,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ budget: budgetRes.data ?? null, allocations: allocRes.data ?? [] })
 }
 
-export async function POST(req: NextRequest) {
-  const body = await req.json()
-  const { event_id, currency, approved_budget, exchange_rate_to_usd, notes, set_by, allocations } = body
-
-  if (!event_id || approved_budget === undefined) {
-    return NextResponse.json({ error: 'event_id and approved_budget are required' }, { status: 400 })
-  }
-
-  const payload = {
-    event_id,
-    currency:             currency ?? 'USD',
-    approved_budget:      Number(approved_budget),
-    exchange_rate_to_usd: currency === 'INR' ? Number(exchange_rate_to_usd ?? 84) : 1,
-    notes:                notes ?? null,
-    set_by:               set_by ?? null,
-    updated_at:           new Date().toISOString(),
-  }
-
-  const { data: budget, error: budgetErr } = await supabaseAdmin
-    .from('event_budgets')
-    .upsert(payload, { onConflict: 'event_id' })
-    .select('*')
-    .single()
-
-  if (budgetErr) return NextResponse.json({ error: budgetErr.message }, { status: 500 })
-
-  // Upsert category allocations if provided
-  if (Array.isArray(allocations) && allocations.length > 0) {
-    const rows = allocations
-      .filter(a => a.category_id)
-      .map(a => ({
-        event_id,
-        category_id:    a.category_id,
-        planned_amount: Number(a.planned_amount ?? 0),
-        updated_at:     new Date().toISOString(),
-      }))
-
-    const { error: allocErr } = await supabaseAdmin
-      .from('event_budget_allocations')
-      .upsert(rows, { onConflict: 'event_id,category_id' })
-
-    if (allocErr) return NextResponse.json({ error: allocErr.message }, { status: 500 })
-  }
-
-  return NextResponse.json({ success: true, budget })
+export async function POST() {
+  // Event budgets and expenses moved to the Finance Portal (Release 1b): budgets at /finance/budgets, payment requests at /finance/requests.
+  // This old route had no permission checks and could hard-delete records, so writing through it is switched off.
+  return NextResponse.json({ error: 'Event budgets and expenses are now handled in the Finance Portal (/finance).' }, { status: 410 })
 }
+

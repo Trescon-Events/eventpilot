@@ -1,111 +1,103 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import PageHeader from '@/app/components/PageHeader'
+import { api, box } from './settings/ui'
+import { fmtMoney, fmtDate } from './requests/shared'
 
-const C = {
-  bg: 'var(--surface)', surface: 'var(--card)', border: 'var(--border)', text: 'var(--ink)', muted: 'var(--ink3)',
-  green: 'var(--teal-mid)', // NOTE: named "green" historically, this is brand teal
-  amber: '#F5B94D', red: 'var(--red)', blue: 'var(--info)', purple: 'var(--purple)',
+type Bucket = { count: number; usd: number; no_rate: number }
+type Cell = string | number | null | { n: number; cur: string }
+type Data = {
+  today: string
+  run: { id: string; run_date: string; to_pay: Bucket; paid: Bucket; by_currency: { currency: string; to_pay: number; paid: number }[] } | null
+  waiting: Record<string, Bucket>
+  upcoming_weeks: ({ week_start: string } & Bucket)[]
+  overdue: Bucket
+  renewals: { tool: Cell; date: Cell; amount: Cell; status: Cell }[]
+  budget?: { year: number; budget: number; committed: number; paid: number; remaining: number; sets: number; waiting: number } | null
 }
+const STEPS: [string, string][] = [['awaiting_internal', 'Internal approval'], ['awaiting_finance', 'Finance check'], ['awaiting_board', 'The Board'], ['sent_back', 'Sent back to requesters'], ['on_hold', 'On hold'], ['approved', 'Approved, waiting for a run'], ['in_run', 'In the payment run']]
+const money = (c: Cell) => (c && typeof c === 'object' ? fmtMoney(c.n, c.cur) : String(c ?? ''))
 
-type Summary = { staff_count: number; total_gross: number; total_net: number; total_expenses: number; grand_total: number }
-type ExpenseStat = { pending: number; approved: number; pending_amount: number }
-type VendorStat = { pending: number; overdue: number; pending_amount: number; overdue_amount: number }
+const Tile = ({ title, children, href }: { title: string; children: React.ReactNode; href?: string }) => (
+  <div style={{ ...box, flex: '1 1 340px', margin: 0 }}>
+    <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}><div style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink2)', flex: 1 }}>{title}</div>{href && <Link href={href} style={{ fontSize: 12, color: 'var(--info)' }}>Open</Link>}</div>
+    {children}
+  </div>
+)
 
-function fmt(n: number) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) }
-
-export default function FinanceDashboard() {
-  const [payroll, setPayroll] = useState<Summary | null>(null)
-  const [expStat, setExpStat] = useState<ExpenseStat>({ pending: 0, approved: 0, pending_amount: 0 })
-  const [vendStat, setVendStat] = useState<VendorStat>({ pending: 0, overdue: 0, pending_amount: 0, overdue_amount: 0 })
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    const month = new Date().toISOString().slice(0, 7)
-    Promise.all([
-      fetch(`/api/hr/payroll-summary?month=${month}`).then(r => r.json()).catch(() => null),
-      fetch('/api/hr/expenses?pending=true').then(r => r.json()).catch(() => []),
-      fetch('/api/hr/vendor-payments').then(r => r.json()).catch(() => []),
-    ]).then(([p, exp, vend]) => {
-      if (p) setPayroll(p)
-      const exps = Array.isArray(exp) ? exp : []
-      setExpStat({
-        pending: exps.length,
-        approved: 0,
-        pending_amount: exps.reduce((s: number, e: { amount: number }) => s + Number(e.amount), 0),
-      })
-      const vends = Array.isArray(vend) ? vend : []
-      const pendingV = vends.filter((v: { status: string }) => v.status === 'pending' || v.status === 'approved')
-      const overdueV = vends.filter((v: { status: string }) => v.status === 'overdue')
-      setVendStat({
-        pending: pendingV.length,
-        overdue: overdueV.length,
-        pending_amount: pendingV.reduce((s: number, v: { amount: number }) => s + Number(v.amount), 0),
-        overdue_amount: overdueV.reduce((s: number, v: { amount: number }) => s + Number(v.amount), 0),
-      })
-      setLoading(false)
-    })
-  }, [])
-
-  const MODULES = [
-    { label: 'Salary & Compensation', desc: 'Manage staff salary records, bulk CSV import, payroll grades', path: '/finance/salary', color: C.purple, icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> },
-    { label: 'Expense Claims', desc: 'Review and approve staff expense submissions', path: '/finance/expenses', color: C.amber, icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>, badge: expStat.pending > 0 ? `${expStat.pending} pending` : undefined },
-    { label: 'Vendor Payments', desc: 'Track vendor invoices, approve payments, monitor overdue', path: '/finance/vendors', color: C.blue, icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>, badge: vendStat.overdue > 0 ? `${vendStat.overdue} overdue` : undefined },
-    { label: 'Payroll Summary', desc: 'Monthly payroll overview — salaries + expenses by department', path: '/finance/payroll', color: C.green, icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> },
-    { label: 'Commercial P&L', desc: 'Event profitability — revenue, costs, margins, approvals', path: '/admin/commercial', color: 'var(--teal)', icon: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg> },
-  ]
-
+/* The Finance Portal home: this week's run, what waits at each step, payments due in the next 4 weeks, renewals in the next 30 days. */
+export default function FinanceOverviewPage() {
+  const [d, setD] = useState<Data | null>(null)
+  const [denied, setDenied] = useState(false)
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
+  useEffect(() => { api('/api/finance/overview').then(r => { if (r.ok) setD(r.data); else setDenied(true) }) }, [])
+  // Staff Portal sync button: only for people the server says may press it (admin, HR, or the sync-only grant).
+  const [canSync, setCanSync] = useState(false)
+  const [syncMsg, setSyncMsg] = useState('')
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on load
+  useEffect(() => { fetch('/api/staff-portal-sync').then(r => r.ok ? r.json() : null).then(j => setCanSync(!!j?.allowed)).catch(() => {}) }, [])
+  async function runSync() {
+    setSyncMsg('Syncing…')
+    const r = await fetch('/api/staff-portal-sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    const j = await r.json().catch(() => ({}))
+    setSyncMsg(r.ok && !j.error ? (j.message ?? 'Sync finished.') : (j.error ?? 'Sync failed'))
+  }
   return (
-    <div style={{ minHeight: '100vh', background: C.bg, fontFamily: "'Inter', system-ui, sans-serif" }}>
-      <PageHeader eyebrow="Finance" title="Overview" description="Monthly payroll, expense claims, and vendor payment status at a glance." />
-
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 32px' }}>
-        {/* KPI cards */}
-        {!loading && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 28 }}>
-            <div style={{ padding: '18px 16px', borderRadius: 10, background: C.surface, border: `1px solid ${C.border}` }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, marginBottom: 6 }}>Monthly Payroll</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: C.purple }}>${fmt(payroll?.grand_total ?? 0)}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{payroll?.staff_count ?? 0} staff on payroll</div>
-            </div>
-            <div style={{ padding: '18px 16px', borderRadius: 10, background: C.surface, border: `1px solid ${C.border}` }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, marginBottom: 6 }}>Pending Expenses</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: C.amber }}>${fmt(expStat.pending_amount)}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{expStat.pending} claims awaiting approval</div>
-            </div>
-            <div style={{ padding: '18px 16px', borderRadius: 10, background: C.surface, border: `1px solid ${C.border}` }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, marginBottom: 6 }}>Vendor Pending</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: C.blue }}>${fmt(vendStat.pending_amount)}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{vendStat.pending} invoices to process</div>
-            </div>
-            <div style={{ padding: '18px 16px', borderRadius: 10, background: C.surface, border: vendStat.overdue > 0 ? `2px solid ${C.red}` : `1px solid ${C.border}` }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: vendStat.overdue > 0 ? C.red : C.muted, marginBottom: 6 }}>Overdue Payments</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: vendStat.overdue > 0 ? C.red : C.muted }}>${fmt(vendStat.overdue_amount)}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{vendStat.overdue} overdue invoices</div>
-            </div>
+    <div style={{ minHeight: '100vh', background: 'var(--surface)', fontFamily: 'var(--font-manrope), sans-serif' }}>
+      <PageHeader eyebrow="Finance Portal" title="Overview" />
+      <div style={{ maxWidth: 1150, margin: '0 auto', padding: 24 }}>
+        {denied && (
+          <div style={{ ...box, fontSize: 14, color: 'var(--ink2)' }}>
+            Raise a payment request, or see where yours are, from the menu on the left. <Link href="/finance/requests/new" style={{ color: 'var(--info)', fontWeight: 700 }}>New request</Link> · <Link href="/finance/requests" style={{ color: 'var(--info)', fontWeight: 700 }}>My requests</Link>
           </div>
         )}
-
-        {loading && <div style={{ padding: 40, textAlign: 'center', color: C.muted, fontSize: 14 }}>Loading...</div>}
-
-        {/* Module cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14 }}>
-          {MODULES.map(m => (
-            <Link key={m.path} href={m.path} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 16, padding: '20px 22px', borderRadius: 12, background: C.surface, border: `1px solid ${C.border}`, transition: 'all 0.15s' }}>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: `${'color-mix(in srgb, ' + (m.color) + ' 6%, transparent)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: m.color }}>{m.icon}</div>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: C.text }}>{m.label}</span>
-                  {m.badge && <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 10, background: `${'color-mix(in srgb, ' + (C.red) + ' 7%, transparent)'}`, color: C.red }}>{m.badge}</span>}
-                </div>
-                <div style={{ fontSize: 13, color: C.muted, marginTop: 3 }}>{m.desc}</div>
-              </div>
-              <svg width="14" height="14" fill="none" stroke={C.muted} strokeWidth="2" strokeLinecap="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-            </Link>
-          ))}
-        </div>
+        {canSync && (
+          <div style={{ ...box, marginBottom: 14, fontSize: 13, color: 'var(--ink2)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1 }}>Pull the latest people and events from the Staff Portal.</span>
+            <button onClick={runSync} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card)', fontWeight: 700, cursor: 'pointer' }}>Sync from Staff Portal</button>
+            {syncMsg && <span style={{ width: '100%', color: 'var(--ink3)' }}>{syncMsg}</span>}
+          </div>
+        )}
+        {!d && !denied && <div style={{ color: 'var(--ink3)' }}>Loading…</div>}
+        {d && (
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+            <Tile title="This week's payment run" href={d.run ? `/finance/runs/${d.run.id}` : '/finance/runs'}>
+              {!d.run ? <div style={{ color: 'var(--ink3)', fontSize: 13 }}>No run is open yet. It opens on its own when something is Board-approved.</div> : (
+                <>
+                  <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Wednesday {fmtDate(d.run.run_date)}</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, margin: '4px 0' }}>{fmtMoney(d.run.to_pay.usd, 'USD')} <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink3)' }}>to pay · {d.run.to_pay.count} item(s)</span></div>
+                  <div style={{ fontSize: 13, color: 'var(--ink2)' }}>{fmtMoney(d.run.paid.usd, 'USD')} already paid ({d.run.paid.count})</div>
+                  {d.run.by_currency.map(c => <div key={c.currency} style={{ fontSize: 12, color: 'var(--ink3)' }}>{c.currency}: {fmtMoney(c.to_pay, c.currency)} to pay</div>)}
+                  {d.run.to_pay.no_rate > 0 && <div style={{ fontSize: 12, color: 'var(--red)' }}>{d.run.to_pay.no_rate} item(s) have no exchange rate yet</div>}
+                </>
+              )}
+            </Tile>
+            <Tile title="Waiting at each step" href="/finance/reports">
+              {STEPS.map(([k, t]) => <div key={k} style={{ display: 'flex', fontSize: 13, padding: '3px 0' }}><span style={{ flex: 1 }}>{t}</span><strong style={{ width: 34, textAlign: 'right' }}>{d.waiting[k]?.count ?? 0}</strong><span style={{ width: 110, textAlign: 'right', color: 'var(--ink3)' }}>{fmtMoney(d.waiting[k]?.usd ?? 0, 'USD')}</span></div>)}
+              {d.overdue.count > 0 && <div style={{ fontSize: 12, color: 'var(--red)', marginTop: 6 }}>{d.overdue.count} not yet paid and past their due date ({fmtMoney(d.overdue.usd, 'USD')})</div>}
+            </Tile>
+            <Tile title="Due in the next 4 weeks" href="/finance/reports">
+              {d.upcoming_weeks.length === 0 && <div style={{ color: 'var(--ink3)', fontSize: 13 }}>Nothing due.</div>}
+              {d.upcoming_weeks.map(w => <div key={w.week_start} style={{ display: 'flex', fontSize: 13, padding: '3px 0' }}><span style={{ flex: 1 }}>Week of {fmtDate(w.week_start)}</span><span style={{ width: 70, textAlign: 'right', color: 'var(--ink3)' }}>{w.count} item(s)</span><strong style={{ width: 120, textAlign: 'right' }}>{fmtMoney(w.usd, 'USD')}</strong></div>)}
+            </Tile>
+            <Tile title={`Office and corporate budgets ${d.budget?.year ?? new Date().getFullYear()}`} href="/finance/budgets">
+              {!d.budget ? <div style={{ color: 'var(--ink3)', fontSize: 13 }}>No approved budget for this year yet.</div> : (
+                <>
+                  <div style={{ fontSize: 22, fontWeight: 800 }}>{fmtMoney(d.budget.budget, 'USD')} <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink3)' }}>budget</span></div>
+                  <div style={{ fontSize: 13, color: 'var(--ink2)' }}>committed {fmtMoney(d.budget.committed, 'USD')} · paid {fmtMoney(d.budget.paid, 'USD')}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: d.budget.remaining < 0 ? 'var(--red)' : 'var(--ink)' }}>remaining {fmtMoney(d.budget.remaining, 'USD')}</div>
+                </>
+              )}
+              {!!d.budget?.waiting && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>{d.budget.waiting} budget(s) waiting for the Board</div>}
+            </Tile>
+            <Tile title="Subscription renewals in the next 30 days" href="/finance/subscriptions">
+              {d.renewals.length === 0 && <div style={{ color: 'var(--ink3)', fontSize: 13 }}>No renewals coming up.</div>}
+              {d.renewals.map((r, i) => <div key={i} style={{ display: 'flex', fontSize: 13, padding: '3px 0', gap: 8 }}><span style={{ flex: 1 }}>{String(r.tool)}</span><span style={{ color: 'var(--ink3)' }}>{typeof r.date === 'string' ? fmtDate(r.date) : ''}</span><strong>{money(r.amount)}</strong></div>)}
+            </Tile>
+          </div>
+        )}
       </div>
     </div>
   )

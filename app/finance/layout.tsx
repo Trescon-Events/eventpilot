@@ -1,17 +1,17 @@
 import ModuleSidebar from '@/app/components/ModuleSidebar'
 import { getServerSession } from '@/app/lib/registry/access'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
+import { loadFpContext, can } from '@/app/lib/finance-portal/access'
+import { supabaseAdmin } from '@/app/lib/supabase'
 
 /*
-  Finance's own access gate already lives in middleware.ts (`/finance/*` →
-  admin OR explicit 'finance' access_role — see the policy comment there,
-  "department membership is NOT sufficient"). This layout only adds the
-  persistent sidebar UI, no additional access logic.
+  Every signed-in STAFF member can open /finance (middleware.ts keeps vendor logins out): anyone can raise a payment
+  request. What else they see depends on their Finance Portal role, loaded here from the database. The menu only
+  decides what is SHOWN; each page and API route checks the role again on the server
+  (app/lib/finance-portal/access.ts). Salary and payroll are not part of this portal (they are under /hr, Board only).
 
-  "Settings" (the Toolkit-hub-visibility grant, module_access key 'finance')
-  only shows for module-admin tier, same convention as
-  app/admin/toolkit/knowledge-base/layout.tsx — this is just what's shown,
-  not a gate; the real /finance gate stays entirely in middleware.ts.
+  "Settings" shows for finance admins and for the module-admin tier (the Toolkit-hub-visibility grant, module_access
+  key 'finance'), same convention as app/admin/toolkit/knowledge-base/layout.tsx.
 */
 
 const ICONS = {
@@ -27,19 +27,34 @@ const MODULE_ICON = <svg width="17" height="17" viewBox="0 0 24 24" fill="none" 
 
 export default async function FinanceLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession()
-  const admin = session ? await hasModuleAccess(session.sid, 'finance', 'admin') : false
+  const moduleAdmin = session ? await hasModuleAccess(session.sid, 'finance', 'admin') : false
+  // Menu items show only for the roles that use them (PRD section 5). This is what is SHOWN; every page and API
+  // route checks the role again on the server (app/lib/finance-portal/access.ts).
+  const ctx = session ? await loadFpContext(session.sid) : null
+  const admin = moduleAdmin || (!!ctx && can.financeAdmin(ctx))
+  // "My approvals" shows to finance reviewers/admins and to anyone named as an internal approver in a rule.
+  let owns = false
+  if (ctx && !can.seeAll(ctx)) { const { count } = await supabaseAdmin.from('fp_subscriptions').select('id', { count: 'exact', head: true }).eq('owner_staff_id', ctx.staffId); owns = (count ?? 0) > 0 }
+  let approver = !!ctx && can.anyReviewer(ctx)
+  if (ctx && !approver) {
+    const { count } = await supabaseAdmin.from('fp_approval_rules').select('id', { count: 'exact', head: true }).eq('approver_staff_id', ctx.staffId).eq('active', true)
+    approver = (count ?? 0) > 0
+  }
 
   const GROUPS = [
     { label: 'Overview', items: [
       { label: 'Overview', href: '/finance', icon: ICONS.overview },
     ] },
-    { label: 'Manage', items: [
-      { label: 'Salary & Compensation', href: '/finance/salary', icon: ICONS.salary },
-      { label: 'Expense Claims', href: '/finance/expenses', icon: ICONS.expenses },
-      { label: 'Vendor Payments', href: '/finance/vendors', icon: ICONS.vendors },
-    ] },
-    { label: 'Reports', items: [
-      { label: 'Payroll Summary', href: '/finance/payroll', icon: ICONS.payroll },
+    { label: 'Requests', items: [
+      { label: 'Payment requests', href: '/finance/requests', icon: ICONS.overview },
+      { label: 'New request', href: '/finance/requests/new', icon: ICONS.overview },
+      ...(ctx && can.boardAct(ctx) ? [{ label: 'Board approvals', href: '/finance/board', icon: ICONS.overview }] : []),
+      ...(ctx && (can.seeAll(ctx) || can.payer(ctx)) ? [{ label: 'Payment runs', href: '/finance/runs', icon: ICONS.overview }] : []),
+      ...(ctx && (can.seeAll(ctx) || owns) ? [{ label: 'Subscriptions', href: '/finance/subscriptions', icon: ICONS.overview }] : []),
+      { label: 'Budgets', href: '/finance/budgets', icon: ICONS.overview },
+      { label: 'Reports', href: '/finance/reports', icon: ICONS.overview },
+      ...(ctx && can.auditLog(ctx) ? [{ label: 'Audit log', href: '/finance/audit', icon: ICONS.overview }] : []),
+      ...(approver ? [{ label: 'My approvals', href: '/finance/approvals', icon: ICONS.overview }] : []),
     ] },
     ...(admin ? [{ label: 'Admin', items: [
       { label: 'Settings', href: '/finance/settings', icon: ICONS.settings },

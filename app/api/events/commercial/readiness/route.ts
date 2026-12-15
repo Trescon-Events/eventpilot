@@ -207,7 +207,7 @@ function checkStaffSalaries(
       status: 'missing',
       detail: 'No timesheets logged — no staff to check',
       owner: 'Finance',
-      fix_url: '/finance/salary',
+      fix_url: '/hr/salary',
       weight: 3,
     }
   }
@@ -237,7 +237,7 @@ function checkStaffSalaries(
     status,
     detail,
     owner: 'Finance',
-    fix_url: status === 'ok' ? null : '/finance/salary',
+    fix_url: status === 'ok' ? null : '/hr/salary',
     weight: 3,
   }
 }
