@@ -45,7 +45,7 @@ export default function DashboardPage() {
   const ctx = { staffId: session?.sid }
   const ordered: ResolvedEntry[] = (['home', 'toolkit', 'pilots', 'admin'] as const)
     .flatMap(section => resolveSectionEntries(registry, accessible, section, ctx))
-    .filter(e => !SKIP_KEYS.includes(e.key))
+    .filter(e => !SKIP_KEYS.includes(e.key) && e.key !== 'docuhub')
   const descriptionFor = (key: string) => registry.find(m => m.key === key)?.description ?? ''
 
   // The full directory: the same entries the sidebar shows, grouped by its sections ("Brand & Content" split into Brand and Content).
@@ -69,6 +69,7 @@ export default function DashboardPage() {
       ),
     },
     { key: 'bc-home', label: 'Brand & Content', color: 'var(--purple)', href: '/brand-content', meta: 'Standards', description: 'The brand book, fonts, creative standards, content style guide and approved company profile.', icon: <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg> },
+    ...(accessible.has('docuhub') ? [{ key: 'docuhub', label: 'DocuHub', color: 'var(--amber)', href: '/admin/toolkit/docuhub', meta: 'Permanent links', description: 'Upload floor plans, info packs and reports — share one permanent link and replace the file any time.', icon: <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> }] : []),
     ...ordered.slice(0, 2).map(e => ({ key: e.key, label: e.label, color: e.color, href: e.href, icon: e.icon, description: descriptionFor(e.key) })),
   ]
 

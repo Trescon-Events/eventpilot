@@ -645,7 +645,7 @@ export function getModuleRegistry(): ModuleDef[] {
       color: '#D97706',
       href: '/admin/toolkit/docuhub',
       access: { kind: 'tool_grant', grantKey: 'docuhub', moduleAccessKey: 'dochub' },
-      sidebar: { section: 'toolkit', order: 2 },
+      sidebar: { section: 'home', order: 4 },
       toolkitHub: {
         category: 'Knowledge', badge: 'Knowledge',
         description: 'Upload and share post-event reports, proposals, and policies with a permanent link — with per-document access control and a full audit log.',

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import PageHeader from '@/app/components/PageHeader'
 import LocationSelect from '@/app/components/LocationSelect'
@@ -35,10 +35,13 @@ export default function DocuHubUploadPage() {
   const [title, setTitle] = useState('')
   const [linkName, setLinkName] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [externalUrl, setExternalUrl] = useState('')
   const [visibility, setVisibility] = useState('internal')
   const [events, setEvents] = useState<EventOption[]>([])
   const [eventId, setEventId] = useState('')
+  const [eventSearch, setEventSearch] = useState('')
   const [eventLabel, setEventLabel] = useState('')
   const [eventType, setEventType] = useState('')
   const [eventStartDate, setEventStartDate] = useState('')
@@ -57,6 +60,21 @@ export default function DocuHubUploadPage() {
   const [uploading, setUploading] = useState(false)
   const [msg, setMsg] = useState('')
   const [resultLink, setResultLink] = useState<{ prefix: string; slug: string; visibility: string } | null>(null)
+
+  // Drop a file anywhere in the window (file uploads only).
+  const acceptDrop = format === 'file' && !!selectedType
+  const onWindowDrop = useCallback((e: DragEvent) => {
+    e.preventDefault(); setDragging(false)
+    const f = e.dataTransfer?.files?.[0]
+    if (f) setFile(f)
+  }, [])
+  useEffect(() => {
+    if (!acceptDrop) return
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragging(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
+    window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', onWindowDrop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', onWindowDrop) }
+  }, [acceptDrop, onWindowDrop])
 
   useEffect(() => {
     fetch('/api/docuhub/doc-types').then(r => r.json()).then(d => setDocTypes(Array.isArray(d) ? d : []))
@@ -145,7 +163,7 @@ export default function DocuHubUploadPage() {
           <div style={{ fontSize: '13px', color: 'var(--ink3)', marginBottom: '16px' }}>This is its permanent link — it stays the same even if you replace the file later.</div>
           <div style={{ padding: '12px', background: 'var(--surface)', borderRadius: '10px', fontFamily: 'monospace', fontSize: '13px', color: 'var(--amber)', marginBottom: '20px', wordBreak: 'break-all' }}>{link}</div>
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-            <button onClick={() => { navigator.clipboard.writeText(link) }} style={{ padding: '10px 18px', borderRadius: '9px', border: 'none', background: 'var(--lime)', color: 'var(--lime-dark)', fontSize: '13px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Copy Link</button>
+            <button onClick={() => { navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2500) }} style={{ padding: '10px 18px', borderRadius: '9px', border: 'none', background: 'var(--lime)', color: 'var(--lime-dark)', fontSize: '13px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>{copied ? 'Link copied ✓' : 'Copy Link'}</button>
             <button onClick={() => router.push('/admin/toolkit/docuhub')} style={{ padding: '10px 18px', borderRadius: '9px', border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--ink3)', fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Back to DocuHub</button>
           </div>
         </div>
@@ -155,6 +173,7 @@ export default function DocuHubUploadPage() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--surface)', fontFamily: 'var(--font-manrope), sans-serif' }}>
+      {dragging && <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--overlay-scrim)', border: '3px dashed var(--amber)', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: 'var(--ink)', fontSize: '20px', fontWeight: 800 }}>Drop the file to attach it</div>}
       <PageHeader eyebrow="DocuHub" title="Upload a Document" />
       <div style={{ maxWidth: '640px', margin: '0 auto', padding: '24px' }}>
         {!selectedType ? (
@@ -207,9 +226,9 @@ export default function DocuHubUploadPage() {
 
             {format === 'file' ? (
               <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', padding: '18px', border: `1.5px dashed ${file ? 'var(--amber-border)' : 'var(--border)'}`, borderRadius: '10px', textAlign: 'center', cursor: 'pointer' }}>
+                <label style={{ display: 'block', padding: '18px', border: `1.5px dashed ${file || dragging ? 'var(--amber-border)' : 'var(--border)'}`, borderRadius: '10px', textAlign: 'center', cursor: 'pointer' }}>
                   <input type="file" style={{ display: 'none' }} onChange={e => setFile(e.target.files?.[0] ?? null)} />
-                  {file ? <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--amber)' }}>{file.name}</span> : <span style={{ fontSize: '13px', color: 'var(--ink3)' }}>Click to select a file</span>}
+                  {file ? <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--amber)' }}>{file.name}</span> : <span style={{ fontSize: '13px', color: 'var(--ink3)' }}>Drag a file anywhere on this page, or click to select</span>}
                 </label>
               </div>
             ) : (
@@ -223,10 +242,12 @@ export default function DocuHubUploadPage() {
             {selectedType.requires_event_attribution && (
               <div style={{ marginBottom: '12px', padding: '12px', background: 'var(--surface)', borderRadius: '10px' }}>
                 <label style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ink3)', display: 'block', marginBottom: '5px' }}>Event (if it already exists in EventPilot)</label>
+                <input value={eventSearch} onChange={e => setEventSearch(e.target.value)} placeholder="Search events…"
+                  style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' }} />
                 <select value={eventId} onChange={e => pickEvent(e.target.value)}
                   style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', marginBottom: '10px' }}>
                   <option value="">Not in EventPilot / historical — type it below (archive record)</option>
-                  {events.map(ev => <option key={ev.id} value={ev.id}>{ev.name}</option>)}
+                  {events.filter(ev => ev.id === eventId || ev.name.toLowerCase().includes(eventSearch.trim().toLowerCase())).map(ev => <option key={ev.id} value={ev.id}>{ev.name}</option>)}
                 </select>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
                   <input value={eventLabel} onChange={e => setEventLabel(e.target.value)} placeholder="Event name"
