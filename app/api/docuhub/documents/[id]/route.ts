@@ -7,7 +7,7 @@ import { logDocuHubAction, resolveActorTier } from '@/app/lib/docuhub/audit'
 
 /*
   GET /api/docuhub/documents/[id]      — any logged-in staff
-  PATCH /api/docuhub/documents/[id]    — owner of the document, or dochub_admin
+  PATCH /api/docuhub/documents/[id]    — any DocuHub user (upload access), or dochub_admin
   DELETE /api/docuhub/documents/[id]   — dochub_admin only (even for the owner)
 
   Note: `slug` is immutable once created — silently ignored if present in a
@@ -37,7 +37,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const isOwner = doc.uploaded_by === staffId
   const isAdmin = await hasModuleAccess(staffId, 'dochub', 'admin')
-  if (!isOwner && !isAdmin) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
+  // Anyone with DocuHub upload access can edit any document (so the team can keep files current); only admins can delete.
+  const isUser = await hasModuleAccess(staffId, 'dochub', 'user')
+  if (!isOwner && !isAdmin && !isUser) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
 
   const body = await req.json().catch(() => ({}))
   const {

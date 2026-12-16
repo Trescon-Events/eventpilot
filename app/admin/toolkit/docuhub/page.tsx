@@ -265,7 +265,7 @@ export default function DocuHubPage() {
               <tbody>
                 {docs.map(doc => {
                   const isOwner = doc.uploaded_by === sid
-                  const canEdit = isOwner || tier === 'admin'
+                  const canEdit = isOwner || tier === 'admin' || tier === 'user'
                   const canDelete = tier === 'admin'
                   const expired = doc.link_expires_at ? new Date(doc.link_expires_at) <= new Date() : false
                   const primary = doc.event_label ?? doc.client_name

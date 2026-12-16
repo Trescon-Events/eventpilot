@@ -42,6 +42,7 @@ export default function DocuHubUploadPage() {
   const [events, setEvents] = useState<EventOption[]>([])
   const [eventId, setEventId] = useState('')
   const [eventSearch, setEventSearch] = useState('')
+  const [eventOpen, setEventOpen] = useState(false)
   const [eventLabel, setEventLabel] = useState('')
   const [eventType, setEventType] = useState('')
   const [eventStartDate, setEventStartDate] = useState('')
@@ -242,13 +243,24 @@ export default function DocuHubUploadPage() {
             {selectedType.requires_event_attribution && (
               <div style={{ marginBottom: '12px', padding: '12px', background: 'var(--surface)', borderRadius: '10px' }}>
                 <label style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ink3)', display: 'block', marginBottom: '5px' }}>Event (if it already exists in EventPilot)</label>
-                <input value={eventSearch} onChange={e => setEventSearch(e.target.value)} placeholder="Search events…"
-                  style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', marginBottom: '8px', boxSizing: 'border-box' }} />
-                <select value={eventId} onChange={e => pickEvent(e.target.value)}
-                  style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', marginBottom: '10px' }}>
-                  <option value="">Not in EventPilot / historical — type it below (archive record)</option>
-                  {events.filter(ev => ev.id === eventId || ev.name.toLowerCase().includes(eventSearch.trim().toLowerCase())).map(ev => <option key={ev.id} value={ev.id}>{ev.name}</option>)}
-                </select>
+                <div style={{ position: 'relative', marginBottom: '10px' }}>
+                  <input
+                    value={eventOpen ? eventSearch : (events.find(e => e.id === eventId)?.name ?? '')}
+                    placeholder="Search for an event, or leave empty for an archive record"
+                    onFocus={() => { setEventSearch(''); setEventOpen(true) }}
+                    onChange={e => { setEventSearch(e.target.value); setEventOpen(true) }}
+                    onBlur={() => setTimeout(() => setEventOpen(false), 150)}
+                    style={{ width: '100%', padding: '9px 10px', borderRadius: '9px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', boxSizing: 'border-box' }} />
+                  {eventOpen && (
+                    <div style={{ position: 'absolute', zIndex: 50, left: 0, right: 0, top: '100%', marginTop: '4px', maxHeight: '260px', overflowY: 'auto', background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '9px' }}>
+                      <div onMouseDown={() => { pickEvent(''); setEventOpen(false) }} style={{ padding: '9px 12px', fontSize: '13px', color: 'var(--ink3)', cursor: 'pointer' }}>Not in EventPilot / historical — type it below (archive record)</div>
+                      {events.filter(ev => ev.name.toLowerCase().includes(eventSearch.trim().toLowerCase())).map(ev => (
+                        <div key={ev.id} onMouseDown={() => { pickEvent(ev.id); setEventOpen(false) }} style={{ padding: '9px 12px', fontSize: '13px', color: 'var(--ink)', cursor: 'pointer', background: ev.id === eventId ? 'var(--amber-light)' : 'transparent' }}>{ev.name}</div>
+                      ))}
+                      {events.filter(ev => ev.name.toLowerCase().includes(eventSearch.trim().toLowerCase())).length === 0 && <div style={{ padding: '9px 12px', fontSize: '13px', color: 'var(--ink4)' }}>No events match</div>}
+                    </div>
+                  )}
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
                   <input value={eventLabel} onChange={e => setEventLabel(e.target.value)} placeholder="Event name"
                     style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit' }} />
