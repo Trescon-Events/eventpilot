@@ -88,6 +88,7 @@ export default function DocuHubPage() {
   const [search, setSearch] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<Record<string, string>>({})
+  const [replacingId, setReplacingId] = useState<string | null>(null)
   const [events, setEvents] = useState<EventOpt[]>([])
   const [deletingDoc, setDeletingDoc] = useState<DocRow | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
@@ -115,6 +116,7 @@ export default function DocuHubPage() {
     setLoading(false)
   }, [filterType, filterVisibility, filterMine, search])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- standard fetch-on-mount / on filter change
   useEffect(() => { fetchDocs() }, [fetchDocs])
 
   function startEdit(doc: DocRow) {
@@ -138,6 +140,23 @@ export default function DocuHubPage() {
       owner_staff_id: doc.owner_staff_id ?? '',
       link_expires_at: doc.link_expires_at ? doc.link_expires_at.slice(0, 10) : '',
     })
+  }
+
+  /* Replace the FILE behind a document. The permanent link never changes (it is built from the document's name, which is locked) —
+     the next person to open it gets the new file straight away. The previous file is kept in storage, only no longer served. */
+  async function replaceFile(doc: DocRow, file: File) {
+    setReplacingId(doc.id)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const up = await fetch('/api/docuhub/upload', { method: 'POST', body: form })
+      const upData = await up.json().catch(() => ({}))
+      if (!up.ok || !upData.object_key) { notify(upData.error ?? 'Could not upload the new file.', 'error'); return }
+      const res = await fetch(`/api/docuhub/documents/${doc.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ object_key: upData.object_key }) })
+      if (!res.ok) { const d = await res.json().catch(() => ({})); notify(d.error ?? 'Uploaded, but could not switch the link to the new file.', 'error'); return }
+      notify('File replaced — the same link now shows the new file.', 'success')
+      fetchDocs()
+    } finally { setReplacingId(null) }
   }
 
   async function saveEdit(doc: DocRow) {
@@ -395,6 +414,14 @@ export default function DocuHubPage() {
                         <textarea value={editForm.description} onChange={e => setEditForm(p => ({ ...p, description: e.target.value }))} rows={2}
                           style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '13px', fontFamily: 'inherit', boxSizing: 'border-box', resize: 'vertical' }} />
                       </div>
+                      {doc.format === 'file' && (
+                        <div style={{ marginBottom: '10px', padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: '8px' }}>
+                          <label style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ink3)', display: 'block', marginBottom: '4px' }}>Replace the file</label>
+                          <div style={{ fontSize: '12.5px', color: 'var(--ink3)', marginBottom: '8px', lineHeight: 1.5 }}>Upload an updated version. The link stays exactly the same and shows the new file straight away.</div>
+                          <input type="file" disabled={replacingId === doc.id} onChange={e => { const f = e.target.files?.[0]; if (f) void replaceFile(doc, f); e.target.value = '' }} style={{ fontSize: '13px', color: 'var(--ink)' }} />
+                          {replacingId === doc.id && <span style={{ marginLeft: '10px', fontSize: '12.5px', color: 'var(--ink3)' }}>Uploading…</span>}
+                        </div>
+                      )}
                               <div style={{ display: 'flex', gap: '8px' }}>
                                 <button onClick={() => saveEdit(doc)} style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: 'var(--lime)', color: 'var(--lime-dark)', fontSize: '13px', fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Save</button>
                                 <button onClick={() => setEditingId(null)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--ink3)', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
@@ -413,7 +440,7 @@ export default function DocuHubPage() {
       </div>
 
       {deletingDoc && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,25,35,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '20px' }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '20px' }}>
           <div style={{ background: 'var(--card)', borderRadius: '16px', padding: '28px', maxWidth: '440px', width: '100%' }}>
             <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--ink)', marginBottom: '10px' }}>Delete this document?</div>
             <div style={{ fontSize: '13px', color: 'var(--ink3)', lineHeight: 1.6, marginBottom: '16px' }}>
