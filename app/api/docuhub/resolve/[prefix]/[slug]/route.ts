@@ -15,6 +15,7 @@ import { presignGet } from '@/app/lib/docuhub/storage'
   friendly page, not a generic error.
 */
 
+/* eslint-disable no-restricted-syntax -- standalone HTML error page, outside the app's token system */
 function friendlyPage(title: string, message: string): NextResponse {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
 <style>
@@ -26,6 +27,7 @@ function friendlyPage(title: string, message: string): NextResponse {
 <body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`
   return new NextResponse(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
 }
+/* eslint-enable no-restricted-syntax */
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ prefix: string; slug: string }> }) {
   const { prefix, slug } = await params
@@ -57,8 +59,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pref
   if (doc.format === 'file') {
     if (!doc.object_key) return friendlyPage('Document unavailable', 'This document has no file attached.')
     try {
+      // Stream the file through our own address instead of redirecting to the raw storage URL, so the link in the
+      // browser stays short and never changes, and strict client firewalls don't block a storage domain.
       const url = await presignGet(doc.object_key)
-      return NextResponse.redirect(url)
+      const range = req.headers.get('range')
+      const upstream = await fetch(url, range ? { headers: { Range: range } } : undefined)
+      if (!upstream.ok && upstream.status !== 206) {
+        return friendlyPage('Document unavailable', 'This document could not be retrieved right now. Please try again shortly.')
+      }
+      const filename = (doc.object_key.split('/').pop() ?? 'document').replace(/"/g, '')
+      const headers = new Headers()
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) {
+        const v = upstream.headers.get(h)
+        if (v) headers.set(h, v)
+      }
+      headers.set('Content-Disposition', `inline; filename="${filename}"`)
+      // The file can be replaced behind this permanent link, so never let a browser or CDN keep an old copy.
+      headers.set('Cache-Control', doc.visibility === 'public' ? 'no-cache' : 'private, no-store')
+      return new NextResponse(upstream.body, { status: upstream.status, headers })
     } catch (e) {
       console.error('docuhub resolve presign error:', e)
       return friendlyPage('Document unavailable', 'Something went wrong retrieving this document. Please try again shortly.')
