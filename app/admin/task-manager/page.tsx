@@ -7,7 +7,6 @@ import { Toast } from '@/app/components/ui'
 import { notify } from '@/app/lib/ui/notify'
 import { CategoryDonutChart } from './charts'
 import KpiDetailModal, { KpiCardKey } from './KpiDetailModal'
-import QuickAssignCard from './QuickAssignCard'
 import RunningTimerWidget from './RunningTimerWidget'
 import SummaryBar, { AssigneeCounts } from './SummaryBar'
 import TaskKanban from './TaskKanban'
@@ -363,24 +362,6 @@ export default function TaskManagerPage() {
     }
     return [...byCategory.entries()].map(([label, seconds]) => ({ label, seconds })).sort((a, b) => b.seconds - a.seconds)
   }, [timeLogs])
-
-  async function handleQuickAssign(values: TaskSaveValues) {
-    setError(null)
-    const res = await fetch('/api/task-manager', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, status: 'Not-Started' }),
-    })
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}))
-      throw new Error(b.error ?? 'Failed to assign task')
-    }
-    notify(values.description ? `Task created successfully! ${values.description}` : 'Task created successfully!', 'success')
-    if (dashboardMode === 'focus' && values.assigned_to !== currentStaffId) {
-      setFocusSubTab('assigned_by_me')
-    }
-    await loadTasks()
-  }
 
   async function handleStatusChange(taskId: string, newStatus: TaskStatus) {
     setTasks(prev => prev.map(t => t.id === taskId ? { ...t, status: newStatus } : t))
@@ -794,16 +775,6 @@ export default function TaskManagerPage() {
           </div>
         </div>
       )}
-
-      {/* ── Quick Assign Card ─────────────────────────────────── */}
-      <QuickAssignCard
-        staff={staff}
-        events={events}
-        taskTypes={taskTypes}
-        counts={counts}
-        currentStaffId={currentStaffId}
-        onAssign={handleQuickAssign}
-      />
 
       <Card padded>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
