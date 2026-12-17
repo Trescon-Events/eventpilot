@@ -1294,6 +1294,25 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'admin_only' },
     },
     {
+      key: 'email-senders-events', label: 'Email Sender Events',
+      description: 'Which senders serve which event, with readiness; assign or retire a sender for an event.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/events',
+      breadcrumbPattern: '/admin/marketing/email-senders/events', breadcrumbParent: 'email-senders',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'event-email-senders', label: 'Email senders',
+      description: 'The domains and mailboxes that send email for this event, their readiness, and the mail health of the domains involved.',
+      icon: I.message, color: '#0291DB',
+      href: ctx => `/admin/events/${ctx.eventId}/email-senders`,
+      needsEvent: true,
+      breadcrumbPattern: '/admin/events/:eventId/email-senders', breadcrumbParent: 'admin-event-workspace',
+      // Real gate: email-senders/layout.tsx (platform admins only in Phase 1).
+      access: { kind: 'admin_only' },
+      sidebar: { section: 'events', parent: 'events', order: 7.3 },
+    },
+    {
       key: 'email-senders-mailboxes', label: 'Email Mailboxes',
       description: 'All sending mailboxes with warmup day, send-ready date and daily limit.',
       icon: I.message, color: '#0291DB',

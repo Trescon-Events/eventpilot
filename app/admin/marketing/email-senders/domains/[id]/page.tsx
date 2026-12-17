@@ -2,6 +2,8 @@
 import { use, useState } from 'react'
 import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
+import { useLinks } from '@/app/lib/email-senders/useLinks'
+import { AssignCard, LinkRow } from '../../LinkParts'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo, dnsColor, type Finding } from '@/app/lib/email-senders/types'
 
@@ -9,6 +11,7 @@ import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo, dnsColor, type
 export default function DomainDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data, err } = useRegistry()
+  const L = useLinks()
   const d = data?.domains.find(x => x.id === id)
   const tenant = data?.tenants.find(t => t.id === d?.tenant_id)
   const [busy, setBusy] = useState(false)
@@ -52,6 +55,11 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
               </div>) })}
           </Card>
           <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Events served</div>
+            {!L.data || !data ? 'Loading…' : (() => { const ls = L.data.links.filter(l => l.domain_id === id || boxes.some(m => m.id === l.mailbox_id)); return ls.length === 0 ? <div style={{ color: 'var(--ink3)' }}>Not assigned to any event yet.</div> : ls.map(l => <LinkRow key={l.id} l={l} reg={data} evName={L.data!.events.find(e => e.id === l.event_id)?.name ?? 'Event'} onEnd={L.end} />) })()}
+          </Card>
+          {L.data && data && <AssignCard reg={data} events={L.data.events} sender={{ domainId: id }} onAdd={L.add} />}
+          <Card padded>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <div style={{ fontWeight: 700 }}>DNS health</div>
               {chk && <Badge color={dnsColor(chk.score)}>{chk.score}/40</Badge>}
@@ -67,7 +75,7 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 {p.f.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>{dot(x.level)} {x.text}{x.fix && <div style={{ marginLeft: 22, color: 'var(--ink3)' }}>Fix: {x.fix}</div>}</div>)}
                 {p.found && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4, wordBreak: 'break-all' }}>Found: {p.found}</div>}
               </div>))}
-            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Blocklists, reputation and domain hygiene (the other 60 points) arrive in later slices. Events served and change history will also appear here.</div>
+            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Blocklists, reputation and domain hygiene (the other 60 points) arrive in later slices. Change history will also appear here.</div>
           </Card>
         </>)}
       </div>
