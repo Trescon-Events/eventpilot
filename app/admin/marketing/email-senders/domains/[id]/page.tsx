@@ -23,6 +23,7 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
     if (r.error) { setMsg(r.error); setBusy(false) } else window.location.reload()
   }
   const dot = (l: Finding['level']) => (l === 'ok' ? '✅' : l === 'warn' ? '⚠️' : '❌')
+  const bl = data?.blocklists[id]
   const mxR = chk?.raw?.mx_result
   const parts = chk ? [
     { name: 'Mail server (MX)', pts: mxR?.points ?? 0, max: 5, f: mxR?.findings ?? [], found: chk.raw.mx.join(', ') },
@@ -55,6 +56,16 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
               </div>) })}
           </Card>
           <Card padded>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontWeight: 700 }}>Blocklists</div>
+              {bl && <Badge color={bl.ok === false ? 'red' : bl.ok ? 'teal' : 'grey'}>{bl.ok === false ? 'Listed' : bl.ok ? `Clear · ${bl.listed.points}/25` : 'Unchecked'}</Badge>}
+              {bl && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>checked {new Date(bl.checked_at).toLocaleString()}</span>}
+            </div>
+            {!bl && <div style={{ color: 'var(--ink3)' }}>Not checked yet. Press Check now in the DNS health card; this runs together with the daily check.</div>}
+            {bl?.listed.results.map(r => <div key={r.list} style={{ fontSize: 13, padding: '2px 0' }}>{r.status === 'clear' ? '✅' : r.status === 'listed' ? '❌' : '⚠️'} {r.name}: {r.status}{r.code ? ` (${r.code})` : ''}</div>)}
+            {bl?.listed.findings.filter(f => f.level !== 'ok').map((f, i) => <div key={i} style={{ fontSize: 13, marginTop: 4 }}>{f.text}{f.fix && <div style={{ color: 'var(--ink3)' }}>Fix: {f.fix}</div>}</div>)}
+          </Card>
+          <Card padded>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>Events served</div>
             {!L.data || !data ? 'Loading…' : (() => { const ls = L.data.links.filter(l => l.domain_id === id || boxes.some(m => m.id === l.mailbox_id)); return ls.length === 0 ? <div style={{ color: 'var(--ink3)' }}>Not assigned to any event yet.</div> : ls.map(l => <LinkRow key={l.id} l={l} reg={data} evName={L.data!.events.find(e => e.id === l.event_id)?.name ?? 'Event'} onEnd={L.end} />) })()}
           </Card>
@@ -75,7 +86,7 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 {p.f.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>{dot(x.level)} {x.text}{x.fix && <div style={{ marginLeft: 22, color: 'var(--ink3)' }}>Fix: {x.fix}</div>}</div>)}
                 {p.found && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4, wordBreak: 'break-all' }}>Found: {p.found}</div>}
               </div>))}
-            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Blocklists, reputation and domain hygiene (the other 60 points) arrive in later slices. Change history will also appear here.</div>
+            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Reputation and domain hygiene (the other 35 points) arrive in later slices. Change history will also appear here.</div>
           </Card>
         </>)}
       </div>

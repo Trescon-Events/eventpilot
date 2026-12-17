@@ -34,7 +34,7 @@ export default function DomainsPage() {
         <Card padded>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
             <thead><tr style={{ textAlign: 'left', color: 'var(--ink3)' }}>
-              {['Domain', 'Kind', 'Audience', 'Tenant', 'DNS host', 'DNS health', 'Status', 'Mailboxes'].map(h => <th key={h} style={{ padding: '6px 8px' }}>{h}</th>)}
+              {['Domain', 'Kind', 'Audience', 'Tenant', 'DNS host', 'DNS health', 'Blocklists', 'Status', 'Mailboxes'].map(h => <th key={h} style={{ padding: '6px 8px' }}>{h}</th>)}
             </tr></thead>
             <tbody>
               {rows.map(d => (
@@ -45,10 +45,11 @@ export default function DomainsPage() {
                   <td style={{ padding: '8px' }}>{d.tenant_id ? tenants.get(d.tenant_id) : '—'}</td>
                   <td style={{ padding: '8px' }}>{d.dns_host ?? '—'}</td>
                   <td style={{ padding: '8px' }}>{data.checks[d.id] ? <Badge color={dnsColor(data.checks[d.id].score)}>{data.checks[d.id].score}/40</Badge> : <span style={{ color: 'var(--ink3)' }}>not checked</span>}</td>
+                  <td style={{ padding: '8px' }}>{(() => { const b = data.blocklists[d.id]; return !b ? <span style={{ color: 'var(--ink3)' }}>not checked</span> : b.ok === false ? <Badge color="red">Listed</Badge> : b.ok ? <Badge color="teal">Clear</Badge> : <Badge color="grey">Unchecked</Badge> })()}</td>
                   <td style={{ padding: '8px' }}><Badge color={lifeColor(d.lifecycle)}>{LIFECYCLE_LABEL[d.lifecycle]}</Badge></td>
                   <td style={{ padding: '8px' }}>{data.mailboxes.filter(m => m.domain_id === d.id).length}</td>
                 </tr>))}
-              {rows.length === 0 && <tr><td colSpan={8} style={{ padding: 12 }}>No domains match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9} style={{ padding: 12 }}>No domains match.</td></tr>}
             </tbody>
           </table>
         </Card>)}
