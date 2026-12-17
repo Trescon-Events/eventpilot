@@ -1,0 +1,27 @@
+/* Email Senders registry: shared types and the small calculations the screens use (warmup day, send-ready date, status). Health score and live checks arrive in later slices. */
+export type Lifecycle = 'planned' | 'setting_up' | 'warming' | 'active' | 'retired'
+export type Tenant = { id: string; name: string; default_domain: string | null; admin_contact: string | null; licences_total: number | null; licences_used: number | null; notes: string | null }
+export type Domain = {
+  id: string; domain: string; kind: 'main_event' | 'outreach' | 'transactional' | 'other'; audience: 'commercial' | 'delegates' | 'both' | 'none'
+  purpose: string | null; tenant_id: string | null; registrar: string | null; dns_host: string | null; dns_editor: 'us' | 'difc' | 'vendor' | null
+  expiry_date: string | null; auto_renew: boolean | null; lifecycle: Lifecycle; notes: string | null
+}
+export type Mailbox = {
+  id: string; domain_id: string; address: string; display_name: string | null; person: string | null; audience: 'commercial' | 'delegates' | 'none'
+  licence_state: 'licensed' | 'shared' | 'none'; warmup_tool: string | null; warmup_started_at: string | null; warmup_days: number; daily_limit: number | null
+  lifecycle: Lifecycle; notes: string | null
+}
+export type MailboxStatus = 'Ready' | 'Warming' | 'Not started' | 'Retired'
+
+const DAY = 86_400_000
+export function warmupInfo(m: Pick<Mailbox, 'warmup_started_at' | 'warmup_days' | 'lifecycle'>, now = new Date()) {
+  if (m.lifecycle === 'retired') return { status: 'Retired' as MailboxStatus, day: null as number | null, sendReady: null as string | null }
+  if (!m.warmup_started_at) return { status: 'Not started' as MailboxStatus, day: null, sendReady: null }
+  const start = new Date(m.warmup_started_at + 'T00:00:00Z')
+  const day = Math.max(1, Math.floor((now.getTime() - start.getTime()) / DAY) + 1)
+  const ready = new Date(start.getTime() + m.warmup_days * DAY)
+  return { status: (day > m.warmup_days ? 'Ready' : 'Warming') as MailboxStatus, day: Math.min(day, m.warmup_days), sendReady: ready.toISOString().slice(0, 10) }
+}
+export const KIND_LABEL: Record<Domain['kind'], string> = { main_event: 'Main event domain', outreach: 'Outreach', transactional: 'Transactional', other: 'Other' }
+export const AUDIENCE_LABEL: Record<string, string> = { commercial: 'Commercial', delegates: 'Delegates', both: 'Commercial + delegates', none: '—' }
+export const LIFECYCLE_LABEL: Record<Lifecycle, string> = { planned: 'Planned', setting_up: 'Setting up', warming: 'Warming', active: 'Active', retired: 'Retired' }

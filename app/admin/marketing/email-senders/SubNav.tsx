@@ -1,0 +1,20 @@
+'use client'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+
+const TABS = [
+  { href: '/admin/marketing/email-senders', label: 'Overview', exact: true },
+  { href: '/admin/marketing/email-senders/domains', label: 'Domains' },
+  { href: '/admin/marketing/email-senders/mailboxes', label: 'Mailboxes' },
+]
+export default function SubNav() {
+  const path = usePathname()
+  return (
+    <div style={{ display: 'flex', gap: '4px', padding: '12px 24px 0', borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+      {TABS.map(t => {
+        const on = t.exact ? path === t.href : path.startsWith(t.href)
+        return <Link key={t.href} href={t.href} style={{ padding: '8px 14px', fontWeight: on ? 700 : 500, color: on ? 'var(--teal)' : 'var(--ink3)', borderBottom: on ? '2px solid var(--teal)' : '2px solid transparent' }}>{t.label}</Link>
+      })}
+    </div>
+  )
+}

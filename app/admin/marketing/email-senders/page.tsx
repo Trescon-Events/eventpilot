@@ -1,0 +1,47 @@
+'use client'
+import Link from 'next/link'
+import { Card, Badge, StatCard } from '@/app/components/ui'
+import PageHeader from '@/app/components/PageHeader'
+import { useRegistry } from '@/app/lib/email-senders/useRegistry'
+import { warmupInfo, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
+
+/* Email Senders overview: what we send from, how many mailboxes are warming or ready, licences and daily capacity. Read-only in Phase 1; health scores and alerts arrive with the DNS checker. */
+export default function EmailSendersOverview() {
+  const { data, err } = useRegistry()
+  if (err) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>{err}</Card></div>
+  if (!data) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>Loading…</Card></div>
+  const boxes = data.mailboxes.map(m => ({ m, w: warmupInfo(m) }))
+  const warming = boxes.filter(b => b.w.status === 'Warming').length
+  const ready = boxes.filter(b => b.w.status === 'Ready').length
+  const outreach = data.tenants.find(t => t.name === 'tresconoutreach')
+  const earliest = boxes.map(b => b.w.sendReady).filter(Boolean).sort()[0]
+  const cap = (aud: string) => boxes.filter(b => b.m.audience === aud).reduce((s, b) => s + (b.m.daily_limit ?? 0), 0)
+  return (
+    <div style={{ padding: '24px', maxWidth: '1100px' }}>
+      <PageHeader eyebrow="Marketing" title="Email Senders" description="Every domain and mailbox we send from: where it lives, what it is for, and whether it is ready. Nothing here blocks sending; it tells you what is safe." />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginTop: '16px' }}>
+        <StatCard color="teal"><div style={{ fontSize: 26, fontWeight: 800 }}>{data.domains.length}</div><div>Domains tracked</div></StatCard>
+        <StatCard color="indigo"><div style={{ fontSize: 26, fontWeight: 800 }}>{data.mailboxes.length}</div><div>Mailboxes</div></StatCard>
+        <StatCard color="amber"><div style={{ fontSize: 26, fontWeight: 800 }}>{warming}</div><div>Warming up</div></StatCard>
+        <StatCard color="lime"><div style={{ fontSize: 26, fontWeight: 800 }}>{ready}</div><div>Ready to send</div></StatCard>
+        <StatCard color="purple"><div style={{ fontSize: 26, fontWeight: 800 }}>{outreach ? `${outreach.licences_used}/${outreach.licences_total}` : '—'}</div><div>Outreach licences used</div></StatCard>
+      </div>
+      <div style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
+        <Card padded>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Next milestone</div>
+          {earliest ? <div>First mailboxes are send-ready on <b>{earliest}</b> (28-day warmup). Do not send real campaigns before then.</div> : <div>No warmup has started yet.</div>}
+        </Card>
+        <Card padded>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Daily sending capacity (per Defender cap)</div>
+          <div>{AUDIENCE_LABEL.commercial}: <b>{cap('commercial')}</b> a day across the mailboxes · {AUDIENCE_LABEL.delegates}: <b>{cap('delegates')}</b> a day</div>
+          <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>This is the ceiling, not the warmed volume. Warmed capacity ramps up over the warmup period.</div>
+        </Card>
+        <Card padded>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Coming next</div>
+          <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Daily DNS checks and a health score for each domain, blocklist checks, alerts with plain-language fix steps, event mapping, and the password vault.</div>
+          <div style={{ marginTop: 8 }}><Link href="/admin/marketing/email-senders/domains"><Badge color="teal">Browse domains →</Badge></Link></div>
+        </Card>
+      </div>
+    </div>
+  )
+}
