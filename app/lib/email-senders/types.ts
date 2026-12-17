@@ -25,3 +25,12 @@ export function warmupInfo(m: Pick<Mailbox, 'warmup_started_at' | 'warmup_days' 
 export const KIND_LABEL: Record<Domain['kind'], string> = { main_event: 'Main event domain', outreach: 'Outreach', transactional: 'Transactional', other: 'Other' }
 export const AUDIENCE_LABEL: Record<string, string> = { commercial: 'Commercial', delegates: 'Delegates', both: 'Commercial + delegates', none: '—' }
 export const LIFECYCLE_LABEL: Record<Lifecycle, string> = { planned: 'Planned', setting_up: 'Setting up', warming: 'Warming', active: 'Active', retired: 'Retired' }
+
+export type Finding = { level: 'ok' | 'warn' | 'bad'; text: string; fix?: string }
+type Part = { points: number; findings: Finding[] }
+export type DnsCheck = {
+  domain_id: string; checked_at: string; mx_ok: boolean | null; score: number
+  spf: Part & { record: string | null }; dkim: Part & { selectors: string[] }; dmarc: Part & { record: string | null; policy: string | null }
+  raw: { mx: string[]; mx_result?: Part }
+}
+export const dnsColor = (score: number | undefined) => (score === undefined ? 'grey' : score >= 36 ? 'teal' : score >= 28 ? 'amber' : 'red') as 'teal' | 'amber' | 'red' | 'grey'

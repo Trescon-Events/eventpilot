@@ -15,6 +15,8 @@ export default function EmailSendersOverview() {
   const ready = boxes.filter(b => b.w.status === 'Ready').length
   const outreach = data.tenants.find(t => t.name === 'tresconoutreach')
   const earliest = boxes.map(b => b.w.sendReady).filter(Boolean).sort()[0]
+  const scores = Object.values(data.checks).map(c => c.score)
+  const weak = data.domains.filter(d => data.checks[d.id] && data.checks[d.id].score < 36)
   const cap = (aud: string) => boxes.filter(b => b.m.audience === aud).reduce((s, b) => s + (b.m.daily_limit ?? 0), 0)
   return (
     <div style={{ padding: '24px', maxWidth: '1100px' }}>
@@ -28,6 +30,10 @@ export default function EmailSendersOverview() {
       </div>
       <div style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
         <Card padded>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>DNS health</div>
+          {scores.length === 0 ? <div>No checks yet. The first daily check runs overnight, or press Check now on a domain.</div> : weak.length === 0 ? <div>All {scores.length} checked domains score 36/40 or better.</div> : <div>{weak.length} domain(s) below 36/40: {weak.map(d => <Link key={d.id} href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ color: 'var(--teal)', marginRight: 8 }}>{d.domain} ({data.checks[d.id].score})</Link>)}</div>}
+        </Card>
+        <Card padded>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>Next milestone</div>
           {earliest ? <div>First mailboxes are send-ready on <b>{earliest}</b> (28-day warmup). Do not send real campaigns before then.</div> : <div>No warmup has started yet.</div>}
         </Card>
@@ -38,7 +44,7 @@ export default function EmailSendersOverview() {
         </Card>
         <Card padded>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>Coming next</div>
-          <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Daily DNS checks and a health score for each domain, blocklist checks, alerts with plain-language fix steps, event mapping, and the password vault.</div>
+          <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Blocklist checks, reputation readings, alerts with plain-language fix steps, event mapping, and the password vault.</div>
           <div style={{ marginTop: 8 }}><Link href="/admin/marketing/email-senders/domains"><Badge color="teal">Browse domains →</Badge></Link></div>
         </Card>
       </div>

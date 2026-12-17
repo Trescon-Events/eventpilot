@@ -1,9 +1,9 @@
 'use client'
-import { use } from 'react'
-import { Card, Badge } from '@/app/components/ui'
+import { use, useState } from 'react'
+import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
-import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo } from '@/app/lib/email-senders/types'
+import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo, dnsColor, type Finding } from '@/app/lib/email-senders/types'
 
 /* One domain: where it lives, what it is for, its mailboxes. DNS records, health, events and history tabs arrive with the next slices. */
 export default function DomainDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -11,6 +11,22 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
   const { data, err } = useRegistry()
   const d = data?.domains.find(x => x.id === id)
   const tenant = data?.tenants.find(t => t.id === d?.tenant_id)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const chk = data?.checks[id]
+  async function checkNow() {
+    setBusy(true); setMsg('')
+    const r = await fetch('/api/marketing/email-senders/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domainId: id }) }).then(x => x.json()).catch(() => ({ error: 'Check failed.' }))
+    if (r.error) { setMsg(r.error); setBusy(false) } else window.location.reload()
+  }
+  const dot = (l: Finding['level']) => (l === 'ok' ? '✅' : l === 'warn' ? '⚠️' : '❌')
+  const mxR = chk?.raw?.mx_result
+  const parts = chk ? [
+    { name: 'Mail server (MX)', pts: mxR?.points ?? 0, max: 5, f: mxR?.findings ?? [], found: chk.raw.mx.join(', ') },
+    { name: 'SPF (who may send)', pts: chk.spf.points, max: 10, f: chk.spf.findings, found: chk.spf.record },
+    { name: 'DKIM (signing keys)', pts: chk.dkim.points, max: 15, f: chk.dkim.findings, found: chk.dkim.selectors.join(', ') },
+    { name: 'DMARC (policy)', pts: chk.dmarc.points, max: 10, f: chk.dmarc.findings, found: chk.dmarc.record },
+  ] : []
   const boxes = (data?.mailboxes ?? []).filter(m => m.domain_id === id)
   const row = (k: string, v: React.ReactNode) => <div style={{ display: 'flex', gap: 12, padding: '6px 0', borderTop: '1px solid var(--border, #eee)' }}><div style={{ width: 160, color: 'var(--ink3)' }}>{k}</div><div>{v ?? '—'}</div></div>
   return (
@@ -35,7 +51,24 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 <Badge color={w.status === 'Ready' ? 'teal' : 'amber'}>{w.status}{w.day ? ` · day ${w.day}/${m.warmup_days}` : ''}</Badge>
               </div>) })}
           </Card>
-          <Card padded><div style={{ color: 'var(--ink3)', fontSize: 13 }}>Health checks (SPF, DKIM, DMARC, MX, blocklists), events served and change history will appear here in the next slices.</div></Card>
+          <Card padded>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <div style={{ fontWeight: 700 }}>DNS health</div>
+              {chk && <Badge color={dnsColor(chk.score)}>{chk.score}/40</Badge>}
+              {chk && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>checked {new Date(chk.checked_at).toLocaleString()}</span>}
+              <div style={{ flex: 1 }} />
+              <Button variant="teal" onClick={checkNow} disabled={busy}>{busy ? 'Checking…' : 'Check now'}</Button>
+            </div>
+            {msg && <div style={{ color: 'crimson' }}>{msg}</div>}
+            {!chk && <div style={{ color: 'var(--ink3)' }}>Not checked yet. Checks run daily; press Check now to run one.</div>}
+            {parts.map(p => (
+              <div key={p.name} style={{ borderTop: '1px solid var(--border, #eee)', padding: '8px 0' }}>
+                <div style={{ display: 'flex', gap: 8 }}><b style={{ flex: 1 }}>{p.name}</b><span>{p.pts}/{p.max}</span></div>
+                {p.f.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>{dot(x.level)} {x.text}{x.fix && <div style={{ marginLeft: 22, color: 'var(--ink3)' }}>Fix: {x.fix}</div>}</div>)}
+                {p.found && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4, wordBreak: 'break-all' }}>Found: {p.found}</div>}
+              </div>))}
+            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Blocklists, reputation and domain hygiene (the other 60 points) arrive in later slices. Events served and change history will also appear here.</div>
+          </Card>
         </>)}
       </div>
     </div>

@@ -1,8 +1,8 @@
 'use client'
 import { useEffect, useState } from 'react'
-import type { Tenant, Domain, Mailbox } from './types'
+import type { Tenant, Domain, Mailbox, DnsCheck } from './types'
 
-export type Registry = { tenants: Tenant[]; domains: Domain[]; mailboxes: Mailbox[] }
+export type Registry = { tenants: Tenant[]; domains: Domain[]; mailboxes: Mailbox[]; checks: Record<string, DnsCheck> }
 export function useRegistry() {
   const [data, setData] = useState<Registry | null>(null)
   const [err, setErr] = useState('')

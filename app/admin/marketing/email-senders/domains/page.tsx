@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Card, Badge } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
-import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, type Domain } from '@/app/lib/email-senders/types'
+import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, dnsColor, type Domain } from '@/app/lib/email-senders/types'
 
 /* Domains: one row per sending domain, filterable by tenant and kind. */
 const lifeColor = (l: Domain['lifecycle']) => (l === 'active' ? 'teal' : l === 'warming' ? 'amber' : l === 'retired' ? 'grey' : 'purple') as 'teal' | 'amber' | 'grey' | 'purple'
@@ -34,7 +34,7 @@ export default function DomainsPage() {
         <Card padded>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
             <thead><tr style={{ textAlign: 'left', color: 'var(--ink3)' }}>
-              {['Domain', 'Kind', 'Audience', 'Tenant', 'DNS host', 'Status', 'Mailboxes'].map(h => <th key={h} style={{ padding: '6px 8px' }}>{h}</th>)}
+              {['Domain', 'Kind', 'Audience', 'Tenant', 'DNS host', 'DNS health', 'Status', 'Mailboxes'].map(h => <th key={h} style={{ padding: '6px 8px' }}>{h}</th>)}
             </tr></thead>
             <tbody>
               {rows.map(d => (
@@ -44,10 +44,11 @@ export default function DomainsPage() {
                   <td style={{ padding: '8px' }}>{AUDIENCE_LABEL[d.audience]}</td>
                   <td style={{ padding: '8px' }}>{d.tenant_id ? tenants.get(d.tenant_id) : '—'}</td>
                   <td style={{ padding: '8px' }}>{d.dns_host ?? '—'}</td>
+                  <td style={{ padding: '8px' }}>{data.checks[d.id] ? <Badge color={dnsColor(data.checks[d.id].score)}>{data.checks[d.id].score}/40</Badge> : <span style={{ color: 'var(--ink3)' }}>not checked</span>}</td>
                   <td style={{ padding: '8px' }}><Badge color={lifeColor(d.lifecycle)}>{LIFECYCLE_LABEL[d.lifecycle]}</Badge></td>
                   <td style={{ padding: '8px' }}>{data.mailboxes.filter(m => m.domain_id === d.id).length}</td>
                 </tr>))}
-              {rows.length === 0 && <tr><td colSpan={7} style={{ padding: 12 }}>No domains match.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={8} style={{ padding: 12 }}>No domains match.</td></tr>}
             </tbody>
           </table>
         </Card>)}
