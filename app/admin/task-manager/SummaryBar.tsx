@@ -2,6 +2,7 @@
 import StatCard from '@/app/components/ui/StatCard'
 import { Avatar } from './ui'
 import { StaffLite, isCoreBrandingOrVendor } from './types'
+import type { KpiCardKey } from './KpiDetailModal'
 
 export type AssigneeCounts = Record<string, { name: string; total: number; not_started: number; in_progress: number; completed: number }>
 
@@ -11,6 +12,7 @@ interface Props {
   onQuickAssignForStaff?: (staffId: string) => void
   selectedStaffId?: string | null
   onSelectStaff?: (staffId: string | null) => void
+  onSelectKpi?: (kpi: KpiCardKey) => void
   totalTasksCount: number
   inProgressCount: number
   notStartedCount: number
@@ -29,6 +31,7 @@ export default function SummaryBar({
   onQuickAssignForStaff,
   selectedStaffId,
   onSelectStaff,
+  onSelectKpi,
   totalTasksCount,
   inProgressCount,
   notStartedCount,
@@ -66,93 +69,147 @@ export default function SummaryBar({
           marginBottom: '16px',
         }}
       >
-        <StatCard color="indigo">
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              Active Tasks
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('active')}
+          title="Open Active Tasks breakdown"
+          aria-label={`Open Active Tasks (${activeTasksCount})`}
+        >
+          <StatCard color="indigo">
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>Active Tasks</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--ink)', lineHeight: 1 }}>{activeTasksCount}</span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
+                  {completedCount} done ({completionRate}%)
+                </span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--ink)', lineHeight: 1 }}>{activeTasksCount}</span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                {completedCount} done ({completionRate}%)
-              </span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
 
-        <StatCard color="purple">
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              In Progress
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('in_progress')}
+          title="Open In Progress tasks"
+          aria-label={`Open In Progress (${inProgressCount})`}
+        >
+          <StatCard color="purple">
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>In Progress</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--purple)', lineHeight: 1 }}>{inProgressCount}</span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>({completionRate}% complete)</span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--purple)', lineHeight: 1 }}>{inProgressCount}</span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>({completionRate}% complete)</span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
 
-        <StatCard color="teal">
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              Not Started
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('not_started')}
+          title="Open Not Started tasks"
+          aria-label={`Open Not Started (${notStartedCount})`}
+        >
+          <StatCard color="teal">
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>Not Started</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--teal-mid)', lineHeight: 1 }}>{notStartedCount}</span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
+                  {notStartedHighCount > 0 ? `${notStartedHighCount} high priority` : 'in queue'}
+                </span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: 'var(--teal-mid)', lineHeight: 1 }}>{notStartedCount}</span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                {notStartedHighCount > 0 ? `${notStartedHighCount} high priority` : 'in queue'}
-              </span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
 
-        <StatCard color="amber">
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: dueTodayCount > 0 ? 'var(--amber)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              Due Today
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('due_today')}
+          title="Open Due Today & Tomorrow tasks"
+          aria-label={`Open Due Today (${dueTodayCount})`}
+        >
+          <StatCard color="amber">
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: dueTodayCount > 0 ? 'var(--amber)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>Due Today</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: dueTodayCount > 0 ? 'var(--amber)' : 'var(--ink)', lineHeight: 1 }}>
+                  {dueTodayCount}
+                </span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
+                  {dueTomorrowCount > 0 ? `${dueTomorrowCount} tomorrow` : 'clear tomorrow'}
+                </span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: dueTodayCount > 0 ? 'var(--amber)' : 'var(--ink)', lineHeight: 1 }}>
-                {dueTodayCount}
-              </span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                {dueTomorrowCount > 0 ? `${dueTomorrowCount} tomorrow` : 'clear tomorrow'}
-              </span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
 
-        <StatCard color="red">
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: highPriorityOpenCount > 0 ? 'var(--red)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              High Priority Open
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('high_priority_open')}
+          title="Open High Priority Open tasks"
+          aria-label={`Open High Priority Open (${highPriorityOpenCount})`}
+        >
+          <StatCard color="red">
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: highPriorityOpenCount > 0 ? 'var(--red)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>High Priority Open</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: highPriorityOpenCount > 0 ? 'var(--red)' : 'var(--ink)', lineHeight: 1 }}>
+                  {highPriorityOpenCount}
+                </span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
+                  {highPriorityOverdueCount > 0 ? `${highPriorityOverdueCount} overdue` : 'urgent open'}
+                </span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: highPriorityOpenCount > 0 ? 'var(--red)' : 'var(--ink)', lineHeight: 1 }}>
-                {highPriorityOpenCount}
-              </span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                {highPriorityOverdueCount > 0 ? `${highPriorityOverdueCount} overdue` : 'urgent open'}
-              </span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
 
-        <StatCard color={overdueCount > 0 ? 'red' : 'lime'}>
-          <div style={{ padding: '14px 16px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: overdueCount > 0 ? 'var(--red)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
-              {overdueCount > 0 ? '⚠️ Overdue Tasks' : 'Deadlines On-Track'}
+        <button
+          type="button"
+          className="tm-kpi-btn"
+          onClick={() => onSelectKpi?.('overdue')}
+          title="Open Overdue Tasks"
+          aria-label={`Open Overdue Tasks (${overdueCount})`}
+        >
+          <StatCard color={overdueCount > 0 ? 'red' : 'lime'}>
+            <div style={{ padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', fontWeight: 700, color: overdueCount > 0 ? 'var(--red)' : 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '6px' }}>
+                <span>{overdueCount > 0 ? '⚠️ Overdue Tasks' : 'Deadlines On-Track'}</span>
+                <span className="tm-kpi-arrow" aria-hidden="true" style={{ fontSize: '11px' }}>↗</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '26px', fontWeight: 800, color: overdueCount > 0 ? 'var(--red)' : 'var(--teal-mid)', lineHeight: 1 }}>
+                  {overdueCount}
+                </span>
+                <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
+                  {overdueCount === 1 ? 'needs attention' : overdueCount > 1 ? 'require action' : 'all on schedule'}
+                </span>
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-              <span style={{ fontSize: '26px', fontWeight: 800, color: overdueCount > 0 ? 'var(--red)' : 'var(--teal-mid)', lineHeight: 1 }}>
-                {overdueCount}
-              </span>
-              <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                {overdueCount === 1 ? 'needs attention' : overdueCount > 1 ? 'require action' : 'all on schedule'}
-              </span>
-            </div>
-          </div>
-        </StatCard>
+          </StatCard>
+        </button>
       </div>
 
       {/* ── Team Capacity & Workload (Concept B: Split Panel — Available Left · Active Grid Right) ── */}

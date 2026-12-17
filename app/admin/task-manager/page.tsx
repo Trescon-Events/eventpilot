@@ -6,6 +6,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { Toast } from '@/app/components/ui'
 import { notify } from '@/app/lib/ui/notify'
 import { CategoryDonutChart } from './charts'
+import KpiDetailModal, { KpiCardKey } from './KpiDetailModal'
 import QuickAssignCard from './QuickAssignCard'
 import RunningTimerWidget from './RunningTimerWidget'
 import SummaryBar, { AssigneeCounts } from './SummaryBar'
@@ -49,6 +50,7 @@ export default function TaskManagerPage() {
   }, [staff, currentStaffId])
 
   const [editingTask, setEditingTask] = useState<Task | null | undefined>(undefined) // undefined = modal closed
+  const [activeKpiModal, setActiveKpiModal] = useState<KpiCardKey | null>(null)
   const [modalDefaultStatus, setModalDefaultStatus] = useState<TaskStatus>('Not-Started')
   const [activeTimer, setActiveTimer] = useState<ActiveTimer>(null)
 
@@ -673,6 +675,7 @@ export default function TaskManagerPage() {
           }}
           selectedStaffId={selectedStaffId}
           onSelectStaff={setSelectedStaffId}
+          onSelectKpi={setActiveKpiModal}
           totalTasksCount={totalTasksCount}
           inProgressCount={inProgressCount}
           notStartedCount={notStartedCount}
@@ -1181,6 +1184,17 @@ export default function TaskManagerPage() {
             <span>🗑️</span> {isBulkDeleting ? 'Deleting…' : `Delete (${selectedTaskIds.size})`}
           </button>
         </div>
+      )}
+      {activeKpiModal && (
+        <KpiDetailModal
+          kpi={activeKpiModal}
+          activeTasks={activeTasks}
+          onSelectKpi={setActiveKpiModal}
+          onClose={() => setActiveKpiModal(null)}
+          onOpenTask={setEditingTask}
+          onStatusChange={handleStatusChange}
+          onPriorityChange={handlePriorityChange}
+        />
       )}
     </div>
     </>

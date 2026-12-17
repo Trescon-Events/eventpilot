@@ -71,6 +71,36 @@ export function TaskManagerStyles() {
         filter: invert(1) brightness(1.5);
         opacity: 1;
       }
+      .tm-kpi-btn {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: none;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        border-radius: 12px;
+        transition: transform 0.14s ease, filter 0.14s ease;
+      }
+      .tm-kpi-btn:hover {
+        transform: translateY(-2px);
+        filter: brightness(1.06);
+      }
+      .tm-kpi-btn:active {
+        transform: translateY(0);
+      }
+      .tm-kpi-btn:focus-visible {
+        outline: 2px solid var(--teal-mid);
+        outline-offset: 2px;
+      }
+      .tm-kpi-btn .tm-kpi-arrow {
+        opacity: 0.35;
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+      .tm-kpi-btn:hover .tm-kpi-arrow {
+        opacity: 0.95;
+        transform: translate(1px, -1px);
+      }
     `}</style>
   )
 }
