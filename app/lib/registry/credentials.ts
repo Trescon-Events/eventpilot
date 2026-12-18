@@ -90,6 +90,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'none',
   },
   {
+    id: 'mailivery', platform: 'Mailivery (email warmup)', group: 'Hosting & database',
+    what: 'Email warmup service for the 13 outreach mailboxes. The API key is pasted in Marketing > Email Senders and stored encrypted in the database (global_integration_secrets, id mailivery_api_key); it is read-only use for health scores. Mailivery also holds a Microsoft 365 admin-consent app in the outreach tenant (Enterprise applications: Mailivery.io SMTP/IMAP OAuth), which must be deleted there if Mailivery is ever cancelled.',
+    vars: [], stores: ['database', 'external'],
+    consoleUrl: 'https://app.mailivery.io',
+    login: 'the account that bought the plan (Madhu)',
+    rotate: 'Mailivery > Settings > Team Settings > API Access: generate a new key, then Replace key in Marketing > Email Senders. Also review the Entra enterprise app when leaving Mailivery.',
+    mode: 'none',
+  },
+  {
     id: 'email-vault', platform: 'Email Senders password vault key', group: 'Hosting & database',
     what: 'Encrypts mailbox passwords stored in the Email Senders vault (AES-256-GCM). The vault stays off until this is set. Separate from the OAuth key on purpose.',
     vars: ['EMAIL_VAULT_KEY'], stores: ['railway'],
