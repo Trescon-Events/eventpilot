@@ -1,8 +1,8 @@
-import { requireEmailSendersAdmin } from '@/app/lib/email-senders/access'
+import { requireEmailSenders } from '@/app/lib/email-senders/access'
 import SubNav from './SubNav'
 
-/* Real gate for Email Senders (Phase 1: platform admins only). */
+/* Real gate for Email Senders: platform admins, or anyone granted a tier in Settings > Access. */
 export default async function EmailSendersLayout({ children }: { children: React.ReactNode }) {
-  await requireEmailSendersAdmin()
+  await requireEmailSenders()
   return (<div><SubNav />{children}</div>)
 }

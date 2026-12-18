@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
+import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import type { Change } from '@/app/lib/email-senders/changes'
 
@@ -10,6 +11,7 @@ const inp = { padding: '6px 10px', borderRadius: 6, border: '1px solid var(--bor
 const STATUS: Record<string, { label: string; color: 'amber' | 'teal' | 'red' | 'grey' | 'purple' }> = { pending: { label: 'Waiting for approval', color: 'amber' }, approved: { label: 'Approved: make the change', color: 'purple' }, rejected: { label: 'Rejected', color: 'red' }, done: { label: 'Done', color: 'teal' }, cancelled: { label: 'Withdrawn', color: 'grey' } }
 export default function ChangesPage() {
   const { data: reg } = useRegistry()
+  const level = useLevel()
   const [d, setD] = useState<{ changes: Change[]; names: Record<string, string> } | null>(null); const [err, setErr] = useState('')
   const [me, setMe] = useState('')
   const [f, setF] = useState({ kind: 'dns_record', domain_id: '', title: '', reason: '', type: 'TXT', name: '', value: '', text: '' }); const [msg, setMsg] = useState('')
@@ -54,9 +56,10 @@ export default function ChangesPage() {
             {c.status === 'done' && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Done by {d.names[c.done_by ?? '']}{c.verified === true ? ' · verified in public DNS' : c.verified === false ? ' · NOT found in public DNS' : ''}</div>}
             {c.status === 'pending' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               {mine ? <><span style={{ fontSize: 13, color: 'var(--ink3)', flex: 1 }}>Waiting for another admin to approve. You cannot approve your own request.</span><Button variant="ghost" onClick={() => call(`/api/marketing/email-senders/changes/${c.id}/cancel`, {})}>Withdraw</Button></>
+                : level !== 'admin' ? <span style={{ fontSize: 13, color: 'var(--ink3)' }}>Waiting for an Email Senders admin to approve.</span>
                 : <><input style={{ ...inp, flex: 1 }} placeholder="Note (required if rejecting)" value={notes[c.id] ?? ''} onChange={e => setNotes({ ...notes, [c.id]: e.target.value })} /><Button variant="teal" onClick={() => call(`/api/marketing/email-senders/changes/${c.id}/decide`, { approve: true, note: notes[c.id] })}>Approve</Button><Button variant="red" onClick={() => call(`/api/marketing/email-senders/changes/${c.id}/decide`, { approve: false, note: notes[c.id] })}>Reject</Button></>}
             </div>}
-            {c.status === 'approved' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><input style={{ ...inp, flex: 1 }} placeholder="Note (optional): where you made the change" value={notes[c.id] ?? ''} onChange={e => setNotes({ ...notes, [c.id]: e.target.value })} /><Button variant="teal" onClick={() => call(`/api/marketing/email-senders/changes/${c.id}/done`, { note: notes[c.id] })}>I made the change</Button></div>}
+            {c.status === 'approved' && level === 'admin' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><input style={{ ...inp, flex: 1 }} placeholder="Note (optional): where you made the change" value={notes[c.id] ?? ''} onChange={e => setNotes({ ...notes, [c.id]: e.target.value })} /><Button variant="teal" onClick={() => call(`/api/marketing/email-senders/changes/${c.id}/done`, { note: notes[c.id] })}>I made the change</Button></div>}
           </Card>) })}
       </div>
     </div>

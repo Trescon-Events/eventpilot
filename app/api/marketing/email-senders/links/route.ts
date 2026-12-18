@@ -1,16 +1,15 @@
 // event-dates: project-dates-ok — display and ordering only: the raw columns are selected solely so eventDays() can pick the real event days (actual dates first); nothing here acts on them
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 import { eventDays } from '@/app/lib/events/event-days'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 const ROLES = ['closely', 'hubspot_bulk', 'transactional']
-const admin = (req: NextRequest) => { const s = getSession(req); return s && s.adm && !s.vt ? s : null }
 
 /* GET -> every active sender link (with event and sender names) plus the events that can be assigned. Admin-only. */
 export async function GET(req: NextRequest) {
-  if (!admin(req)) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  { const g = await gateApi(req, 'user'); if (g instanceof NextResponse) return g }
   const { data: links, error } = await supabaseAdmin.from('email_sender_links').select('*').eq('status', 'active').order('created_at', { ascending: false })
   if (error) return NextResponse.json({ error: 'Could not load links.' }, { status: 500 })
   const linkedIds = [...new Set((links ?? []).map(l => l.event_id))]
@@ -26,8 +25,9 @@ export async function GET(req: NextRequest) {
 
 /* POST { event_id, domain_id | mailbox_id, role, reason } -> link a sender to an event. A reason is required and logged. */
 export async function POST(req: NextRequest) {
-  const session = admin(req)
-  if (!session) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'user')
+  if (g instanceof NextResponse) return g
+  const session = g.session
   const b = await req.json().catch(() => ({}))
   const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
   if (!b.event_id || !ROLES.includes(b.role) || (!!b.domain_id === !!b.mailbox_id)) return NextResponse.json({ error: 'Choose an event, one sender and a role.' }, { status: 400 })

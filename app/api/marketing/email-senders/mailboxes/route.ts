@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 import { clean, MAILBOX_SPEC } from '@/app/lib/email-senders/crud'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { domain_id, address, ...fields, reason } -> register a new mailbox. The address must belong to its domain. Admin-only, audit-logged. */
 export async function POST(req: NextRequest) {
-  const s = getSession(req)
-  if (!s || !s.adm || s.vt) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'user')
+  if (g instanceof NextResponse) return g
+  const s = g.session
   const b = await req.json().catch(() => ({}))
   const address = String(b.address ?? '').trim().toLowerCase()
   const { data: d } = await supabaseAdmin.from('email_domains').select('id, domain').eq('id', String(b.domain_id ?? '')).maybeSingle()

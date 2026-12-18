@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 import { canCancel, type Change } from '@/app/lib/email-senders/changes'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST -> the proposer withdraws a pending request. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const s = getSession(req)
-  if (!s || !s.adm || s.vt) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'user')
+  if (g instanceof NextResponse) return g
+  const s = g.session
   const { id } = await params
   const { data: c } = await supabaseAdmin.from('email_change_requests').select('*').eq('id', id).maybeSingle()
   if (!c) return NextResponse.json({ error: 'Not found.' }, { status: 404 })

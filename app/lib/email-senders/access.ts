@@ -1,10 +1,46 @@
 import { redirect } from 'next/navigation'
+import { NextRequest, NextResponse } from 'next/server'
+import { supabaseAdmin } from '@/app/lib/supabase'
 import { getServerSession } from '@/app/lib/registry/access'
+import { getSession, type TcsSession } from '@/app/lib/access/session'
 
-/* Email Senders is admin-only in Phase 1 (Fouzan and Madhu are admins). Viewer / Owner / Approver roles arrive with the change-request phase. Re-checked on the server for every page and API call. */
-export async function requireEmailSendersAdmin() {
+/* Email Senders access: the same two tiers every other module has (module_access, key 'email-senders'), granted from Settings > Access.
+     user  = see everything; add and edit domains, mailboxes, event links and readings; run checks; PROPOSE changes.
+     admin = all of that, plus approve/reject/complete changes, the password vault, the Mailivery key, and granting access to others.
+   Platform admins are always admin here. Whoever proposes a change can never approve it (enforced separately, in changes.ts and the database). */
+export const MODULE_KEY = 'email-senders'
+export type Level = 'user' | 'admin'
+export const RANK: Record<Level, number> = { user: 1, admin: 2 }
+
+/** Pure rule: what level does this person have, given platform-admin status and their module_access tier? */
+export function levelFor(platformAdmin: boolean, tier: string | null | undefined, vendor = false): Level | null {
+  if (vendor) return null
+  if (platformAdmin || tier === 'admin') return 'admin'
+  return tier === 'user' ? 'user' : null
+}
+export const atLeast = (have: Level | null, need: Level) => !!have && RANK[have] >= RANK[need]
+
+export async function getLevel(s: Pick<TcsSession, 'sid' | 'adm' | 'vt'> | null | undefined): Promise<Level | null> {
+  if (!s || s.vt) return null
+  if (s.adm) return 'admin'
+  const { data } = await supabaseAdmin.from('module_access').select('tier').eq('staff_id', s.sid).eq('module_key', MODULE_KEY).maybeSingle()
+  return levelFor(false, data?.tier)
+}
+
+/** For pages and layouts: redirect unless the person has at least `need`. */
+export async function requireEmailSenders(need: Level = 'user') {
   const session = await getServerSession()
   if (!session) redirect('/login')
-  if (!session.adm || session.vt) redirect('/no-access?tool=email-senders')
-  return session
+  const level = await getLevel(session)
+  if (!atLeast(level, need)) redirect('/no-access?tool=email-senders')
+  return { session, level: level as Level }
+}
+
+/** For API routes: returns the session and level, or the 401/403 response to send back. */
+export async function gateApi(req: NextRequest, need: Level): Promise<{ session: TcsSession; level: Level } | NextResponse> {
+  const session = getSession(req)
+  if (!session) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 })
+  const level = await getLevel(session)
+  if (!atLeast(level, need)) return NextResponse.json({ error: need === 'admin' ? 'Email Senders admin access is required.' : 'You do not have access to Email Senders.' }, { status: 403 })
+  return { session, level: level as Level }
 }

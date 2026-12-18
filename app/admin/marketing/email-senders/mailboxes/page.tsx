@@ -4,6 +4,7 @@ import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { Fragment, useEffect, useState } from 'react'
 import VaultPanel from '../VaultPanel'
+import { useLevel } from '@/app/lib/email-senders/useLevel'
 import EditForm, { MAILBOX_FIELDS } from '../EditForm'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { AUDIENCE_LABEL, warmupInfo } from '@/app/lib/email-senders/types'
@@ -11,6 +12,7 @@ import { AUDIENCE_LABEL, warmupInfo } from '@/app/lib/email-senders/types'
 /* Mailboxes: warmup day, send-ready date and daily limit for each mailbox. Status is advisory only. */
 export default function MailboxesPage() {
   const { data, err } = useRegistry()
+  const level = useLevel()
   const [vault, setVault] = useState<{ enabled: boolean; entries: { mailbox_id: string }[] } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -18,7 +20,7 @@ export default function MailboxesPage() {
   const [newDom, setNewDom] = useState('')
   const call = async (method: string, url: string, body: object): Promise<string | null> => { const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ error: 'Failed.' })); if (r.error) return r.error; window.location.reload(); return null }
   const loadVault = () => { fetch('/api/marketing/email-senders/vault').then(r => r.json()).then(d => { if (!d.error) setVault(d) }).catch(() => {}) }
-  useEffect(() => { loadVault() }, [])
+  useEffect(() => { if (level === 'admin') loadVault() }, [level])
   const dom = new Map((data?.domains ?? []).map(d => [d.id, d]))
   return (
     <div style={{ padding: '24px', maxWidth: '1200px' }}>
@@ -49,7 +51,7 @@ export default function MailboxesPage() {
                     <td style={{ padding: 8 }}>{m.daily_limit ?? '—'}</td>
                     <td style={{ padding: 8 }}><Badge color={w.status === 'Ready' ? 'teal' : w.status === 'Warming' ? 'amber' : 'grey'}>{w.status}</Badge></td>
                     <td style={{ padding: 8 }}><button onClick={() => setOpen(open === m.id ? null : m.id)} style={{ color: 'var(--teal)', background: 'none', border: 0, cursor: 'pointer' }}>{vault?.entries.some(x => x.mailbox_id === m.id) ? 'Saved ▾' : 'Manage ▾'}</button></td>
-                  </tr>{open === m.id && <tr><td colSpan={8} style={{ padding: '4px 8px 12px', background: 'var(--bg2, #fafafa)' }}>{vault ? <div style={{ display: 'grid', gap: 12 }}><VaultPanel mailboxId={m.id} enabled={vault.enabled} hasEntry={vault.entries.some(x => x.mailbox_id === m.id)} onChange={loadVault} /><details><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--teal)' }}>Edit mailbox details</summary><div style={{ marginTop: 8 }}><EditForm fields={MAILBOX_FIELDS} initial={m as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => call('PATCH', `/api/marketing/email-senders/mailboxes/${m.id}`, b)} /></div></details></div> : 'Loading…'}</td></tr>}</Fragment>) })}
+                  </tr>{open === m.id && <tr><td colSpan={8} style={{ padding: '4px 8px 12px', background: 'var(--bg2, #fafafa)' }}>{level === 'admin' && !vault ? 'Loading…' : <div style={{ display: 'grid', gap: 12 }}>{level === 'admin' && vault && <VaultPanel mailboxId={m.id} enabled={vault.enabled} hasEntry={vault.entries.some(x => x.mailbox_id === m.id)} onChange={loadVault} />}<details><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--teal)' }}>Edit mailbox details</summary><div style={{ marginTop: 8 }}><EditForm fields={MAILBOX_FIELDS} initial={m as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => call('PATCH', `/api/marketing/email-senders/mailboxes/${m.id}`, b)} /></div></details></div>}</td></tr>}</Fragment>) })}
               </tbody>
             </table>
           </Card>)}

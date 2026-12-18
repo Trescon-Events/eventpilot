@@ -267,6 +267,8 @@ export async function middleware(req: NextRequest) {
     // non-admins to /no-access?tool=admin, where a click on "Request access" emailed an admin request. New pages no longer need adding to a list.
     (/^\/admin\/events\/[^/]+(\/|$)/.test(pathname) && !/^\/admin\/events\/[^/]+\/(access|integrations|settings|content-check)(\/|$)/.test(pathname)) ||
     // 2026-09-25: umbrella-level Operations (licence processing for a whole umbrella, e.g. DFFW). Auth-only here; app/admin/umbrellas/[id]/operations/layout.tsx does the real check.
+    // 2026-12-18: Marketing (Email Senders) — auth-only here; app/admin/marketing/email-senders/layout.tsx and every /api/marketing/email-senders route check the module_access tier (user/admin) or platform admin.
+    pathname.startsWith('/admin/marketing') ||
     pathname.startsWith('/admin/email-templates') ||
     /^\/admin\/umbrellas\/[^/]+\/operations(\/|$)/.test(pathname) ||
     // The umbrella's own URL is reachable by any signed-in person too, so an Operations user can enter its workspace: app/admin/umbrellas/[id]/page.tsx sends non-admins on to /operations, and the layout refuses anyone with neither admin nor ops.view.

@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 import { sendAlert } from '@/app/lib/alerts/send'
 import { validateDetails, type ChangeKind } from '@/app/lib/email-senders/changes'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
-const admin = (req: NextRequest) => { const s = getSession(req); return s && s.adm && !s.vt ? s : null }
 
 /* GET -> recent change requests with names. POST { kind, domain_id?, title, details, reason } -> propose a change (admin-only). Another admin must approve it. */
 export async function GET(req: NextRequest) {
-  if (!admin(req)) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  { const g = await gateApi(req, 'user'); if (g instanceof NextResponse) return g }
   const { data, error } = await supabaseAdmin.from('email_change_requests').select('*').order('proposed_at', { ascending: false }).limit(100)
   if (error) return NextResponse.json({ error: 'Could not load requests. Has the changes migration been applied?' }, { status: 500 })
   const ids = [...new Set((data ?? []).flatMap(c => [c.proposed_by, c.decided_by, c.done_by]).filter(Boolean))]
@@ -18,8 +17,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ changes: data ?? [], names })
 }
 export async function POST(req: NextRequest) {
-  const s = admin(req)
-  if (!s) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'user')
+  if (g instanceof NextResponse) return g
+  const s = g.session
   const b = await req.json().catch(() => ({}))
   const kind = String(b.kind ?? '') as ChangeKind
   if (!['dns_record', 'microsoft_setting', 'other'].includes(kind)) return NextResponse.json({ error: 'Choose what kind of change this is.' }, { status: 400 })

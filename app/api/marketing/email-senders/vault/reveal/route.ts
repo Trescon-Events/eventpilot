@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getSession } from '@/app/lib/access/session'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { revealPassword, vaultEnabled } from '@/app/lib/email-senders/vault'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { mailbox_id, reason } -> reveal one mailbox password to an admin. Reason required; every reveal is logged (who, when, why) before the password is decrypted. Never cached. */
 export async function POST(req: NextRequest) {
-  const s = getSession(req)
-  if (!s || !s.adm || s.vt) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'admin')
+  if (g instanceof NextResponse) return g
+  const s = g.session
   if (!vaultEnabled()) return NextResponse.json({ error: 'The password vault is not enabled yet.' }, { status: 409 })
   const b = await req.json().catch(() => ({}))
   const reason = typeof b.reason === 'string' ? b.reason.trim() : ''

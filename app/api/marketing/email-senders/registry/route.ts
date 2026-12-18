@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 
 /* GET -> the whole sender registry (tenants, domains, mailboxes). Admin-only. Read-only in Phase 1. */
 export async function GET(req: NextRequest) {
-  const session = getSession(req)
-  if (!session) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 })
-  if (!session.adm || session.vt) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'user')
+  if (g instanceof NextResponse) return g
   const [t, d, m] = await Promise.all([
     supabaseAdmin.from('email_tenants').select('*').order('name'),
     supabaseAdmin.from('email_domains').select('*').order('domain'),

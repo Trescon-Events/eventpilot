@@ -1273,7 +1273,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/dashboard/marketing',
       breadcrumbPattern: '/dashboard/marketing', breadcrumbParent: 'admin',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
       sidebar: { section: 'home', order: 9.7 },
     },
     {
@@ -1283,7 +1283,7 @@ export function getModuleRegistry(): ModuleDef[] {
       href: '/admin/marketing/email-senders',
       breadcrumbPattern: '/admin/marketing/email-senders', breadcrumbParent: 'marketing',
       // Real gate: email-senders/layout.tsx (platform admins only in Phase 1).
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
       // (reached through the Marketing hub, not listed in the sidebar itself)
     },
     {
@@ -1292,7 +1292,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/domains',
       breadcrumbPattern: '/admin/marketing/email-senders/domains', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-domain', label: 'Email Domain',
@@ -1300,7 +1300,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: ctx => `/admin/marketing/email-senders/domains/${ctx.siteId}`,
       breadcrumbPattern: '/admin/marketing/email-senders/domains/:id', breadcrumbParent: 'email-senders-domains',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-events', label: 'Email Sender Events',
@@ -1308,7 +1308,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/events',
       breadcrumbPattern: '/admin/marketing/email-senders/events', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-alerts', label: 'Email Sender Alerts',
@@ -1316,7 +1316,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/alerts',
       breadcrumbPattern: '/admin/marketing/email-senders/alerts', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-warmup', label: 'Email Warmup Calendar',
@@ -1324,7 +1324,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/warmup',
       breadcrumbPattern: '/admin/marketing/email-senders/warmup', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-capacity', label: 'Email Capacity Planner',
@@ -1332,7 +1332,15 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/capacity',
       breadcrumbPattern: '/admin/marketing/email-senders/capacity', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
+      key: 'email-senders-settings', label: 'Email Sender Settings',
+      description: 'Who can use Email Senders (user and admin tiers).',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/settings',
+      breadcrumbPattern: '/admin/marketing/email-senders/settings', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'email-senders-changes', label: 'Email Sender Changes',
@@ -1340,7 +1348,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/changes',
       breadcrumbPattern: '/admin/marketing/email-senders/changes', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'event-email-senders', label: 'Email senders',
@@ -1350,7 +1358,7 @@ export function getModuleRegistry(): ModuleDef[] {
       needsEvent: true,
       breadcrumbPattern: '/admin/events/:eventId/email-senders', breadcrumbParent: 'admin-event-workspace',
       // Real gate: email-senders/layout.tsx (platform admins only in Phase 1).
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
       sidebar: { section: 'events', parent: 'events', order: 7.3 },
     },
     {
@@ -1359,7 +1367,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders/mailboxes',
       breadcrumbPattern: '/admin/marketing/email-senders/mailboxes', breadcrumbParent: 'email-senders',
-      access: { kind: 'admin_only' },
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
       key: 'admin-event-integrations', label: 'Integrations',

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { getSession } from '@/app/lib/access/session'
 import { canDecide, type Change } from '@/app/lib/email-senders/changes'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { approve: boolean, note } -> approve or reject. Refused if you proposed it; two people acting at once -> exactly one wins. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const s = getSession(req)
-  if (!s || !s.adm || s.vt) return NextResponse.json({ error: 'Admins only.' }, { status: 403 })
+  const g = await gateApi(req, 'admin')
+  if (g instanceof NextResponse) return g
+  const s = g.session
   const { id } = await params; const b = await req.json().catch(() => ({}))
   const { data: c } = await supabaseAdmin.from('email_change_requests').select('*').eq('id', id).maybeSingle()
   if (!c) return NextResponse.json({ error: 'Not found.' }, { status: 404 })

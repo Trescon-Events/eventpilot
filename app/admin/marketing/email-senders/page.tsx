@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Card, Badge, StatCard } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import MailiveryPanel from './MailiveryPanel'
+import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { overallScore, scoreColor } from '@/app/lib/email-senders/score'
 import { warmupInfo, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
@@ -10,6 +11,7 @@ import { warmupInfo, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
 /* Email Senders overview: what we send from, how many mailboxes are warming or ready, licences and daily capacity. Read-only in Phase 1; health scores and alerts arrive with the DNS checker. */
 export default function EmailSendersOverview() {
   const { data, err } = useRegistry()
+  const level = useLevel()
   if (err) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>Loading…</Card></div>
   const boxes = data.mailboxes.map(m => ({ m, w: warmupInfo(m) }))
@@ -59,7 +61,7 @@ export default function EmailSendersOverview() {
           <div>{AUDIENCE_LABEL.commercial}: <b>{cap('commercial')}</b> a day across the mailboxes · {AUDIENCE_LABEL.delegates}: <b>{cap('delegates')}</b> a day</div>
           <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>This is the ceiling, not the warmed volume. Warmed capacity ramps up over the warmup period.</div>
         </Card>
-        <MailiveryPanel />
+        {level === 'admin' && <MailiveryPanel />}
         <Card padded>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>Coming next</div>
           <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Reputation readings, alerts with plain-language fix steps, event mapping, and the password vault.</div>
