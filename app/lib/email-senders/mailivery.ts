@@ -10,6 +10,12 @@ export const mailiveryStatus = () => getGlobalSecretStatus(MAILIVERY_SECRET_ID)
 export const saveMailiveryKey = (key: string, staffId: string) => setGlobalSecret(MAILIVERY_SECRET_ID, 'Mailivery API key (Email Senders)', key.trim(), staffId)
 
 /** Read-only call used to prove the key works and to learn the response shape. Returns the HTTP status and the names of the fields, never the key. */
+/** One page of mailboxes. The API needs page and per_page (max 100); the list is in `data`, paging in `meta`. */
+async function listPage(h: Record<string, string>, page: number): Promise<{ res: Response | null; body: unknown }> {
+  const res = await fetch(`${BASE}/campaigns?page=${page}&per_page=100`, { headers: h, cache: 'no-store' }).catch(() => null)
+  return { res, body: res?.ok ? await res.json().catch(() => null) as unknown : res ? await res.json().catch(() => null) as unknown : null }
+}
+
 /** Mailivery's own error text (short, never contains our key) so a 400 says what it wants. */
 function errText(body: unknown): string {
   const b = body as { message?: unknown; error?: unknown; errors?: unknown } | null
@@ -20,9 +26,8 @@ function errText(body: unknown): string {
 export async function testMailivery(): Promise<{ ok: boolean; status: number; message: string; fields?: string[]; count?: number }> {
   const key = await getGlobalSecret(MAILIVERY_SECRET_ID)
   if (!key) return { ok: false, status: 0, message: 'No Mailivery key is saved yet.' }
-  const res = await fetch(`${BASE}/campaigns`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, cache: 'no-store' }).catch(() => null)
+  const { res, body } = await listPage({ Authorization: `Bearer ${key}`, Accept: 'application/json' }, 1)
   if (!res) return { ok: false, status: 0, message: 'Could not reach Mailivery.' }
-  const body = await res.json().catch(() => null) as unknown
   if (!res.ok) return { ok: false, status: res.status, message: res.status === 401 ? 'Mailivery rejected the key.' : `Mailivery answered ${res.status}${errText(body) ? `: ${errText(body)}` : '.'}` }
   const list = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown })?.data) ? (body as { data: unknown[] }).data : null
   const first = (list?.[0] ?? body) as Record<string, unknown> | null
@@ -37,15 +42,20 @@ export async function syncMailivery(): Promise<{ skipped?: string; domains: numb
   const key = await getGlobalSecret(MAILIVERY_SECRET_ID)
   if (!key) return { skipped: 'No Mailivery key saved.', domains: 0, mailboxes: 0, unmatched: 0 }
   const h = { Authorization: `Bearer ${key}`, Accept: 'application/json' }
-  const res = await fetch(`${BASE}/campaigns`, { headers: h, cache: 'no-store' }).catch(() => null)
-  if (!res?.ok) return { skipped: `Mailivery list call failed (${res?.status ?? 'no answer'}).`, domains: 0, mailboxes: 0, unmatched: 0 }
-  const body = await res.json().catch(() => null) as unknown
-  const list = (Array.isArray(body) ? body : Array.isArray((body as Obj)?.data) ? (body as { data: unknown[] }).data : []) as Obj[]
+  const list: Obj[] = []
+  for (let page = 1; page <= 20; page++) {
+    const { res, body } = await listPage(h, page)
+    if (!res?.ok) return { skipped: `Mailivery list call failed (${res?.status ?? 'no answer'}).`, domains: 0, mailboxes: 0, unmatched: 0 }
+    const b = body as Obj | null
+    list.push(...((Array.isArray(b?.data) ? b.data : []) as Obj[]))
+    const last = Number((b?.meta as Obj | undefined)?.last_page ?? 1)
+    if (page >= last) break
+  }
   const byDomain = new Map<string, number[]>(); let unmatched = 0; let mailboxes = 0
   for (const c of list) {
     const email = String(pick(c, ['email', 'email_address', 'address', 'name']) ?? '').toLowerCase(); const id = pick(c, ['id', 'campaign_id', 'campaignId'])
     if (!email.includes('@') || id === undefined) { unmatched++; continue }
-    const r = await fetch(`${BASE}/campaigns/${encodeURIComponent(String(id))}/get-health-score`, { method: 'PATCH', headers: h, cache: 'no-store' }).catch(() => null)
+    const r = await fetch(`${BASE}/campaigns/${encodeURIComponent(String(id))}/get-health-score-points`, { method: 'PATCH', headers: h, cache: 'no-store' }).catch(() => null)
     const j = r?.ok ? await r.json().catch(() => null) as Obj | null : null
     const score = Number(pick(j ?? {}, ['health_score', 'score', 'healthScore', 'points']) ?? pick((j?.data ?? {}) as Obj, ['health_score', 'score', 'healthScore', 'points']))
     if (!Number.isFinite(score)) { unmatched++; continue }
