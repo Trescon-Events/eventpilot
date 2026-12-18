@@ -5,6 +5,20 @@
 
 ---
 
+## Email Senders (Marketing module), Phase 1 built — 18 Dec 2026 — Claude Code with Madhu. NOT PUSHED
+
+Plan and decisions: `docs/build_suggestions/email-senders-phase1-plan.md` and `email-marketing.md` (§13t-13w). Branch `feat/email-senders`, worktree `~/EventPilot-email-senders`, 7 commits, never pushed (push only when Madhu says "push"; run `check:nav`, `check:keys`, CI after).
+
+**Live in production already:** SQL `supabase/email_senders_migration.sql` + `email_senders_seed.sql` APPLIED 17 Dec (11 tables, 2 tenants, 18 domains, 13 mailboxes). NOT yet applied: `supabase/email_senders_alert_recipients.sql` (makes Fouzan the only recipient of the two new alert types; asked Madhu, waiting).
+
+**Built (admin-only, Marketing > Email Senders at `/admin/marketing/email-senders`):** Overview; Domains + domain detail (hosting, DNS health out of 40, blocklists out of 25, derived setup checklist, events served); Mailboxes (+ password vault panel); Events (assign/retire a sender per event with a required reason, audit-logged, finished-event retire prompt); Alerts (open/resolved, plain-language fix steps); Warmup calendar; Capacity planner. Event workspace has an "Email senders" page. Daily job `.github/workflows/email-sender-checks.yml` (03:00 UTC) -> `/api/cron/email-sender-checks` -> DNS + blocklist checks -> `syncAlerts` (urgent email for NEW critical alerts, daily digest if anything is open). Libraries in `app/lib/email-senders/` (pure logic has unit tests: `npx tsx --test app/lib/email-senders/*.test.ts`, 20 pass).
+
+**Waiting on Madhu:** (1) go-ahead to push; (2) the vault stays OFF until `EMAIL_VAULT_KEY` (64 hex, `openssl rand -hex 32`) is added as a Railway variable (only on his say-so; registry entry `email-vault` already in credentials.ts); (3) apply the alert-recipients SQL; (4) slice 8 (Google Postmaster, Microsoft SNDS, Mailivery readings) is NOT built: needs an owner for the Postmaster/SNDS accounts and a check that Mailivery exposes an API; (5) cannot yet send real campaigns from the 13 mailboxes before 14 Jan 2027 (warmup started 17 Dec in Mailivery, 28 days).
+
+**Not yet seen in a browser:** none of the pages have been loaded (the dev server was never started); only typecheck, lint, nav/keys checks and unit tests ran. First real check results appear after the first push + 03:00 run, or via Check now.
+
+---
+
 ## Finance Portal rebuild — Release 1a IN PROGRESS (13 Dec 2026) — Claude Code with Madhu. NOT PUSHED
 
 PRD: `docs/build_suggestions/finance-portal.md`. Branch `feat/finance-portal`, worktree `~/EventPilot-finance` (other sessions run in the main checkout and `~/EventPilot-website`). Rule from Madhu (13 Dec, changed): Claude runs ALL the SQL itself (psql via the session pooler); no push to main until he says so; stop after 1a.
