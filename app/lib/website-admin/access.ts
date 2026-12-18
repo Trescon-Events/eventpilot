@@ -27,3 +27,6 @@ export async function websiteRole(session: TcsSession | null, eventId: string): 
 
 export const canApprove = (role: WebsiteRole | null) => role === 'admin' || role === 'approver'
 export const canManageAccess = (role: WebsiteRole | null) => role === 'admin'
+
+/* Code access (who may edit the site's GitHub repo): admins and this site's approvers. Lohith and Madhu use it; nobody needs to open GitHub. */
+export const canManageCodeAccess = (role: WebsiteRole | null) => role === 'admin' || role === 'approver'

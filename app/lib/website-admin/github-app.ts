@@ -1,7 +1,7 @@
 import { createSign } from 'crypto'
 
 /* GitHub App client for Website Admin: commits files to the DFS website repo (DIFC-Innovation-Hub-Events/dubaifintechsummit-web) as the "DFS Website Admin" app.
-   The app is installed on that ONE repository with Contents read/write + Metadata read, nothing else.
+   The app is installed on that ONE repository with Contents read/write + Metadata read, plus Administration read/write once an org owner approves it (needed only for the Code access tab: invite/remove collaborators).
    Env: GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_B64 (the .pem, base64 on one line). Never log these. */
 
 export const DFS_REPO = { owner: 'DIFC-Innovation-Hub-Events', repo: 'dubaifintechsummit-web' }
@@ -40,6 +40,9 @@ async function gh(path: string, init: RequestInit = {}) {
   const j = await res.json().catch(() => ({})) as Record<string, unknown>
   return { ok: res.ok, status: res.status, json: j }
 }
+
+/* Raw repo-scoped call for the code-access feature (collaborators/invitations); same app token as the content commits. */
+export const ghRepo = gh
 
 /* Reads a text file from the repo (null if it does not exist). */
 export async function readRepoFile(path: string, ref = 'main'): Promise<{ text: string; sha: string } | null> {
