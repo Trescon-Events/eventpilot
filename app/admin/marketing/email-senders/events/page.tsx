@@ -30,7 +30,7 @@ export default function EventsPage() {
           <Card padded key={e.id}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <Link href={`/admin/events/${e.id}/email-senders`} style={{ fontWeight: 700, color: 'var(--teal)' }}>{e.name}</Link>
-              <Badge color="grey">{e.status}</Badge>{e.event_date && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{e.event_date.slice(0, 10)}</span>}
+              <Badge color="grey">{e.status}</Badge>{e.start && <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{e.start.slice(0, 10)}</span>}
             </div>
             {ls.length === 0 ? <div style={{ fontSize: 13, color: 'var(--ink3)', marginTop: 4 }}>No senders assigned yet.</div> : ls.map(l => <LinkRow key={l.id} l={l} reg={reg} onEnd={L.end} />)}
           </Card>))}

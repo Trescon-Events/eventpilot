@@ -38,7 +38,7 @@ export const dnsColor = (score: number | undefined) => (score === undefined ? 'g
 export type LinkRole = 'closely' | 'hubspot_bulk' | 'transactional'
 export const ROLE_LABEL: Record<LinkRole, string> = { closely: 'Closely (LinkedIn + email outreach)', hubspot_bulk: 'HubSpot bulk campaigns', transactional: 'Transactional' }
 export type SenderLink = { id: string; event_id: string; domain_id: string | null; mailbox_id: string | null; role: LinkRole; status: string; reason: string | null; created_at: string }
-export type EventLite = { id: string; name: string; status: string; event_date: string | null; end_date: string | null }
+export type EventLite = { id: string; name: string; status: string; start: string | null }
 
 export type BlocklistCheck = {
   domain_id: string; checked_at: string; lists_checked: number | null; ok: boolean | null
