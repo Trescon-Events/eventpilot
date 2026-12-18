@@ -10,10 +10,21 @@ export const mailiveryStatus = () => getGlobalSecretStatus(MAILIVERY_SECRET_ID)
 export const saveMailiveryKey = (key: string, staffId: string) => setGlobalSecret(MAILIVERY_SECRET_ID, 'Mailivery API key (Email Senders)', key.trim(), staffId)
 
 /** Read-only call used to prove the key works and to learn the response shape. Returns the HTTP status and the names of the fields, never the key. */
-/** One page of mailboxes. The API needs page and per_page (max 100); the list is in `data`, paging in `meta`. */
-async function listPage(h: Record<string, string>, page: number): Promise<{ res: Response | null; body: unknown }> {
-  const res = await fetch(`${BASE}/campaigns?page=${page}&per_page=100`, { headers: h, cache: 'no-store' }).catch(() => null)
-  return { res, body: res?.ok ? await res.json().catch(() => null) as unknown : res ? await res.json().catch(() => null) as unknown : null }
+/** One page of mailboxes. The docs say page/per_page (max 100) and a Content-Type header; the first shape that Mailivery accepts wins, and the shape used is reported. */
+async function listPage(h: Record<string, string>, page: number): Promise<{ res: Response | null; body: unknown; shape: string }> {
+  const shapes: { name: string; qs: string; headers: Record<string, string> }[] = [
+    { name: 'page+per_page+content-type', qs: `?page=${page}&per_page=100`, headers: { ...h, 'Content-Type': 'application/json' } },
+    { name: 'page+per_page', qs: `?page=${page}&per_page=100`, headers: h },
+    { name: 'plain', qs: page === 1 ? '' : `?page=${page}`, headers: { ...h, 'Content-Type': 'application/json' } },
+  ]
+  let last: { res: Response | null; body: unknown; shape: string } = { res: null, body: null, shape: '' }
+  for (const sh of shapes) {
+    const res = await fetch(`${BASE}/campaigns${sh.qs}`, { headers: sh.headers, cache: 'no-store' }).catch(() => null)
+    const body = res ? await res.json().catch(() => null) as unknown : null
+    last = { res, body, shape: sh.name }
+    if (!res || res.ok || res.status === 401) break   // only a 400 is worth retrying with a different shape
+  }
+  return last
 }
 
 /** Mailivery's own error text (short, never contains our key) so a 400 says what it wants. */
@@ -26,12 +37,12 @@ function errText(body: unknown): string {
 export async function testMailivery(): Promise<{ ok: boolean; status: number; message: string; fields?: string[]; count?: number }> {
   const key = await getGlobalSecret(MAILIVERY_SECRET_ID)
   if (!key) return { ok: false, status: 0, message: 'No Mailivery key is saved yet.' }
-  const { res, body } = await listPage({ Authorization: `Bearer ${key}`, Accept: 'application/json' }, 1)
+  const { res, body, shape } = await listPage({ Authorization: `Bearer ${key}`, Accept: 'application/json' }, 1)
   if (!res) return { ok: false, status: 0, message: 'Could not reach Mailivery.' }
-  if (!res.ok) return { ok: false, status: res.status, message: res.status === 401 ? 'Mailivery rejected the key.' : `Mailivery answered ${res.status}${errText(body) ? `: ${errText(body)}` : '.'}` }
+  if (!res.ok) return { ok: false, status: res.status, message: res.status === 401 ? 'Mailivery rejected the key.' : `Mailivery answered ${res.status}${errText(body) ? `: ${errText(body)}` : '.'} (tried every request shape; last: ${shape})` }
   const list = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown })?.data) ? (body as { data: unknown[] }).data : null
   const first = (list?.[0] ?? body) as Record<string, unknown> | null
-  return { ok: true, status: res.status, message: list ? `Connected. Mailivery returned ${list.length} mailbox${list.length === 1 ? '' : 'es'}.` : 'Connected, but the response was not a list.', fields: first && typeof first === 'object' ? Object.keys(first).slice(0, 40) : [], count: list?.length }
+  return { ok: true, status: res.status, message: list ? `Connected. Mailivery returned ${list.length} mailbox${list.length === 1 ? '' : 'es'} (request shape: ${shape}).` : 'Connected, but the response was not a list.', fields: first && typeof first === 'object' ? Object.keys(first).slice(0, 40) : [], count: list?.length }
 }
 
 /* Daily pull: each mailbox's Mailivery health score, averaged per domain and stored as a reading (source 'mailivery', metric 'health_score').
