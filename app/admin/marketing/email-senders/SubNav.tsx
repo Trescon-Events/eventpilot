@@ -10,6 +10,7 @@ const TABS = [
   { href: '/admin/marketing/email-senders/warmup', label: 'Warmup' },
   { href: '/admin/marketing/email-senders/capacity', label: 'Capacity' },
   { href: '/admin/marketing/email-senders/alerts', label: 'Alerts' },
+  { href: '/admin/marketing/email-senders/changes', label: 'Changes' },
 ]
 export default function SubNav() {
   const path = usePathname()

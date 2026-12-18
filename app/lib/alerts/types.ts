@@ -8,6 +8,7 @@ export const ALERT_TYPES: AlertType[] = [
   { key: 'hubspot_sync_gap', label: 'HubSpot form not syncing', description: 'A HubSpot form submission has not reached EventPilot for 30+ minutes, or a form\'s HubSpot workflow was switched off or lost its re-enrollment setting.' },
   { key: 'email_sender_critical', label: 'Email sender: urgent problem', description: 'A sending domain is on a blocklist, has lost its SPF/DMARC protection, or is about to expire. Sent once when the problem appears. Fix steps are in the message.' },
   { key: 'email_sender_digest', label: 'Email sender: daily digest', description: 'One daily email listing every open email-sender problem and how many domains and mailboxes are healthy. Not sent on days with nothing open.' },
+  { key: 'email_sender_change', label: 'Email sender: change needs approval', description: 'Someone proposed a change to a sending domain or Microsoft setting (for example a DNS record) and another admin has to approve or reject it. The proposer cannot approve their own change.' },
 ]
 
 export const alertTypeByKey = (key: string): AlertType | undefined => ALERT_TYPES.find(t => t.key === key)

@@ -1326,6 +1326,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'admin_only' },
     },
     {
+      key: 'email-senders-changes', label: 'Email Sender Changes',
+      description: 'Propose a DNS or Microsoft-setting change for a sending domain; a different admin approves it before anyone makes it.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/changes',
+      breadcrumbPattern: '/admin/marketing/email-senders/changes', breadcrumbParent: 'email-senders',
+      access: { kind: 'admin_only' },
+    },
+    {
       key: 'event-email-senders', label: 'Email senders',
       description: 'The domains and mailboxes that send email for this event, their readiness, and the mail health of the domains involved.',
       icon: I.message, color: '#0291DB',
