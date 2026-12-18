@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { Tenant, Domain, Mailbox, DnsCheck, BlocklistCheck } from './types'
 
-export type Registry = { tenants: Tenant[]; domains: Domain[]; mailboxes: Mailbox[]; checks: Record<string, DnsCheck>; blocklists: Record<string, BlocklistCheck> }
+export type Registry = { tenants: Tenant[]; domains: Domain[]; mailboxes: Mailbox[]; checks: Record<string, DnsCheck>; blocklists: Record<string, BlocklistCheck>; openAlerts: { total: number; critical: number } }
 export function useRegistry() {
   const [data, setData] = useState<Registry | null>(null)
   const [err, setErr] = useState('')

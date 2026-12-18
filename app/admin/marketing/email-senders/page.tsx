@@ -34,6 +34,10 @@ export default function EmailSendersOverview() {
           <div style={{ fontWeight: 700, marginBottom: 6 }}>DNS health</div>
           {scores.length === 0 ? <div>No checks yet. The first daily check runs overnight, or press Check now on a domain.</div> : weak.length === 0 ? <div>All {scores.length} checked domains score 36/40 or better.</div> : <div>{weak.length} domain(s) below 36/40: {weak.map(d => <Link key={d.id} href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ color: 'var(--teal)', marginRight: 8 }}>{d.domain} ({data.checks[d.id].score})</Link>)}</div>}
         </Card>
+        <Card padded color={data.openAlerts.critical ? 'red' : undefined}>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Alerts</div>
+          {data.openAlerts.total === 0 ? <div>No open problems.</div> : <div><b>{data.openAlerts.total}</b> open{data.openAlerts.critical ? `, ${data.openAlerts.critical} urgent` : ''}. <Link href="/admin/marketing/email-senders/alerts" style={{ color: 'var(--teal)' }}>See what to do →</Link></div>}
+        </Card>
         <Card padded color={listedDoms.length ? 'red' : undefined}>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>Blocklists</div>
           {Object.keys(data.blocklists).length === 0 ? <div>No checks yet.</div> : listedDoms.length === 0 ? <div>No checked domain is on a blocklist.</div> : <div>Listed: {listedDoms.map(d => <Link key={d.id} href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ color: 'crimson', marginRight: 8, fontWeight: 700 }}>{d.domain}</Link>)}. Stop sending from these until delisted.</div>}

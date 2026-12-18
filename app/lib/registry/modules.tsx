@@ -1302,6 +1302,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'admin_only' },
     },
     {
+      key: 'email-senders-alerts', label: 'Email Sender Alerts',
+      description: 'Open and resolved problems with sending domains and mailboxes, each with plain-language fix steps.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/alerts',
+      breadcrumbPattern: '/admin/marketing/email-senders/alerts', breadcrumbParent: 'email-senders',
+      access: { kind: 'admin_only' },
+    },
+    {
       key: 'event-email-senders', label: 'Email senders',
       description: 'The domains and mailboxes that send email for this event, their readiness, and the mail health of the domains involved.',
       icon: I.message, color: '#0291DB',

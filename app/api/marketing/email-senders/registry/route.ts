@@ -18,7 +18,8 @@ export async function GET(req: NextRequest) {
   const bl = await supabaseAdmin.from('email_blocklist_checks').select('*').order('checked_at', { ascending: false }).limit(400)
   const blocklists: Record<string, unknown> = {}
   for (const row of bl.data ?? []) if (!blocklists[row.domain_id]) blocklists[row.domain_id] = row
+  const al = await supabaseAdmin.from('email_alerts').select('id, severity').is('resolved_at', null)
   const error = t.error ?? d.error ?? m.error
   if (error) return NextResponse.json({ error: 'Could not load the registry. Has the Email Senders migration been applied?' }, { status: 500 })
-  return NextResponse.json({ tenants: t.data ?? [], domains: d.data ?? [], mailboxes: m.data ?? [], checks: latest, blocklists })
+  return NextResponse.json({ tenants: t.data ?? [], domains: d.data ?? [], mailboxes: m.data ?? [], checks: latest, blocklists, openAlerts: { total: al.data?.length ?? 0, critical: (al.data ?? []).filter(a => a.severity === 'critical').length } })
 }
