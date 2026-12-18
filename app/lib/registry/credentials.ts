@@ -275,7 +275,7 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'github-app-dfs-website-admin', platform: 'GitHub App — DFS Website Admin (DIFC org)', group: 'Source control & CI',
-    what: 'GitHub App dfs-website-admin (App ID 6166043, installation 191628245) in org DIFC-Innovation-Hub-Events. Installed ONLY on dubaifintechsummit-site, Contents read/write + Metadata read, webhook off. EventPilot Website Admin uses it to commit website-admin-overrides.json (an approved change); a GitHub Action then applies it to the site.',
+    what: 'GitHub App dfs-website-admin (App ID 6166043, installation 191628245) in org DIFC-Innovation-Hub-Events. Installed ONLY on dubaifintechsummit-web (the rebuilt Astro site; the old dubaifintechsummit-site repo is retired), Contents read/write + Metadata read, webhook off. EventPilot Website Admin uses it to commit website-admin-overrides.json (an approved change); a GitHub Action then applies it to the site.',
     vars: ['GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_PRIVATE_KEY_B64'], stores: ['railway'],
     alsoSet: 'Also set in .env.local for local dev. NOT yet set on Railway (publish stays off until it is).',
     consoleUrl: 'https://github.com/organizations/DIFC-Innovation-Hub-Events/settings/apps/dfs-website-admin/credentials',

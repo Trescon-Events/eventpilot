@@ -1,10 +1,10 @@
 import { createSign } from 'crypto'
 
-/* GitHub App client for Website Admin: commits files to the DFS website repo (DIFC-Innovation-Hub-Events/dubaifintechsummit-site) as the "DFS Website Admin" app.
+/* GitHub App client for Website Admin: commits files to the DFS website repo (DIFC-Innovation-Hub-Events/dubaifintechsummit-web) as the "DFS Website Admin" app.
    The app is installed on that ONE repository with Contents read/write + Metadata read, nothing else.
    Env: GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_B64 (the .pem, base64 on one line). Never log these. */
 
-export const DFS_REPO = { owner: 'DIFC-Innovation-Hub-Events', repo: 'dubaifintechsummit-site' }
+export const DFS_REPO = { owner: 'DIFC-Innovation-Hub-Events', repo: 'dubaifintechsummit-web' }
 const API = 'https://api.github.com'
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
 
