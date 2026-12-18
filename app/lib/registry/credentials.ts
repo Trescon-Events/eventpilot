@@ -90,6 +90,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'none',
   },
   {
+    id: 'email-vault', platform: 'Email Senders password vault key', group: 'Hosting & database',
+    what: 'Encrypts mailbox passwords stored in the Email Senders vault (AES-256-GCM). The vault stays off until this is set. Separate from the OAuth key on purpose.',
+    vars: ['EMAIL_VAULT_KEY'], stores: ['railway'],
+    consoleUrl: 'https://railway.com/project/26f95192-091d-48d0-a4f9-f8cc4549b8a4',
+    login: 'webadmin@tresconglobal.com',
+    rotate: 'Do NOT just change it: every saved mailbox password becomes unreadable. Re-save the passwords after changing, or add a re-encrypt step first.',
+    mode: 'none',
+  },
+  {
     id: 'oauth-encryption', platform: 'Token encryption key', group: 'Hosting & database',
     what: 'Encrypts saved OAuth tokens and global secrets in the database (AES-256-GCM).',
     vars: ['OAUTH_TOKEN_ENCRYPTION_KEY'], stores: ['railway'],
