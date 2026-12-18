@@ -15,6 +15,7 @@ async function listPage(h: Record<string, string>, page: number): Promise<{ res:
   const shapes: { name: string; qs: string; headers: Record<string, string> }[] = [
     { name: 'page+per_page+content-type', qs: `?page=${page}&per_page=100`, headers: { ...h, 'Content-Type': 'application/json' } },
     { name: 'page+per_page', qs: `?page=${page}&per_page=100`, headers: h },
+    { name: 'all-params', qs: `?page=${page}&per_page=100&sort_column=created_at&sort_direction=asc&include_connection_details=false&owner_details=false`, headers: { ...h, 'X-Request-ID': `ep-${Date.now()}` } },
     { name: 'plain', qs: page === 1 ? '' : `?page=${page}`, headers: { ...h, 'Content-Type': 'application/json' } },
   ]
   let last: { res: Response | null; body: unknown; shape: string } = { res: null, body: null, shape: '' }
@@ -37,12 +38,13 @@ function errText(body: unknown): string {
 export async function testMailivery(): Promise<{ ok: boolean; status: number; message: string; fields?: string[]; count?: number }> {
   const key = await getGlobalSecret(MAILIVERY_SECRET_ID)
   if (!key) return { ok: false, status: 0, message: 'No Mailivery key is saved yet.' }
+  const probe = await fetch(`${BASE}/account/limits`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, cache: 'no-store' }).then(async r => { const j = await r.json().catch(() => null) as { message?: unknown; data?: { email_per_day?: { total?: unknown; used?: unknown } } } | null; return r.ok ? `account limits OK (${j?.data?.email_per_day?.used ?? '?'} of ${j?.data?.email_per_day?.total ?? '?'} emails a day allocated)` : `account limits ${r.status}${typeof j?.message === 'string' ? `: ${j.message.slice(0, 120)}` : ''}` }).catch(() => 'account limits unreachable')
   const { res, body, shape } = await listPage({ Authorization: `Bearer ${key}`, Accept: 'application/json' }, 1)
   if (!res) return { ok: false, status: 0, message: 'Could not reach Mailivery.' }
-  if (!res.ok) return { ok: false, status: res.status, message: res.status === 401 ? 'Mailivery rejected the key.' : `Mailivery answered ${res.status}${errText(body) ? `: ${errText(body)}` : '.'} (tried every request shape; last: ${shape})` }
+  if (!res.ok) return { ok: false, status: res.status, message: res.status === 401 ? 'Mailivery rejected the key.' : `Mailivery answered ${res.status}${errText(body) ? `: ${errText(body)}` : '.'} (tried every request shape; last: ${shape}). Other check: ${probe}.` }
   const list = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown })?.data) ? (body as { data: unknown[] }).data : null
   const first = (list?.[0] ?? body) as Record<string, unknown> | null
-  return { ok: true, status: res.status, message: list ? `Connected. Mailivery returned ${list.length} mailbox${list.length === 1 ? '' : 'es'} (request shape: ${shape}).` : 'Connected, but the response was not a list.', fields: first && typeof first === 'object' ? Object.keys(first).slice(0, 40) : [], count: list?.length }
+  return { ok: true, status: res.status, message: list ? `Connected. Mailivery returned ${list.length} mailbox${list.length === 1 ? '' : 'es'} (request shape: ${shape}). Other check: ${probe}.` : 'Connected, but the response was not a list.', fields: first && typeof first === 'object' ? Object.keys(first).slice(0, 40) : [], count: list?.length }
 }
 
 /* Daily pull: each mailbox's Mailivery health score, averaged per domain and stored as a reading (source 'mailivery', metric 'health_score').
