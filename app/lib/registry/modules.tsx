@@ -1268,14 +1268,23 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
     },
     {
+      key: 'marketing', label: 'Marketing',
+      description: 'The Marketing workspace: email sending domains and mailboxes, health, warmup and approvals.',
+      icon: I.message, color: '#0291DB',
+      href: '/dashboard/marketing',
+      breadcrumbPattern: '/dashboard/marketing', breadcrumbParent: 'admin',
+      access: { kind: 'admin_only' },
+      sidebar: { section: 'home', order: 9.7 },
+    },
+    {
       key: 'email-senders', label: 'Email Senders',
       description: 'Every domain and mailbox we send email from: where it is hosted, what it is for, warmup progress and send-ready dates. Admin-only; health checks and event mapping follow.',
       icon: I.message, color: '#0291DB',
       href: '/admin/marketing/email-senders',
-      breadcrumbPattern: '/admin/marketing/email-senders', breadcrumbParent: 'admin',
+      breadcrumbPattern: '/admin/marketing/email-senders', breadcrumbParent: 'marketing',
       // Real gate: email-senders/layout.tsx (platform admins only in Phase 1).
       access: { kind: 'admin_only' },
-      sidebar: { section: 'home', order: 9.7 },
+      // (reached through the Marketing hub, not listed in the sidebar itself)
     },
     {
       key: 'email-senders-domains', label: 'Email Domains',
