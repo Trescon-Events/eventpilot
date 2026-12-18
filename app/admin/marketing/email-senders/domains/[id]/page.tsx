@@ -4,6 +4,7 @@ import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useLinks } from '@/app/lib/email-senders/useLinks'
 import { AssignCard, LinkRow } from '../../LinkParts'
+import { setupChecklist } from '@/app/lib/email-senders/planning'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo, dnsColor, type Finding } from '@/app/lib/email-senders/types'
 
@@ -54,6 +55,10 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 <div style={{ flex: 1, fontWeight: 600 }}>{m.address}</div><div style={{ color: 'var(--ink3)' }}>{m.person}</div>
                 <Badge color={w.status === 'Ready' ? 'teal' : 'amber'}>{w.status}{w.day ? ` · day ${w.day}/${m.warmup_days}` : ''}</Badge>
               </div>) })}
+          </Card>
+          <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Setup checklist</div>
+            {setupChecklist(d, boxes, chk, bl).map(c => <div key={c.label} style={{ fontSize: 13, padding: '2px 0' }}>{c.done === null ? '⏳' : c.done ? '✅' : '⬜'} {c.label}{c.done === false && c.hint ? <span style={{ color: 'var(--ink3)' }}> — {c.hint}</span> : null}{c.done === null ? <span style={{ color: 'var(--ink3)' }}> — not checked yet</span> : null}</div>)}
           </Card>
           <Card padded>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6 }}>

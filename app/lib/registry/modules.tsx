@@ -1310,6 +1310,22 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'admin_only' },
     },
     {
+      key: 'email-senders-warmup', label: 'Email Warmup Calendar',
+      description: 'Warmup progress and send-ready date for each mailbox.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/warmup',
+      breadcrumbPattern: '/admin/marketing/email-senders/warmup', breadcrumbParent: 'email-senders',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'email-senders-capacity', label: 'Email Capacity Planner',
+      description: 'How many emails a day we can safely send, week by week, as mailboxes finish warming up.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/capacity',
+      breadcrumbPattern: '/admin/marketing/email-senders/capacity', breadcrumbParent: 'email-senders',
+      access: { kind: 'admin_only' },
+    },
+    {
       key: 'event-email-senders', label: 'Email senders',
       description: 'The domains and mailboxes that send email for this event, their readiness, and the mail health of the domains involved.',
       icon: I.message, color: '#0291DB',
