@@ -31,7 +31,9 @@ on conflict (domain) do nothing;
 
 insert into email_domains (domain, kind, audience, purpose, tenant_id, dns_editor, lifecycle, notes) values
   ('dubaifintechsummit.com', 'main_event', 'none', 'Main Dubai FinTech Summit event domain (DIFC-owned).', null, 'difc', 'active', 'Carries Amazon SES records. Check Google Postmaster reputation before any HubSpot bulk send.'),
-  ('worldaishow.com',        'main_event', 'none', 'Main World AI Show domain.', null, 'us', 'active', null)
+  ('worldaishow.com',        'main_event', 'none', 'Main World AI Show domain.', null, 'us', 'active', null),
+  ('aiinfranext.com',        'main_event', 'none', 'Main AI InfraNext event domain.', null, 'us', 'active', 'Verified in Google Postmaster (digital@) 15 Dec 2026.'),
+  ('worldfintechshow.com',   'main_event', 'none', 'Main World FinTech Show domain.', null, 'us', 'active', 'Verified in Google Postmaster (digital@) 15 Dec 2026.')
 on conflict (domain) do nothing;
 
 insert into email_domains (domain, kind, audience, purpose, tenant_id, dns_editor, lifecycle, notes)

@@ -4,6 +4,9 @@ import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useLinks } from '@/app/lib/email-senders/useLinks'
 import { AssignCard, LinkRow } from '../../LinkParts'
+import EditForm, { DOMAIN_FIELDS } from '../../EditForm'
+import HistoryCard from '../../HistoryCard'
+import { overallScore, scoreColor } from '@/app/lib/email-senders/score'
 import { setupChecklist } from '@/app/lib/email-senders/planning'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { KIND_LABEL, AUDIENCE_LABEL, LIFECYCLE_LABEL, warmupInfo, dnsColor, type Finding } from '@/app/lib/email-senders/types'
@@ -15,6 +18,8 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
   const L = useLinks()
   const d = data?.domains.find(x => x.id === id)
   const tenant = data?.tenants.find(t => t.id === d?.tenant_id)
+  const bump = 0
+  const [rating, setRating] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const chk = data?.checks[id]
@@ -22,6 +27,12 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
     setBusy(true); setMsg('')
     const r = await fetch('/api/marketing/email-senders/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domainId: id }) }).then(x => x.json()).catch(() => ({ error: 'Check failed.' }))
     if (r.error) { setMsg(r.error); setBusy(false) } else window.location.reload()
+  }
+  const overall = d && data ? overallScore(d, chk, data.blocklists[id], data.readings[id] ?? []) : null
+  async function api(method: string, url: string, body: object): Promise<string | null> {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json()).catch(() => ({ error: 'Failed.' }))
+    if (r.error) return r.error
+    window.location.reload(); return null
   }
   const dot = (l: Finding['level']) => (l === 'ok' ? '✅' : l === 'warn' ? '⚠️' : '❌')
   const bl = data?.blocklists[id]
@@ -55,6 +66,23 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 <div style={{ flex: 1, fontWeight: 600 }}>{m.address}</div><div style={{ color: 'var(--ink3)' }}>{m.person}</div>
                 <Badge color={w.status === 'Ready' ? 'teal' : 'amber'}>{w.status}{w.day ? ` · day ${w.day}/${m.warmup_days}` : ''}</Badge>
               </div>) })}
+          </Card>
+          {overall && <Card padded>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <div style={{ fontWeight: 700 }}>Health score</div>
+              {overall.basis === 'no checks yet' ? <Badge color="grey">not scored yet</Badge> : <Badge color={scoreColor(overall.score)}>{overall.score}/100</Badge>}
+              <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{overall.basis === 'no reputation data yet' ? 'Scored out of the 80 points we can measure; reputation data appears once the domain sends real volume.' : overall.basis === 'complete' ? '' : ''}</span>
+            </div>
+            {overall.reasons.length === 0 ? <div style={{ fontSize: 13, marginTop: 4 }}>Nothing is costing points.</div> : overall.reasons.map((r, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>• {r}</div>)}
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center', fontSize: 13 }}>
+              <span>Google Postmaster rating:</span>
+              <select style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border, #d1d5db)' }} value={rating} onChange={e => setRating(e.target.value)}><option value="">choose…</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="bad">Bad</option></select>
+              <Button variant="ghost" disabled={!rating} onClick={() => api('POST', '/api/marketing/email-senders/readings', { domain_id: id, rating, reason: 'Read from Google Postmaster' })}>Record</Button>
+            </div>
+          </Card>}
+          <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Edit details</div>
+            <EditForm fields={DOMAIN_FIELDS(data?.tenants ?? [])} initial={d as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => api('PATCH', `/api/marketing/email-senders/domains/${id}`, b)} />
           </Card>
           <Card padded>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>Setup checklist</div>
@@ -91,8 +119,9 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 {p.f.map((x, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>{dot(x.level)} {x.text}{x.fix && <div style={{ marginLeft: 22, color: 'var(--ink3)' }}>Fix: {x.fix}</div>}</div>)}
                 {p.found && <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4, wordBreak: 'break-all' }}>Found: {p.found}</div>}
               </div>))}
-            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Reputation and domain hygiene (the other 35 points) arrive in later slices. Change history will also appear here.</div>
+            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>The health score above combines these checks with reputation and record-keeping.</div>
           </Card>
+          <HistoryCard ids={[id, ...boxes.map(m => m.id)]} bump={bump} />
         </>)}
       </div>
     </div>

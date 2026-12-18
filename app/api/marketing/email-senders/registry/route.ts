@@ -19,7 +19,10 @@ export async function GET(req: NextRequest) {
   const blocklists: Record<string, unknown> = {}
   for (const row of bl.data ?? []) if (!blocklists[row.domain_id]) blocklists[row.domain_id] = row
   const al = await supabaseAdmin.from('email_alerts').select('id, severity').is('resolved_at', null)
+  const rd = await supabaseAdmin.from('email_reputation_readings').select('domain_id, source, metric, value, read_at').order('read_at', { ascending: false }).limit(600)
+  const readings: Record<string, unknown[]> = {}
+  for (const r of rd.data ?? []) { const a = (readings[r.domain_id] ??= []); if (a.length < 6) a.push(r) }
   const error = t.error ?? d.error ?? m.error
   if (error) return NextResponse.json({ error: 'Could not load the registry. Has the Email Senders migration been applied?' }, { status: 500 })
-  return NextResponse.json({ tenants: t.data ?? [], domains: d.data ?? [], mailboxes: m.data ?? [], checks: latest, blocklists, openAlerts: { total: al.data?.length ?? 0, critical: (al.data ?? []).filter(a => a.severity === 'critical').length } })
+  return NextResponse.json({ tenants: t.data ?? [], domains: d.data ?? [], mailboxes: m.data ?? [], checks: latest, blocklists, readings, openAlerts: { total: al.data?.length ?? 0, critical: (al.data ?? []).filter(a => a.severity === 'critical').length } })
 }

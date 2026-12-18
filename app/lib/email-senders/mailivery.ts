@@ -1,3 +1,4 @@
+import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGlobalSecret, getGlobalSecretStatus, setGlobalSecret } from '@/app/lib/integrations/global-secrets'
 
 /* Mailivery connection. The API key is stored encrypted in the database (global_integration_secrets), typed in by an admin on the Email Senders overview; it is never put in an env var or shown again.
@@ -19,4 +20,32 @@ export async function testMailivery(): Promise<{ ok: boolean; status: number; me
   const list = Array.isArray(body) ? body : Array.isArray((body as { data?: unknown })?.data) ? (body as { data: unknown[] }).data : null
   const first = (list?.[0] ?? body) as Record<string, unknown> | null
   return { ok: true, status: res.status, message: list ? `Connected. Mailivery returned ${list.length} mailbox${list.length === 1 ? '' : 'es'}.` : 'Connected, but the response was not a list.', fields: first && typeof first === 'object' ? Object.keys(first).slice(0, 40) : [], count: list?.length }
+}
+
+/* Daily pull: each mailbox's Mailivery health score, averaged per domain and stored as a reading (source 'mailivery', metric 'health_score').
+   The response field names are matched loosely because the exact shape was only confirmed from the docs index; anything that does not match is skipped and reported, never thrown, so a change on Mailivery's side cannot break the daily job. */
+type Obj = Record<string, unknown>
+const pick = (o: Obj, keys: string[]) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k]; return undefined }
+export async function syncMailivery(): Promise<{ skipped?: string; domains: number; mailboxes: number; unmatched: number }> {
+  const key = await getGlobalSecret(MAILIVERY_SECRET_ID)
+  if (!key) return { skipped: 'No Mailivery key saved.', domains: 0, mailboxes: 0, unmatched: 0 }
+  const h = { Authorization: `Bearer ${key}`, Accept: 'application/json' }
+  const res = await fetch(`${BASE}/campaigns`, { headers: h, cache: 'no-store' }).catch(() => null)
+  if (!res?.ok) return { skipped: `Mailivery list call failed (${res?.status ?? 'no answer'}).`, domains: 0, mailboxes: 0, unmatched: 0 }
+  const body = await res.json().catch(() => null) as unknown
+  const list = (Array.isArray(body) ? body : Array.isArray((body as Obj)?.data) ? (body as { data: unknown[] }).data : []) as Obj[]
+  const byDomain = new Map<string, number[]>(); let unmatched = 0; let mailboxes = 0
+  for (const c of list) {
+    const email = String(pick(c, ['email', 'email_address', 'address', 'name']) ?? '').toLowerCase(); const id = pick(c, ['id', 'campaign_id', 'campaignId'])
+    if (!email.includes('@') || id === undefined) { unmatched++; continue }
+    const r = await fetch(`${BASE}/campaigns/${encodeURIComponent(String(id))}/get-health-score`, { method: 'PATCH', headers: h, cache: 'no-store' }).catch(() => null)
+    const j = r?.ok ? await r.json().catch(() => null) as Obj | null : null
+    const score = Number(pick(j ?? {}, ['health_score', 'score', 'healthScore', 'points']) ?? pick((j?.data ?? {}) as Obj, ['health_score', 'score', 'healthScore', 'points']))
+    if (!Number.isFinite(score)) { unmatched++; continue }
+    const dom = email.split('@')[1]; byDomain.set(dom, [...(byDomain.get(dom) ?? []), score]); mailboxes++
+  }
+  const { data: doms } = await supabaseAdmin.from('email_domains').select('id, domain').in('domain', [...byDomain.keys()])
+  const rows = (doms ?? []).map(d => { const v = byDomain.get(d.domain)!; return { domain_id: d.id, source: 'mailivery', metric: 'health_score', value: String(Math.round(v.reduce((a, b) => a + b, 0) / v.length)) } })
+  if (rows.length) await supabaseAdmin.from('email_reputation_readings').insert(rows)
+  return { domains: rows.length, mailboxes, unmatched }
 }

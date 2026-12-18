@@ -4,6 +4,7 @@ import { Card, Badge, StatCard } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import MailiveryPanel from './MailiveryPanel'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
+import { overallScore, scoreColor } from '@/app/lib/email-senders/score'
 import { warmupInfo, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
 
 /* Email Senders overview: what we send from, how many mailboxes are warming or ready, licences and daily capacity. Read-only in Phase 1; health scores and alerts arrive with the DNS checker. */
@@ -18,6 +19,8 @@ export default function EmailSendersOverview() {
   const earliest = boxes.map(b => b.w.sendReady).filter(Boolean).sort()[0]
   const scores = Object.values(data.checks).map(c => c.score)
   const weak = data.domains.filter(d => data.checks[d.id] && data.checks[d.id].score < 36)
+  const scored = data.domains.map(d => ({ d, o: overallScore(d, data.checks[d.id], data.blocklists[d.id], data.readings[d.id] ?? []) })).filter(x => x.o.basis !== 'no checks yet' && x.d.lifecycle !== 'retired')
+  const lowest = [...scored].sort((a, b) => a.o.score - b.o.score).slice(0, 3)
   const listedDoms = data.domains.filter(d => data.blocklists[d.id]?.ok === false)
   const cap = (aud: string) => boxes.filter(b => b.m.audience === aud).reduce((s, b) => s + (b.m.daily_limit ?? 0), 0)
   return (
@@ -31,6 +34,10 @@ export default function EmailSendersOverview() {
         <StatCard color="purple"><div style={{ fontSize: 26, fontWeight: 800 }}>{outreach ? `${outreach.licences_used}/${outreach.licences_total}` : '—'}</div><div>Outreach licences used</div></StatCard>
       </div>
       <div style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
+        <Card padded>
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>Domain health scores</div>
+          {scored.length === 0 ? <div>No scores yet. They appear after the first daily check.</div> : <div>Lowest: {lowest.map(x => <Link key={x.d.id} href={`/admin/marketing/email-senders/domains/${x.d.id}`} style={{ marginRight: 12, color: 'var(--teal)' }}>{x.d.domain} <Badge color={scoreColor(x.o.score)}>{x.o.score}</Badge></Link>)}</div>}
+        </Card>
         <Card padded>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>DNS health</div>
           {scores.length === 0 ? <div>No checks yet. The first daily check runs overnight, or press Check now on a domain.</div> : weak.length === 0 ? <div>All {scores.length} checked domains score 36/40 or better.</div> : <div>{weak.length} domain(s) below 36/40: {weak.map(d => <Link key={d.id} href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ color: 'var(--teal)', marginRight: 8 }}>{d.domain} ({data.checks[d.id].score})</Link>)}</div>}
