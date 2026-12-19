@@ -10,6 +10,8 @@ const TABS: { href: string; label: string; exact?: boolean }[] = [
   { href: '/admin/marketing/email-senders/events', label: 'Events' },
   { href: '/admin/marketing/email-senders/warmup', label: 'Warmup' },
   { href: '/admin/marketing/email-senders/capacity', label: 'Capacity' },
+  { href: '/admin/marketing/email-senders/renewals', label: 'Renewals' },
+  { href: '/admin/marketing/email-senders/licences', label: 'Licences' },
   { href: '/admin/marketing/email-senders/alerts', label: 'Alerts' },
   { href: '/admin/marketing/email-senders/changes', label: 'Changes' },
 ]

@@ -1335,6 +1335,22 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
+      key: 'email-senders-renewals', label: 'Domain Renewals',
+      description: 'When each sending domain expires, whether it auto-renews, and which ones nothing uses.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/renewals',
+      breadcrumbPattern: '/admin/marketing/email-senders/renewals', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
+      key: 'email-senders-licences', label: 'Email Licences',
+      description: 'Microsoft 365 licences in use and spare, per tenant.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/licences',
+      breadcrumbPattern: '/admin/marketing/email-senders/licences', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
       key: 'email-senders-settings', label: 'Email Sender Settings',
       description: 'Who can use Email Senders (user and admin tiers).',
       icon: I.message, color: '#0291DB',

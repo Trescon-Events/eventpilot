@@ -1,0 +1,60 @@
+import { supabaseAdmin } from '@/app/lib/supabase'
+import { getGlobalSecret, getGlobalSecretStatus, setGlobalSecret } from '@/app/lib/integrations/global-secrets'
+
+/* GoDaddy connection (read-only). A Personal Access Token with ONLY the domains.domain:read scope is pasted once by an admin; it is stored encrypted in the
+   database (global_integration_secrets), never in an env var or shown again. The daily job reads the account's domain list (expiry, auto-renew, lock, privacy)
+   and records it against our registry; domains in the account but not in our registry are reported. Nothing here can change anything at GoDaddy. */
+export const GODADDY_SECRET_ID = 'godaddy_pat'
+const BASE = 'https://api.godaddy.com'
+export const godaddyStatus = () => getGlobalSecretStatus(GODADDY_SECRET_ID)
+export const saveGodaddyToken = (t: string, staffId: string) => setGlobalSecret(GODADDY_SECRET_ID, 'GoDaddy read-only token (Email Senders)', t.trim(), staffId)
+
+export type GdDomain = { domain: string; status: string | null; expiry: string | null; autoRenew: boolean | null; privacy: boolean | null; locked: boolean | null; nameservers: string[] }
+type Item = { domain?: string; status?: string; expiresAt?: string; autoRenew?: boolean; privacy?: boolean; transferLock?: boolean; nameServers?: string[] }
+export function parseGodaddyItems(items: Item[]): GdDomain[] {
+  return items.filter(i => typeof i.domain === 'string').map(i => ({ domain: i.domain!.toLowerCase(), status: i.status ?? null, expiry: i.expiresAt && /^\d{4}-\d{2}-\d{2}/.test(i.expiresAt) ? i.expiresAt.slice(0, 10) : null, autoRenew: typeof i.autoRenew === 'boolean' ? i.autoRenew : null, privacy: typeof i.privacy === 'boolean' ? i.privacy : null, locked: typeof i.transferLock === 'boolean' ? i.transferLock : null, nameservers: i.nameServers ?? [] }))
+}
+
+export async function listGodaddyDomains(): Promise<{ ok: true; domains: GdDomain[] } | { ok: false; error: string }> {
+  const token = await getGlobalSecret(GODADDY_SECRET_ID)
+  if (!token) return { ok: false, error: 'GoDaddy is not connected.' }
+  const all: GdDomain[] = []; let pageToken = ''
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`${BASE}/v3/domains/domain-names?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}&lifecycleGroups=ACTIVE`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
+    if (!r) return { ok: false, error: 'Could not reach GoDaddy.' }
+    if (r.status === 401) return { ok: false, error: 'GoDaddy rejected the token (expired or revoked). Create a new one and replace it.' }
+    if (r.status === 403) return { ok: false, error: 'GoDaddy refused: the token lacks the domains.domain:read permission, or the account is not eligible for the Domains API.' }
+    if (!r.ok) return { ok: false, error: `GoDaddy answered ${r.status}.` }
+    const j = await r.json().catch(() => ({})) as { items?: Item[]; links?: { next?: string } | { rel?: string; href?: string }[] }
+    all.push(...parseGodaddyItems(j.items ?? []))
+    const next = Array.isArray(j.links) ? j.links.find(l => l.rel === 'next')?.href : j.links?.next
+    const tok = next ? new URL(next, BASE).searchParams.get('pageToken') : null
+    if (!tok) break; pageToken = tok
+  }
+  return { ok: true, domains: all }
+}
+
+/** Daily sync: copies expiry, auto-renew and registrar into the registry for domains we know; returns the ones GoDaddy has that we do not track. Never throws. */
+export async function syncGodaddy(): Promise<{ skipped?: string; matched?: number; updated?: number; untracked?: string[]; missing?: string[] }> {
+  try {
+    if (!(await godaddyStatus()).configured) return { skipped: 'GoDaddy is not connected' }
+    const res = await listGodaddyDomains()
+    if (!res.ok) { await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'godaddy_sync_failed', entity: 'integration', entity_id: 'godaddy', reason: res.error }); return { skipped: res.error } }
+    const { data: doms } = await supabaseAdmin.from('email_domains').select('id, domain, expiry_date, auto_renew, registrar, dns_host, notes').neq('lifecycle', 'retired')
+    const byName = new Map(res.domains.map(d => [d.domain, d])); let matched = 0, updated = 0
+    for (const d of doms ?? []) {
+      const g = byName.get(d.domain.toLowerCase()); if (!g) continue
+      matched++
+      const patch: Record<string, unknown> = {}
+      if (g.expiry && g.expiry !== d.expiry_date) patch.expiry_date = g.expiry
+      if (g.autoRenew !== null && g.autoRenew !== d.auto_renew) patch.auto_renew = g.autoRenew
+      if (d.registrar !== 'GoDaddy') patch.registrar = 'GoDaddy'
+      if (!d.notes?.includes('[godaddy-synced]')) patch.notes = `${d.notes ? d.notes + ' ' : ''}[godaddy-synced]`
+      if (!Object.keys(patch).length) continue
+      await supabaseAdmin.from('email_domains').update(patch).eq('id', d.id); updated++
+      await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'updated', entity: 'email_domains', entity_id: d.id, before: { expiry_date: d.expiry_date, auto_renew: d.auto_renew, registrar: d.registrar }, after: patch, reason: 'Read from the GoDaddy account' })
+    }
+    const ours = new Set((doms ?? []).map(d => d.domain.toLowerCase()))
+    return { matched, updated, untracked: res.domains.filter(g => !ours.has(g.domain)).map(g => g.domain), missing: (doms ?? []).filter(d => !byName.has(d.domain.toLowerCase())).map(d => d.domain) }
+  } catch (e) { return { skipped: e instanceof Error ? e.message : 'failed' } }
+}

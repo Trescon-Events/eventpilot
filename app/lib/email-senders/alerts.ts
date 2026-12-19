@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { sendAlert } from '@/app/lib/alerts/send'
 import type { DnsCheck, BlocklistCheck, Finding } from './types'
+import { THRESHOLD_DEFAULTS, getThresholds, type Thresholds } from './thresholds'
 
 /* Turns the latest check results into open/resolved alerts (email_alerts), emails Fouzan about NEW critical ones once, and sends one daily digest.
    An alert is identified by (domain, type): while the problem persists it stays one open alert; when the check passes again it is resolved automatically. */
@@ -8,7 +9,8 @@ const BASE = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders
 type Draft = { type: string; severity: 'warning' | 'critical'; title: string; what: string; why: string; fix: string }
 
 const lines = (f: Finding[]) => f.filter(x => x.level !== 'ok')
-export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date()): Draft[] {
+export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean } = {}): Draft[] {
+  const th = opts.th ?? THRESHOLD_DEFAULTS
   const out: Draft[] = []
   if (bl?.ok === false) {
     const names = bl.listed.results.filter(r => r.status === 'listed').map(r => r.name).join(', ')
@@ -17,31 +19,39 @@ export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: Blockli
   if (dns) {
     const f = [...dns.spf.findings, ...dns.dkim.findings, ...dns.dmarc.findings, ...(dns.raw.mx_result?.findings ?? [])]
     const bad = lines(f).filter(x => x.level === 'bad')
-    if (bad.length || dns.score < 28) {
-      const lost = dns.score < 20 || !dns.spf.record || !dns.dmarc.record
+    if (bad.length || dns.score < th.dns_warn_score) {
+      const lost = dns.score < th.dns_critical_score || !dns.spf.record || !dns.dmarc.record
       out.push({ type: 'dns_problem', severity: lost ? 'critical' : 'warning', title: `${domain}: email setup problem (DNS ${dns.score}/40)`, what: bad.map(x => x.text).join(' ') || `DNS health dropped to ${dns.score}/40.`, why: 'Without correct SPF, DKIM and DMARC records, Gmail and Outlook are more likely to send this domain\'s mail to spam or reject it.', fix: bad.map(x => x.fix).filter(Boolean).join(' ') || 'Open the domain page for the failing check.' })
     }
   }
   if (expiry) {
     const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
-    if (days <= 30) out.push({ type: 'domain_expiry', severity: days <= 7 ? 'critical' : 'warning', title: `${domain} expires in ${Math.max(days, 0)} days`, what: `The domain registration ends on ${expiry}.`, why: 'If it lapses, mail stops and the domain can be taken by someone else.', fix: 'Renew the domain at its registrar, or turn on auto-renew.' })
+    if (days <= th.expiry_warn_days) out.push({ type: 'domain_expiry', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} expires in ${Math.max(days, 0)} days`, what: `The domain registration ends on ${expiry}.`, why: 'If it lapses, mail stops and the domain can be taken by someone else.', fix: 'Renew the domain at its registrar, or turn on auto-renew.' })
   }
+  if (expiry && opts.autoRenew === false) {
+    const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
+    if (days <= 60 && days > th.expiry_warn_days) out.push({ type: 'domain_autorenew_off', severity: 'warning', title: `${domain}: auto-renew is OFF and it expires in ${days} days`, what: `Auto-renew is switched off at the registrar and the registration ends on ${expiry}.`, why: 'If nobody renews it by hand, the domain lapses and its mailboxes stop working.', fix: 'Either turn auto-renew on at the registrar, or renew it by hand before the expiry date. If the domain is no longer needed, retire it in Email Senders instead.' })
+  }
+  if (opts.unused) out.push({ type: 'domain_unused', severity: 'warning', title: `${domain} is not used by any mailbox or event`, what: 'No mailbox sends from this domain and no event is linked to it.', why: 'We pay to renew it every year for nothing, and idle domains are an easy target for lookalike abuse.', fix: 'Decide whether it has a future use. If yes, link it to an event or add mailboxes. If not, mark it Retired in Email Senders and switch auto-renew off at the registrar so it lapses.' })
   return out
 }
 
 export async function syncAlerts(opts: { digest?: boolean } = {}) {
+  const th = await getThresholds()
+  const [{ data: boxRows }, { data: linkRows }] = await Promise.all([supabaseAdmin.from('email_mailboxes').select('domain_id'), supabaseAdmin.from('email_sender_links').select('domain_id, mailbox_id').eq('status', 'active')])
   const [{ data: domains }, { data: dnsRows }, { data: blRows }, { data: open }] = await Promise.all([
-    supabaseAdmin.from('email_domains').select('id, domain, expiry_date, lifecycle').neq('lifecycle', 'retired'),
+    supabaseAdmin.from('email_domains').select('id, domain, kind, expiry_date, auto_renew, lifecycle').neq('lifecycle', 'retired'),
     supabaseAdmin.from('email_dns_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_blocklist_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_alerts').select('*').is('resolved_at', null),
   ])
+  const used = new Set<string>([...(boxRows ?? []).map(b => b.domain_id), ...(linkRows ?? []).map(l => l.domain_id).filter(Boolean)])
   const dns = new Map<string, DnsCheck>(); for (const r of dnsRows ?? []) if (!dns.has(r.domain_id)) dns.set(r.domain_id, r)
   const bl = new Map<string, BlocklistCheck>(); for (const r of blRows ?? []) if (!bl.has(r.domain_id)) bl.set(r.domain_id, r)
   const openKey = new Map((open ?? []).map(a => [`${a.entity_id}:${a.type}`, a]))
   const wanted = new Set<string>(); const opened: { id: string; domain: string; d: Draft }[] = []
   for (const dom of domains ?? []) {
-    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date)) {
+    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, unused: dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
       const key = `${dom.id}:${d.type}`; wanted.add(key)
       const cur = openKey.get(key)
       const body = { severity: d.severity, title: d.title, what_happened: d.what, why_it_matters: d.why, fix_steps: d.fix }

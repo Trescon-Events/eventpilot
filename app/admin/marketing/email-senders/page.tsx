@@ -6,7 +6,7 @@ import MailiveryPanel from './MailiveryPanel'
 import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { overallScore, scoreColor } from '@/app/lib/email-senders/score'
-import { warmupInfo, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
+import { warmupInfo, mailboxStatus, AUDIENCE_LABEL } from '@/app/lib/email-senders/types'
 
 /* Email Senders overview: what we send from, how many mailboxes are warming or ready, licences and daily capacity. Read-only in Phase 1; health scores and alerts arrive with the DNS checker. */
 export default function EmailSendersOverview() {
@@ -14,7 +14,8 @@ export default function EmailSendersOverview() {
   const level = useLevel()
   if (err) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing" title="Email Senders" description="" /><Card padded>Loading…</Card></div>
-  const boxes = data.mailboxes.map(m => ({ m, w: warmupInfo(m) }))
+  const boxes = data.mailboxes.map(m => { const w = warmupInfo(m); return { m, w: { ...w, status: mailboxStatus(w.status, data.checks[m.domain_id]?.score, data.blocklists[m.domain_id]?.ok === false) } } })
+  const atRisk = boxes.filter(b => b.w.status === 'At risk' || b.w.status === 'Blocked').length
   const warming = boxes.filter(b => b.w.status === 'Warming').length
   const ready = boxes.filter(b => b.w.status === 'Ready').length
   const outreach = data.tenants.find(t => t.name === 'tresconoutreach')
@@ -33,6 +34,7 @@ export default function EmailSendersOverview() {
         <StatCard color="indigo"><div style={{ fontSize: 26, fontWeight: 800 }}>{data.mailboxes.length}</div><div>Mailboxes</div></StatCard>
         <StatCard color="amber"><div style={{ fontSize: 26, fontWeight: 800 }}>{warming}</div><div>Warming up</div></StatCard>
         <StatCard color="lime"><div style={{ fontSize: 26, fontWeight: 800 }}>{ready}</div><div>Ready to send</div></StatCard>
+        {atRisk > 0 && <StatCard color="red"><div style={{ fontSize: 26, fontWeight: 800 }}>{atRisk}</div><div>At risk or blocked</div></StatCard>}
         <StatCard color="purple"><div style={{ fontSize: 26, fontWeight: 800 }}>{outreach ? `${outreach.licences_used}/${outreach.licences_total}` : '—'}</div><div>Outreach licences used</div></StatCard>
       </div>
       <div style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>

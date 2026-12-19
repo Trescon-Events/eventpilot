@@ -11,7 +11,7 @@ export type Mailbox = {
   licence_state: 'licensed' | 'shared' | 'none'; warmup_tool: string | null; warmup_started_at: string | null; warmup_days: number; daily_limit: number | null
   lifecycle: Lifecycle; notes: string | null
 }
-export type MailboxStatus = 'Ready' | 'Warming' | 'Not started' | 'Retired'
+export type MailboxStatus = 'Ready' | 'Warming' | 'At risk' | 'Blocked' | 'Not started' | 'Retired'
 
 const DAY = 86_400_000
 export function warmupInfo(m: Pick<Mailbox, 'warmup_started_at' | 'warmup_days' | 'lifecycle'>, now = new Date()) {
@@ -44,3 +44,12 @@ export type BlocklistCheck = {
   domain_id: string; checked_at: string; lists_checked: number | null; ok: boolean | null
   listed: { results: { list: string; name: string; status: 'clear' | 'listed' | 'unchecked'; code?: string }[]; points: number; findings: Finding[] }
 }
+
+/** Advisory status of a mailbox: its warmup state, downgraded when its domain is on a blocklist (Blocked) or its DNS score is poor (At risk). Never blocks anything. */
+export function mailboxStatus(warm: MailboxStatus, dnsScore: number | null | undefined, blocklisted: boolean | undefined, warnBelow = 28): MailboxStatus {
+  if (warm === 'Retired' || warm === 'Not started') return warm
+  if (blocklisted) return 'Blocked'
+  if (typeof dnsScore === 'number' && dnsScore < warnBelow) return 'At risk'
+  return warm
+}
+export const statusColor = (s: MailboxStatus) => (s === 'Ready' ? 'teal' : s === 'Warming' ? 'amber' : s === 'Blocked' ? 'red' : s === 'At risk' ? 'amber' : 'grey') as 'teal' | 'amber' | 'red' | 'grey'

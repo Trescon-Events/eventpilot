@@ -16,6 +16,8 @@ export function readiness(l: SenderLink, reg: Registry): { text: string; color: 
   const dns = s.domainId ? reg.checks[s.domainId] : undefined
   if (s.mailbox && s.m) {
     const w = warmupInfo(s.m)
+    const bl = s.domainId ? reg.blocklists[s.domainId] : undefined
+    if (w.status !== 'Retired' && w.status !== 'Not started' && bl?.ok === false) return { text: 'Blocked: its domain is on a blocklist', color: 'red' }
     if (w.status === 'Ready') return { text: dns && dns.score < 28 ? 'Ready, but DNS needs fixing' : 'Ready', color: dns && dns.score < 28 ? 'amber' : 'teal' }
     return { text: w.status === 'Warming' ? `Warming, day ${w.day}/${s.m.warmup_days}, ready ${w.sendReady}` : w.status, color: 'amber' }
   }

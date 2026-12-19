@@ -5,10 +5,10 @@ import { Card, Badge } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { useLinks } from '@/app/lib/email-senders/useLinks'
-import { dnsColor } from '@/app/lib/email-senders/types'
+import { dnsColor, warmupInfo } from '@/app/lib/email-senders/types'
 import { AssignCard, LinkRow, senderOf } from '@/app/admin/marketing/email-senders/LinkParts'
 
-/* The Email senders section of an event workspace: which senders serve this event, whether they are ready, and the mail health of the event's own domain. Volume vs capacity and reputation history arrive in later slices. */
+/* The Email senders section of an event workspace: which senders serve this event, whether they are ready, and the mail health of the event's own domain.  */
 export default function EventEmailSenders({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const { data: reg, err: e1 } = useRegistry(); const L = useLinks()
@@ -38,7 +38,14 @@ export default function EventEmailSenders({ params }: { params: Promise<{ id: st
             </div>))}
         </Card>
         {!finished && <AssignCard reg={reg} events={L.data.events} eventId={id} onAdd={b => L.add(b)} />}
-        <div style={{ fontSize: 12, color: 'var(--ink3)' }}>Planned volume vs warmed capacity and reputation history will appear here in later slices.</div>
+        {ls.length > 0 && (() => {
+          const boxes = ls.map(l => senderOf(l, reg).m).filter((m, i, a): m is NonNullable<typeof m> => !!m && a.indexOf(m) === i)
+          const ready = boxes.filter(m => warmupInfo(m).status === 'Ready'); const dates = boxes.map(m => warmupInfo(m).sendReady).filter(Boolean).sort()
+          const cap = ready.reduce((n, m) => n + (m.daily_limit ?? 0), 0)
+          return <Card padded><div style={{ fontWeight: 700, marginBottom: 4 }}>Sending capacity for this event</div>
+            <div style={{ fontSize: 13 }}>{boxes.length === 0 ? 'Only domains are assigned, no mailboxes yet.' : `${ready.length} of ${boxes.length} assigned mailbox${boxes.length > 1 ? 'es are' : ' is'} warmed up and ready, good for about ${cap} emails a day.${ready.length < boxes.length && dates.length ? ` All will be ready by ${dates[dates.length - 1]}.` : ''}`}</div>
+            <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>See Marketing &gt; Email Senders &gt; Capacity to compare with your planned volume.</div></Card>
+        })()}
       </div>
     </div>
   )

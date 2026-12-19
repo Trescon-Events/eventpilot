@@ -7,7 +7,8 @@ import VaultPanel from '../VaultPanel'
 import { useLevel } from '@/app/lib/email-senders/useLevel'
 import EditForm, { MAILBOX_FIELDS } from '../EditForm'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
-import { AUDIENCE_LABEL, warmupInfo } from '@/app/lib/email-senders/types'
+import HistoryCard from '../HistoryCard'
+import { AUDIENCE_LABEL, warmupInfo, mailboxStatus, statusColor } from '@/app/lib/email-senders/types'
 
 /* Mailboxes: warmup day, send-ready date and daily limit for each mailbox. Status is advisory only. */
 export default function MailboxesPage() {
@@ -41,7 +42,7 @@ export default function MailboxesPage() {
                 {['Mailbox', 'Person', 'Audience', 'Warmup', 'Send-ready', 'Daily limit', 'Status', 'Password'].map(h => <th key={h} style={{ padding: '6px 8px' }}>{h}</th>)}
               </tr></thead>
               <tbody>
-                {data.mailboxes.map(m => { const w = warmupInfo(m); const d = dom.get(m.domain_id); return (
+                {data.mailboxes.map(m => { const w = warmupInfo(m); const d = dom.get(m.domain_id); const st = mailboxStatus(w.status, data.checks[m.domain_id]?.score, data.blocklists[m.domain_id]?.ok === false); return (
                   <Fragment key={m.id}><tr style={{ borderTop: '1px solid var(--border, #eee)' }}>
                     <td style={{ padding: 8 }}>{d ? <Link href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ fontWeight: 700, color: 'var(--teal)' }}>{m.address}</Link> : m.address}</td>
                     <td style={{ padding: 8 }}>{m.person ?? '—'}</td>
@@ -49,9 +50,9 @@ export default function MailboxesPage() {
                     <td style={{ padding: 8 }}>{m.warmup_tool ?? '—'}{w.day ? ` · day ${w.day}/${m.warmup_days}` : ''}</td>
                     <td style={{ padding: 8 }}>{w.sendReady ?? '—'}</td>
                     <td style={{ padding: 8 }}>{m.daily_limit ?? '—'}</td>
-                    <td style={{ padding: 8 }}><Badge color={w.status === 'Ready' ? 'teal' : w.status === 'Warming' ? 'amber' : 'grey'}>{w.status}</Badge></td>
+                    <td style={{ padding: 8 }}><Badge color={statusColor(st)}>{st}</Badge></td>
                     <td style={{ padding: 8 }}><button onClick={() => setOpen(open === m.id ? null : m.id)} style={{ color: 'var(--teal)', background: 'none', border: 0, cursor: 'pointer' }}>{vault?.entries.some(x => x.mailbox_id === m.id) ? 'Saved ▾' : 'Manage ▾'}</button></td>
-                  </tr>{open === m.id && <tr><td colSpan={8} style={{ padding: '4px 8px 12px', background: 'var(--bg2, #fafafa)' }}>{level === 'admin' && !vault ? 'Loading…' : <div style={{ display: 'grid', gap: 12 }}>{level === 'admin' && vault && <VaultPanel mailboxId={m.id} enabled={vault.enabled} hasEntry={vault.entries.some(x => x.mailbox_id === m.id)} onChange={loadVault} />}<details><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--teal)' }}>Edit mailbox details</summary><div style={{ marginTop: 8 }}><EditForm fields={MAILBOX_FIELDS} initial={m as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => call('PATCH', `/api/marketing/email-senders/mailboxes/${m.id}`, b)} /></div></details></div>}</td></tr>}</Fragment>) })}
+                  </tr>{open === m.id && <tr><td colSpan={8} style={{ padding: '4px 8px 12px', background: 'var(--bg2, #fafafa)' }}>{level === 'admin' && !vault ? 'Loading…' : <div style={{ display: 'grid', gap: 12 }}>{level === 'admin' && vault && <VaultPanel mailboxId={m.id} enabled={vault.enabled} hasEntry={vault.entries.some(x => x.mailbox_id === m.id)} onChange={loadVault} />}<details><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--teal)' }}>Edit mailbox details</summary><div style={{ marginTop: 8 }}><EditForm fields={MAILBOX_FIELDS} initial={m as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => call('PATCH', `/api/marketing/email-senders/mailboxes/${m.id}`, b)} /></div></details><details><summary style={{ cursor: 'pointer', fontSize: 13, color: 'var(--teal)' }}>History</summary><div style={{ marginTop: 8 }}><HistoryCard ids={[m.id]} /></div></details></div>}</td></tr>}</Fragment>) })}
               </tbody>
             </table>
           </Card>)}
