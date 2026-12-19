@@ -46,7 +46,7 @@ export default function CodeAccessPanel({ eventId }: { eventId: string }) {
       {toast && <Toast message={toast.text} type={toast.type} onClose={() => setToast(null)} />}
       <div style={{ fontWeight: 700 }}>Who can edit the website&apos;s code</div>
       <div style={{ fontSize: '13px', color: 'var(--ink3)', margin: '4px 0 12px' }}>
-        The site lives in the GitHub repository {st?.repo ?? ''}. Add a person by their GitHub username; GitHub emails them an invitation. &quot;Can edit&quot; lets them commit and open pull requests; &quot;Read only&quot; lets them look. Owners cannot be changed here. Which pages marketing may change is controlled separately by the site&apos;s path rules, not by this screen.
+        The site lives in the GitHub repository {st?.repo ?? ''}. Add a person by their GitHub username; GitHub emails them an invitation. &quot;Can edit&quot; lets them commit and open pull requests; &quot;Read only&quot; lets them look. Owners cannot be changed here. Which files marketing may change on their own is set by the site&apos;s path rules (.github/marketing-paths.json in the repository, explained in MARKETING.md): a marketing pull request that only touches articles, page body text or images merges by itself after the build passes; anything else waits for an owner.
       </div>
       {!st && <div style={{ fontSize: '13px' }}>Loading…</div>}
       {st?.notConfigured && <div style={{ fontSize: '13px' }}><Badge color="amber">Not connected</Badge> The GitHub connection is not switched on on the server.</div>}

@@ -128,24 +128,30 @@ async function checkSchemaValid(site: SiteRow): Promise<CheckResult> {
   const matches = [...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
   if (matches.length === 0) return { checkKey: 'schema_valid', status: 'warn', detail: 'No structured data (JSON-LD) found.' }
 
-  let hasEventSchema = false
+  // Event data may sit at the top level of a script or inside an "@graph" array.
+  let complete = false, partial = false
+  const visit = (entry: unknown) => {
+    if (!entry || typeof entry !== 'object') return
+    const e = entry as Record<string, unknown>
+    if (Array.isArray(e['@graph'])) e['@graph'].forEach(visit)
+    const type = e['@type']
+    const types = Array.isArray(type) ? type : [type]
+    if (types.some((t: unknown) => typeof t === 'string' && t.toLowerCase().includes('event'))) {
+      if (e.name && e.startDate && e.location) complete = true
+      else if (e.name && (e.startDate || e.location)) partial = true
+    }
+  }
   for (const m of matches) {
     try {
       const parsed = JSON.parse(m[1])
-      const entries = Array.isArray(parsed) ? parsed : [parsed]
-      for (const entry of entries) {
-        const type = entry?.['@type']
-        const types = Array.isArray(type) ? type : [type]
-        if (types.some((t: unknown) => typeof t === 'string' && t.toLowerCase().includes('event'))) {
-          hasEventSchema = entry.name && (entry.startDate || entry.location) ? true : hasEventSchema
-        }
-      }
+      ;(Array.isArray(parsed) ? parsed : [parsed]).forEach(visit)
     } catch {
       return { checkKey: 'schema_valid', status: 'fail', detail: 'Structured data present but unparseable JSON.' }
     }
   }
 
-  if (hasEventSchema) return { checkKey: 'schema_valid', status: 'pass', detail: 'Valid Event structured data found.' }
+  if (complete) return { checkKey: 'schema_valid', status: 'pass', detail: 'Valid Event structured data found.' }
+  if (partial) return { checkKey: 'schema_valid', status: 'warn', detail: 'Event structured data found, but it is incomplete (needs a startDate, name and location). Add the dates once they are confirmed (site repo: src/data/event.ts).' }
   return { checkKey: 'schema_valid', status: 'warn', detail: 'Structured data present, but no complete Event schema.' }
 }
 
