@@ -5,7 +5,7 @@
 
 ---
 
-## Email Senders (Marketing module), Phases 1 + 3 (manual-first) built — 18 Dec 2026 — Claude Code with Madhu
+## Email Senders (Marketing module), Phases 1 + 3 (manual-first) built, access tiers added — 19 Dec 2026 — Claude Code with Madhu
 
 Plan and decisions: `docs/build_suggestions/email-senders-phase1-plan.md` and `email-marketing.md` (§13t-13w). Branch `feat/email-senders`, worktree `~/EventPilot-email-senders`, ~11 commits, never pushed (push only when Madhu says "push"; he wants ONE push for everything; run `check:nav`, `check:keys`, then confirm CI).
 
@@ -24,6 +24,11 @@ Plan and decisions: `docs/build_suggestions/email-senders-phase1-plan.md` and `e
 **Roles for the future marketing hire:** `middleware.ts` requires `adm` for every `/admin/*` page, so a non-admin (viewer/owner) cannot open this module until it moves to a non-/admin route (like /finance) or middleware gets an exception. Not done; today's users are the two admins (one proposes, the other approves).
 
 **Not built:** Settings screen (recipients are edited in Admin > Super Admin > Alerts; thresholds are fixed in code); Phase 2/3 (Microsoft settings control, DNS writes with approval, proposer-cannot-approve roles).
+
+
+**Access (19 Dec 2026):** same two tiers as every other module (`module_access`, key `email-senders`), granted from Email Senders > Settings (shared `AccessTab`) and listed in Admin > Access & Permissions. USER = see everything, add/edit domains and mailboxes, assign senders to events, enter Postmaster ratings, run Check now, PROPOSE changes. ADMIN = also approve/reject/complete changes, password vault, Mailivery key, grant access. Platform admins are always admin. Gate: `app/lib/email-senders/access.ts` (`gateApi` for routes, `requireEmailSenders` for pages); `middleware.ts` lets `/admin/marketing` through sign-in-only, the real check is in the layout and every route. Fouzan has an admin-tier row. Tested locally with real sessions (admin, no grant, vendor, temporary user grant, deleted afterwards).
+
+**Mailivery state (19 Dec 2026):** the public API's mailbox-list call returns 400 for every request on this account while `/account/limits` works, so health scores are NOT pulled automatically (decision: leave as is; ask Mailivery support if wanted). Warm-up was tuned BY HAND in the Mailivery dashboard on 19 Dec: (1) every mailbox had no Saturday/Sunday sending window (Mon-Fri 09:00-18:00 IST only) -> added Sat+Sun 09:00-18:00 IST on all 13; (2) ramp-up was off, flat 10 a day -> bulk-set target 40 a day, ramp-up ON at Fast (14 days, full volume ~2 Jan), response rate 30%. Account allocation 520 of 800 a day. Check the sent counter and spam rate on Monday 21 Dec; if spam rate or health warnings appear, lower "Email Per Day" (Edit in the dashboard). Real campaigns still not before 14 Jan 2027.
 
 ---
 
