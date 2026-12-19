@@ -3,6 +3,7 @@ import { Card, Badge } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { warmupInfo } from '@/app/lib/email-senders/types'
+import { rampPlan, WARMUP_PLAN } from '@/app/lib/email-senders/warmup-plan'
 
 /* Warmup calendar: one row per mailbox, one cell per warmup day. Filled = done, outlined = today, empty = to come. Send-ready is the day after the last cell. */
 export default function WarmupPage() {
@@ -11,6 +12,8 @@ export default function WarmupPage() {
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const rows = data.mailboxes.filter(m => m.lifecycle !== 'retired').map(m => ({ m, w: warmupInfo(m) })).sort((a, b) => (a.w.sendReady ?? '9').localeCompare(b.w.sendReady ?? '9'))
+  const boxes = data.mailboxes.filter(m => m.lifecycle !== 'retired' && m.warmup_started_at).length
+  const plan = rampPlan(boxes); const today = new Date().toISOString().slice(0, 10)
   return (
     <div style={{ padding: '24px', maxWidth: '1200px' }}>
       {head}
@@ -30,6 +33,20 @@ export default function WarmupPage() {
         </div>
         <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 10 }}>The warmup length defaults to 28 days per mailbox. Do not send real campaigns from a mailbox before its ready date.</div>
       </Card>
+      <div style={{ marginTop: 16 }}><Card padded>
+        <div style={{ fontWeight: 700, marginBottom: 4 }}>Daily volume plan (approximate)</div>
+        <div style={{ fontSize: 13, color: 'var(--ink3)', marginBottom: 10 }}>
+          Mailivery is set to send every day, weekends included, ramping each mailbox up to {WARMUP_PLAN.target} emails a day over {WARMUP_PLAN.rampDays} days, then holding {WARMUP_PLAN.target} a day until the ready date. This is the plan, not a live count: compare it with the Warm-up Speed and Emails Sent Today figures on the Mailivery dashboard. Mailivery does not publish its exact daily curve, so the in-between days are a straight-line estimate.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))', gap: 6 }}>
+          {plan.map(r => (
+            <div key={r.date} style={{ padding: '6px 8px', borderRadius: 8, border: r.date === today ? '2px solid var(--teal)' : '1px solid var(--border, #e5e7eb)', background: r.phase === 'send-ready' ? 'color-mix(in srgb, var(--teal) 14%, transparent)' : 'var(--bg2)' }}>
+              <div style={{ fontSize: 11, color: 'var(--ink3)' }}>{r.weekday} {r.date.slice(5)}</div>
+              <div style={{ fontSize: 15, fontWeight: 800 }}>{r.perMailbox}<span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink3)' }}> each</span></div>
+              <div style={{ fontSize: 11, color: 'var(--ink3)' }}>{r.total} total{r.phase === 'send-ready' ? ' · ready' : ''}</div>
+            </div>))}
+        </div>
+      </Card></div>
     </div>
   )
 }

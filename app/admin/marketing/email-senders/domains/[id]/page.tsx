@@ -6,6 +6,7 @@ import { useLinks } from '@/app/lib/email-senders/useLinks'
 import { AssignCard, LinkRow } from '../../LinkParts'
 import EditForm, { DOMAIN_FIELDS } from '../../EditForm'
 import HistoryCard from '../../HistoryCard'
+import ReadingsCard from '../../ReadingsCard'
 import { overallScore, scoreColor } from '@/app/lib/email-senders/score'
 import { setupChecklist } from '@/app/lib/email-senders/planning'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
@@ -19,7 +20,6 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
   const d = data?.domains.find(x => x.id === id)
   const tenant = data?.tenants.find(t => t.id === d?.tenant_id)
   const bump = 0
-  const [rating, setRating] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const chk = data?.checks[id]
@@ -74,12 +74,8 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
               <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{overall.basis === 'no reputation data yet' ? 'Scored out of the 80 points we can measure; reputation data appears once the domain sends real volume.' : overall.basis === 'complete' ? '' : ''}</span>
             </div>
             {overall.reasons.length === 0 ? <div style={{ fontSize: 13, marginTop: 4 }}>Nothing is costing points.</div> : overall.reasons.map((r, i) => <div key={i} style={{ fontSize: 13, marginTop: 3 }}>• {r}</div>)}
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center', fontSize: 13 }}>
-              <span>Google Postmaster rating:</span>
-              <select style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border, #d1d5db)' }} value={rating} onChange={e => setRating(e.target.value)}><option value="">choose…</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="bad">Bad</option></select>
-              <Button variant="ghost" disabled={!rating} onClick={() => api('POST', '/api/marketing/email-senders/readings', { domain_id: id, rating, reason: 'Read from Google Postmaster' })}>Record</Button>
-            </div>
           </Card>}
+          <ReadingsCard domainId={id} readings={data?.readings[id] ?? []} send={b => api('POST', '/api/marketing/email-senders/readings', b)} />
           <Card padded>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>Edit details</div>
             <EditForm fields={DOMAIN_FIELDS(data?.tenants ?? [])} initial={d as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => api('PATCH', `/api/marketing/email-senders/domains/${id}`, b)} />

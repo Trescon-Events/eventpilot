@@ -2,17 +2,21 @@ import { NextRequest, NextResponse } from 'next/server'
 import { gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
+import { parseReading } from '@/app/lib/email-senders/readings-input'
 
-/* POST { domain_id, rating: high|medium|low|bad, reason } -> record a Google Postmaster domain-reputation reading by hand (Postmaster has no simple key-based API, so this is read from its dashboard). Admin-only, audit-logged. */
+/* POST { domain_id, kind?: 'postmaster' | 'mailivery_health' | 'placement', ... } -> record a reading typed in by hand from the Google Postmaster or Mailivery dashboard.
+   (Postmaster has no simple key API; Mailivery's list API is not usable on our account.) Stored in email_reputation_readings; audited. */
 export async function POST(req: NextRequest) {
   const g = await gateApi(req, 'user')
   if (g instanceof NextResponse) return g
-  const s = g.session
-  const b = await req.json().catch(() => ({}))
-  const rating = String(b.rating ?? '').toLowerCase()
-  if (!['high', 'medium', 'low', 'bad'].includes(rating) || typeof b.domain_id !== 'string') return NextResponse.json({ error: 'Choose a domain and a rating.' }, { status: 400 })
-  const { error } = await supabaseAdmin.from('email_reputation_readings').insert({ domain_id: b.domain_id, source: 'postmaster', metric: 'domain_reputation', value: rating })
+  const b = await req.json().catch(() => ({})) as Record<string, unknown>
+  if (typeof b.domain_id !== 'string') return NextResponse.json({ error: 'Choose a domain.' }, { status: 400 })
+  const r = parseReading(b)
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 })
+  const { data: dom } = await supabaseAdmin.from('email_domains').select('id').eq('id', b.domain_id).maybeSingle()
+  if (!dom) return NextResponse.json({ error: 'Domain not found.' }, { status: 404 })
+  const { error } = await supabaseAdmin.from('email_reputation_readings').insert({ domain_id: b.domain_id, ...r.row })
   if (error) return NextResponse.json({ error: 'Could not save.' }, { status: 500 })
-  await writeAudit(s, { action: 'reputation_recorded', entity: 'email_domains', entityId: b.domain_id, after: { source: 'postmaster', rating }, reason: String(b.reason ?? 'Read from Google Postmaster') })
+  await writeAudit(g.session, { action: 'reputation_recorded', entity: 'email_domains', entityId: b.domain_id, after: { source: r.row.source, metric: r.row.metric, value: r.row.value }, reason: String(b.reason ?? r.label) })
   return NextResponse.json({ ok: true })
 }

@@ -30,6 +30,8 @@ Plan and decisions: `docs/build_suggestions/email-senders-phase1-plan.md` and `e
 
 **Mailivery state (19 Dec 2026):** the public API's mailbox-list call returns 400 for every request on this account while `/account/limits` works, so health scores are NOT pulled automatically (decision: leave as is; ask Mailivery support if wanted). Warm-up was tuned BY HAND in the Mailivery dashboard on 19 Dec: (1) every mailbox had no Saturday/Sunday sending window (Mon-Fri 09:00-18:00 IST only) -> added Sat+Sun 09:00-18:00 IST on all 13; (2) ramp-up was off, flat 10 a day -> bulk-set target 40 a day, ramp-up ON at Fast (14 days, full volume ~2 Jan), response rate 30%. Account allocation 520 of 800 a day. Check the sent counter and spam rate on Monday 21 Dec; if spam rate or health warnings appear, lower "Email Per Day" (Edit in the dashboard). Real campaigns still not before 14 Jan 2027.
 
+**Hand-entered readings + volume plan (19 Dec 2026, no DB change):** domain page > Reputation readings card records a Postmaster rating, a Mailivery health score (0-100) and Inbox Placement Test results (inbox/spam/other %, with date) into `email_reputation_readings` (source/metric/text value; placement stored as JSON). Validation in `app/lib/email-senders/readings-input.ts`. Warmup page > Daily volume plan card (`warmup-plan.ts`, `WARMUP_PLAN`: 19 Dec start, target 40/mailbox, Fast 14-day ramp, ready 14 Jan) is a straight-line ESTIMATE of Mailivery's ramp, not live data; if the Mailivery settings change, edit `WARMUP_PLAN`. Madhu decided NOT to build any live Mailivery tracking and not to contact Mailivery support (one-month use only).
+
 ---
 
 ## Finance Portal rebuild — Release 1a IN PROGRESS (13 Dec 2026) — Claude Code with Madhu. NOT PUSHED
