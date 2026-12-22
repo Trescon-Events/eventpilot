@@ -4,7 +4,7 @@ import { lookupBlocklists, scoreBlocklists } from './blocklist-check'
 
 /* Runs the DNS and blocklist checks for one domain, or all non-retired domains, and stores a row in email_dns_checks and one in email_blocklist_checks. Read-only against DNS; writes only our own table. */
 export async function runDnsChecks(onlyDomainId?: string) {
-  let q = supabaseAdmin.from('email_domains').select('id, domain, kind, tenant_id, lifecycle').neq('lifecycle', 'retired')
+  let q = supabaseAdmin.from('email_domains').select('id, domain, kind, tenant_id, lifecycle').eq('tracking', 'sending').neq('lifecycle', 'retired')
   if (onlyDomainId) q = q.eq('id', onlyDomainId)
   const { data: domains, error } = await q
   if (error) throw new Error(error.message)

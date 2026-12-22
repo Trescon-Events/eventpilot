@@ -3,13 +3,14 @@ import type { TcsSession } from '@/app/lib/access/session'
 import { writeAudit } from './audit'
 
 /* Create/edit for the registry. Only whitelisted fields are accepted, values are checked against the allowed lists, every change needs a reason and is written to the audit log with before and after. */
-type Spec = Record<string, { type: 'text' | 'enum' | 'date' | 'int' | 'bool' | 'uuid'; values?: string[]; nullable?: boolean }>
+type Spec = Record<string, { type: 'text' | 'enum' | 'date' | 'int' | 'bool' | 'uuid' | 'money' | 'currency'; values?: string[]; nullable?: boolean }>
 const LIFE = ['planned', 'setting_up', 'warming', 'active', 'retired']
 export const DOMAIN_SPEC: Spec = {
   kind: { type: 'enum', values: ['main_event', 'outreach', 'transactional', 'other'] }, audience: { type: 'enum', values: ['commercial', 'delegates', 'both', 'none'] },
   purpose: { type: 'text', nullable: true }, tenant_id: { type: 'uuid', nullable: true }, registrar: { type: 'text', nullable: true }, dns_host: { type: 'text', nullable: true },
   dns_editor: { type: 'enum', values: ['us', 'difc', 'vendor'], nullable: true }, expiry_date: { type: 'date', nullable: true }, auto_renew: { type: 'bool', nullable: true },
   lifecycle: { type: 'enum', values: LIFE }, notes: { type: 'text', nullable: true },
+  renewal_cost: { type: 'money', nullable: true }, renewal_currency: { type: 'currency', nullable: true },
 }
 export const MAILBOX_SPEC: Spec = {
   display_name: { type: 'text', nullable: true }, person: { type: 'text', nullable: true }, audience: { type: 'enum', values: ['commercial', 'delegates', 'none'] },
@@ -25,8 +26,10 @@ export function clean(spec: Spec, input: Record<string, unknown>): { ok: true; r
     if (f.type === 'enum' && !f.values!.includes(String(v))) return { ok: false, error: `${k} has an unknown value.` }
     if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return { ok: false, error: `${k} must be a date (YYYY-MM-DD).` }
     if (f.type === 'int' && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 100000)) return { ok: false, error: `${k} must be a whole number.` }
+    if (f.type === 'money' && !(/^\d{1,8}(\.\d{1,2})?$/.test(String(v)))) return { ok: false, error: `${k} must be an amount like 1250 or 1250.50.` }
+    if (f.type === 'currency' && !/^[A-Za-z]{3}$/.test(String(v))) return { ok: false, error: `${k} must be a 3-letter currency code such as INR, AED or USD.` }
     if (f.type === 'uuid' && !/^[0-9a-f-]{36}$/i.test(String(v))) return { ok: false, error: `${k} is not valid.` }
-    row[k] = f.type === 'int' ? Number(v) : f.type === 'bool' ? v === true || v === 'true' : typeof v === 'string' ? v.trim() : v
+    row[k] = f.type === 'int' ? Number(v) : f.type === 'money' ? Number(v) : f.type === 'currency' ? String(v).trim().toUpperCase() : f.type === 'bool' ? v === true || v === 'true' : typeof v === 'string' ? v.trim() : v
   }
   return { ok: true, row }
 }

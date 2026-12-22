@@ -40,7 +40,7 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   const th = await getThresholds()
   const [{ data: boxRows }, { data: linkRows }] = await Promise.all([supabaseAdmin.from('email_mailboxes').select('domain_id'), supabaseAdmin.from('email_sender_links').select('domain_id, mailbox_id').eq('status', 'active')])
   const [{ data: domains }, { data: dnsRows }, { data: blRows }, { data: open }] = await Promise.all([
-    supabaseAdmin.from('email_domains').select('id, domain, kind, expiry_date, auto_renew, lifecycle').neq('lifecycle', 'retired'),
+    supabaseAdmin.from('email_domains').select('id, domain, kind, tracking, expiry_date, auto_renew, lifecycle').neq('lifecycle', 'retired'),
     supabaseAdmin.from('email_dns_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_blocklist_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_alerts').select('*').is('resolved_at', null),
@@ -51,7 +51,7 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   const openKey = new Map((open ?? []).map(a => [`${a.entity_id}:${a.type}`, a]))
   const wanted = new Set<string>(); const opened: { id: string; domain: string; d: Draft }[] = []
   for (const dom of domains ?? []) {
-    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, unused: dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
+    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
       const key = `${dom.id}:${d.type}`; wanted.add(key)
       const cur = openKey.get(key)
       const body = { severity: d.severity, title: d.title, what_happened: d.what, why_it_matters: d.why, fix_steps: d.fix }

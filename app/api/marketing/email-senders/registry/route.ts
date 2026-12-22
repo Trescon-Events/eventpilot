@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
   if (g instanceof NextResponse) return g
   const [t, d, m] = await Promise.all([
     supabaseAdmin.from('email_tenants').select('*').order('name'),
-    supabaseAdmin.from('email_domains').select('*').order('domain'),
+    supabaseAdmin.from('email_domains').select('*').eq('tracking', 'sending').order('domain'),
     supabaseAdmin.from('email_mailboxes').select('*').order('address'),
   ])
   const c = await supabaseAdmin.from('email_dns_checks').select('*').order('checked_at', { ascending: false }).limit(400)

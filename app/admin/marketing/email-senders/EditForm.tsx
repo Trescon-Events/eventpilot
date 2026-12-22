@@ -44,6 +44,7 @@ export const DOMAIN_FIELDS = (tenants: { id: string; name: string }[]): Field[] 
   { key: 'dns_editor', label: 'DNS edited by', type: 'select', options: opt({ us: 'Us', difc: 'DIFC', vendor: 'Vendor' }) },
   { key: 'expiry_date', label: 'Expiry date', type: 'date' }, { key: 'auto_renew', label: 'Auto-renew', type: 'bool' },
   { key: 'lifecycle', label: 'Status', type: 'select', options: opt({ planned: 'Planned', setting_up: 'Setting up', warming: 'Warming', active: 'Active', retired: 'Retired' }) },
+  { key: 'renewal_cost', label: 'Yearly renewal cost', type: 'number' }, { key: 'renewal_currency', label: 'Currency (INR, AED, USD…)', type: 'text' },
   { key: 'notes', label: 'Notes', type: 'text' },
 ]
 export const MAILBOX_FIELDS: Field[] = [

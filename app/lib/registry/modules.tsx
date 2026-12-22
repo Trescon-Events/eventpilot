@@ -1351,6 +1351,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
+      key: 'email-senders-renewal-review', label: 'Monthly Domain Renewal Review',
+      description: 'Each month the team decides keep or discard for the domains expiring next month; the admins then act.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/renewals/review',
+      breadcrumbPattern: '/admin/marketing/email-senders/renewals/review', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
       key: 'email-senders-settings', label: 'Email Sender Settings',
       description: 'Who can use Email Senders (user and admin tiers).',
       icon: I.message, color: '#0291DB',

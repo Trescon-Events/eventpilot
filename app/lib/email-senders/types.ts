@@ -5,7 +5,9 @@ export type Domain = {
   id: string; domain: string; kind: 'main_event' | 'outreach' | 'transactional' | 'other'; audience: 'commercial' | 'delegates' | 'both' | 'none'
   purpose: string | null; tenant_id: string | null; registrar: string | null; dns_host: string | null; dns_editor: 'us' | 'difc' | 'vendor' | null
   expiry_date: string | null; auto_renew: boolean | null; lifecycle: Lifecycle; notes: string | null
+  tracking?: 'sending' | 'portfolio'; renewal_cost?: number | string | null; renewal_currency?: string | null
 }
+export const costLabel = (d: { renewal_cost?: number | string | null; renewal_currency?: string | null }) => d.renewal_cost == null || d.renewal_cost === '' ? null : `${d.renewal_currency ?? ''} ${Number(d.renewal_cost).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`.trim()
 export type Mailbox = {
   id: string; domain_id: string; address: string; display_name: string | null; person: string | null; audience: 'commercial' | 'delegates' | 'none'
   licence_state: 'licensed' | 'shared' | 'none'; warmup_tool: string | null; warmup_started_at: string | null; warmup_days: number; daily_limit: number | null
