@@ -6,7 +6,7 @@ import { verdictFor, monthLabel, adminAction, type Decision } from '@/app/lib/em
 import { costLabel } from '@/app/lib/email-senders/types'
 
 /* Monthly renewal review: each reviewer marks every expiring domain keep or discard (with a comment); everyone sees the others' answers; when all have submitted the admins act and record the outcome. */
-type Dom = { id: string; domain: string; kind: string; tracking: string; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; used: boolean }
+type Dom = { id: string; domain: string; kind: string; tracking: string; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; usage: string; inUse: boolean }
 type Dec = Decision & { cycle_id: string; domain_id: string; decided_at: string }
 type Cycle = { id: string; cycle_month: string; domain_ids: string[]; reviewer_ids: string[]; opened_at: string; due_at: string; final_sent_at: string | null; final_incomplete: boolean; decisions: Dec[]; submissions: { staff_id: string; submitted_at: string }[]; outcomes: { domain_id: string; outcome: 'renewed' | 'lapse'; note: string | null; done_by: string; done_at: string }[] }
 type Data = { me: { id: string; level: 'user' | 'admin' }; names: Record<string, string>; domains: Record<string, Dom>; cycles: Cycle[] }
@@ -27,7 +27,7 @@ function DomainRow({ c, d, data, reload }: { c: Cycle; d: Dom; data: Data; reloa
         <b style={{ fontSize: 15 }}>{d.domain}</b>
         <Badge color="grey">expires {d.expiry_date}</Badge><Badge color="grey">{costLabel(d) ?? 'cost not entered'} / yr</Badge>
         <Badge color={d.auto_renew ? 'teal' : 'amber'}>auto-renew {d.auto_renew === null ? '?' : d.auto_renew ? 'on' : 'OFF'}</Badge>
-        <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{d.tracking === 'portfolio' ? 'not a sending domain' : d.kind === 'main_event' ? 'event website' : d.used ? 'used by mailboxes/events' : 'NOT used by any mailbox or event'}</span>
+        <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{d.usage}</span>{d.inUse && <Badge color="red">assigned to event sending</Badge>}
         <div style={{ flex: 1 }} />
         <Badge color={v.verdict === 'keep' ? 'teal' : v.verdict === 'discard' ? 'red' : v.verdict === 'conflict' ? 'amber' : 'grey'}>{v.verdict === 'pending' ? `${v.waiting} waiting` : v.verdict}</Badge>
       </div>

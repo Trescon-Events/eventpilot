@@ -5,6 +5,7 @@ import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 import { MODULE_KEY } from './access'
 import { shouldOpen, nextCycleMonth, inMonth, monthLabel, dueAt, reminderDue, verdictFor, readyToFinalise, adminAction, type Decision } from './renewal-rules'
 import { costLabel } from './types'
+import { domainUsage, usageText, inActiveUse, type Usage } from './usage'
 
 /* Monthly domain renewal review. Opens on/after the 15th for the domains expiring NEXT month, emails the reviewers (people chosen by admins in Settings),
    collects keep/discard answers with comments, and sends the combined list to the console admins once everyone has submitted (or after the deadline). */
@@ -29,24 +30,19 @@ async function mail(people: Person[], subject: string, html: string, bellTitle: 
   await notifyStaff(to.map(p => p.id), { type: 'email_sender_renewal', title: bellTitle, body: bellBody, link: '/admin/marketing/email-senders/renewals/review' })
   try { await sendSystemMail({ to: to.map(p => p.email!), subject, html }); return true } catch (e) { console.error('[renewal-review] email failed:', e instanceof Error ? e.message : e); return false }
 }
-const usageOf = (d: Dom, used: Set<string>) => d.tracking === 'portfolio' ? 'not a sending domain' : d.kind === 'main_event' ? 'event website' : d.kind === 'transactional' ? 'system email' : used.has(d.id) ? 'used by mailboxes/events' : 'NOT USED by any mailbox or event'
-const line = (d: Dom, used: Set<string>) => `<b>${esc(d.domain)}</b>, expires ${d.expiry_date}, cost ${costLabel(d) ?? 'not entered'} a year, auto-renew ${d.auto_renew === null ? 'unknown' : d.auto_renew ? 'on' : 'OFF'}, ${usageOf(d, used)}`
+const line = (d: Dom, usage: Map<string, Usage>) => { const u = usage.get(d.id); return `<b>${esc(d.domain)}</b>, expires ${d.expiry_date}, cost ${costLabel(d) ?? 'not entered'} a year, auto-renew ${d.auto_renew === null ? 'unknown' : d.auto_renew ? 'on' : 'OFF'}, ${esc(usageText(u, d))}${inActiveUse(u) ? ' <b style="color:#b91c1c">(ASSIGNED TO EVENT SENDING: discarding it would stop that sending)</b>' : ''}` }
 
-async function usedSet(): Promise<Set<string>> {
-  const [m, l] = await Promise.all([supabaseAdmin.from('email_mailboxes').select('domain_id'), supabaseAdmin.from('email_sender_links').select('domain_id').eq('status', 'active')])
-  return new Set<string>([...(m.data ?? []).map(x => x.domain_id), ...(l.data ?? []).map(x => x.domain_id).filter(Boolean)])
-}
 const DOMCOLS = 'id, domain, expiry_date, auto_renew, renewal_cost, renewal_currency, kind, tracking'
 
 export async function finalise(cycleId: string, incomplete: boolean): Promise<boolean> {
   const { data: c } = await supabaseAdmin.from('email_renewal_cycles').select('*').eq('id', cycleId).single(); if (!c || c.final_sent_at) return false
   const [{ data: doms }, { data: dec }] = await Promise.all([supabaseAdmin.from('email_domains').select(DOMCOLS).in('id', c.domain_ids), supabaseAdmin.from('email_renewal_decisions').select('*').eq('cycle_id', cycleId)])
-  const names = new Map((await peopleByIds([...c.reviewer_ids, ...(dec ?? []).map(d => d.staff_id)])).map(p => [p.id, p.name])); const used = await usedSet()
+  const names = new Map((await peopleByIds([...c.reviewer_ids, ...(dec ?? []).map(d => d.staff_id)])).map(p => [p.id, p.name])); const usage = await domainUsage()
   const items = (doms ?? []).sort((a, b) => (a.expiry_date ?? '').localeCompare(b.expiry_date ?? '')).map(d => {
     const mine = (dec ?? []).filter(x => x.domain_id === d.id) as (Decision & { domain_id: string })[]
     const v = verdictFor(mine, c.reviewer_ids)
     const answers = mine.map(x => `${esc(names.get(x.staff_id) ?? 'Someone')}: <b>${x.decision === 'keep' ? 'KEEP' : 'DISCARD'}</b>${x.comment ? ` (“${esc(x.comment)}”)` : ''}`).join('<br>')
-    return `<li style="margin-bottom:10px">${line(d as Dom, used)}<br>Team answer: <b>${v.verdict.toUpperCase()}</b>${answers ? `<br>${answers}` : ''}<br><i>What to do: ${esc(adminAction(v.verdict, d.auto_renew))}</i></li>`
+    return `<li style="margin-bottom:10px">${line(d as Dom, usage)}<br>Team answer: <b>${v.verdict.toUpperCase()}</b>${answers ? `<br>${answers}` : ''}<br><i>What to do: ${esc(adminAction(v.verdict, d.auto_renew))}</i></li>`
   })
   const html = `<p>The renewal review for domains expiring in <b>${monthLabel(c.cycle_month)}</b> is ${c.reviewer_ids.length === 0 ? '<b>closed with no reviewers set up</b> (add reviewers in Email Senders > Settings; every domain below defaults to KEEP)' : incomplete ? '<b>closed without every reviewer answering</b> (deadline passed; unanswered domains default to KEEP)' : 'complete: every reviewer has submitted'}.</p><ol>${items.join('')}</ol><p>Please act on each domain at the registrar, then mark it done: <a href="${LINK}">Open the review</a>.</p>`
   const ok = await mail(await adminPeople(), `Domain renewals for ${monthLabel(c.cycle_month)}: decisions ready for you`, html, 'Domain renewal decisions ready', `${items.length} domain(s) expiring in ${monthLabel(c.cycle_month)} need your action.`)
@@ -68,9 +64,9 @@ export async function runRenewalCycle(now = new Date()): Promise<{ opened?: stri
         const reviewers = await peopleByIds((rv ?? []).map(r => r.staff_id))
         const { data: cyc } = await supabaseAdmin.from('email_renewal_cycles').insert({ cycle_month: month, domain_ids: doms.map(d => d.id), reviewer_ids: reviewers.map(r => r.id), opened_at: now.toISOString(), due_at: dueAt(now).toISOString() }).select('id').single()
         if (cyc) {
-          out.opened = month; const used = await usedSet()
+          out.opened = month; const usage = await domainUsage()
           if (reviewers.length) {
-            const html = `<p>${doms.length} domain${doms.length > 1 ? 's expire' : ' expires'} in <b>${monthLabel(month)}</b>. For each one, please decide <b>keep</b> (renew it) or <b>discard</b> (let it lapse), add a comment if you like, then press Submit. Costs are what GoDaddy charges a year. A domain nobody answers for is renewed by default. Please finish by ${dueAt(now).toISOString().slice(0, 10)}.</p><ol>${doms.map(d => `<li>${line(d, used)}</li>`).join('')}</ol><p><a href="${LINK}">Open the review</a> (sign in to EventPilot). You will see what others have answered.</p>`
+            const html = `<p>${doms.length} domain${doms.length > 1 ? 's expire' : ' expires'} in <b>${monthLabel(month)}</b>. For each one, please decide <b>keep</b> (renew it) or <b>discard</b> (let it lapse), add a comment if you like, then press Submit. Costs are what GoDaddy charges a year. A domain nobody answers for is renewed by default. Please finish by ${dueAt(now).toISOString().slice(0, 10)}.</p><ol>${doms.map(d => `<li>${line(d, usage)}</li>`).join('')}</ol><p><a href="${LINK}">Open the review</a> (sign in to EventPilot). You will see what others have answered.</p>`
             await mail(reviewers, `Domain renewals for ${monthLabel(month)}: please decide keep or discard`, html, 'Domain renewal review', `${doms.length} domain(s) expiring in ${monthLabel(month)} need your decision.`)
           }
         }
