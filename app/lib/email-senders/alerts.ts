@@ -9,9 +9,16 @@ const BASE = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders
 type Draft = { type: string; severity: 'warning' | 'critical'; title: string; what: string; why: string; fix: string }
 
 const lines = (f: Finding[]) => f.filter(x => x.level !== 'ok')
-export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean } = {}): Draft[] {
+export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null } = {}): Draft[] {
   const th = opts.th ?? THRESHOLD_DEFAULTS
   const out: Draft[] = []
+  if (opts.adminDecision === 'stop') {   // an admin decided to let this domain go: only warn if it would still renew by itself
+    if (expiry && opts.autoRenew === true) {
+      const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
+      if (days <= 60) out.push({ type: 'domain_stop_autorenew_on', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} was marked STOP but auto-renew is still ON (expires in ${Math.max(days, 0)} days)`, what: `An admin decided to let ${domain} lapse, but auto-renew is still switched on at the registrar, so it will be renewed and charged on ${expiry}.`, why: 'We would pay for a domain we decided not to keep.', fix: 'Switch auto-renew OFF for this domain at the registrar (GoDaddy > Domain Portfolio > the domain > Auto-renew). If the decision has changed, set it back to Keep in EventPilot.' })
+    }
+    return out
+  }
   if (bl?.ok === false) {
     const names = bl.listed.results.filter(r => r.status === 'listed').map(r => r.name).join(', ')
     out.push({ type: 'blocklisted', severity: 'critical', title: `${domain} is on a blocklist (${names})`, what: `${names} now list ${domain}.`, why: 'Mail from this domain is likely to be filtered as spam or rejected. Every further send makes it worse.', fix: 'Stop all sending from this domain now. Find the cause (usually an unverified list or spam complaints), fix it, then request delisting on the blocklist\'s website.' })
@@ -40,7 +47,7 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   const th = await getThresholds()
   const [{ data: boxRows }, { data: linkRows }] = await Promise.all([supabaseAdmin.from('email_mailboxes').select('domain_id'), supabaseAdmin.from('email_sender_links').select('domain_id, mailbox_id').eq('status', 'active')])
   const [{ data: domains }, { data: dnsRows }, { data: blRows }, { data: open }] = await Promise.all([
-    supabaseAdmin.from('email_domains').select('id, domain, kind, tracking, expiry_date, auto_renew, lifecycle').neq('lifecycle', 'retired'),
+    supabaseAdmin.from('email_domains').select('id, domain, kind, tracking, expiry_date, auto_renew, lifecycle, admin_decision').neq('lifecycle', 'retired'),
     supabaseAdmin.from('email_dns_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_blocklist_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_alerts').select('*').is('resolved_at', null),
@@ -51,7 +58,7 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   const openKey = new Map((open ?? []).map(a => [`${a.entity_id}:${a.type}`, a]))
   const wanted = new Set<string>(); const opened: { id: string; domain: string; d: Draft }[] = []
   for (const dom of domains ?? []) {
-    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
+    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, adminDecision: dom.admin_decision, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
       const key = `${dom.id}:${d.type}`; wanted.add(key)
       const cur = openKey.get(key)
       const body = { severity: d.severity, title: d.title, what_happened: d.what, why_it_matters: d.why, fix_steps: d.fix }

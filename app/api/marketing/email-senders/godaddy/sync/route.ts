@@ -8,6 +8,6 @@ export async function POST(req: NextRequest) {
   const g = await gateApi(req, 'admin')
   if (g instanceof NextResponse) return g
   const godaddy = await syncGodaddy()
-  const registration = await syncRegistration().catch(() => ({ checked: 0, updated: 0, failed: ['lookup failed'] }))
+  const registration = await syncRegistration(godaddy.matched ? (godaddy.missing ?? []).map(x => x.toLowerCase()) : undefined).catch(() => ({ checked: 0, updated: 0, failed: ['lookup failed'] }))
   return NextResponse.json({ godaddy, registration })
 }

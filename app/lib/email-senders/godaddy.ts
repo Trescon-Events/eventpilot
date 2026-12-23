@@ -22,7 +22,7 @@ export async function listGodaddyDomains(): Promise<{ ok: true; domains: GdDomai
   for (let i = 0; i < 20; i++) {
     const r = await fetch(`${BASE}/v3/domains/domain-names?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}&lifecycleGroups=ACTIVE`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
     if (!r) return { ok: false, error: 'Could not reach GoDaddy.' }
-    if (r.status === 401) return { ok: false, error: 'GoDaddy rejected the token (expired or revoked). Create a new one and replace it.' }
+    if (r.status === 401) return { ok: false, error: 'GoDaddy did not accept the saved token (401). On GoDaddy the token shows as "Never used" when the pasted value is not the real token. Create a new token, copy the token value shown once on creation (not its name or ID) and use Replace token.' }
     if (r.status === 403) return { ok: false, error: 'GoDaddy refused: the token lacks the domains.domain:read permission, or the account is not eligible for the Domains API.' }
     if (!r.ok) return { ok: false, error: `GoDaddy answered ${r.status}.` }
     const j = await r.json().catch(() => ({})) as { items?: Item[]; links?: { next?: string } | { rel?: string; href?: string }[] }

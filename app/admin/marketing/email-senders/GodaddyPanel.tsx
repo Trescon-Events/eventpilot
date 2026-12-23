@@ -22,6 +22,8 @@ export default function GodaddyPanel({ onDone }: { onDone?: () => void }) {
   }
   if (!st) return null
   return (
+    <>
+    {busy && <div role="alertdialog" aria-live="assertive" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'color-mix(in srgb, var(--ink, #000) 55%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ background: 'var(--card-hi, #fff)', color: 'var(--ink, #111)', padding: '24px 32px', borderRadius: 14, maxWidth: 380, textAlign: 'center', boxShadow: '0 10px 40px color-mix(in srgb, var(--ink, #000) 40%, transparent)' }}><div style={{ fontWeight: 800, fontSize: 17, marginBottom: 6 }}>Syncing with GoDaddy…</div><div style={{ fontSize: 13 }}>Reading expiry, auto-renew and prices for every domain. Please wait; this page is locked until it finishes.</div></div></div>}
     <Card padded>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <div style={{ fontWeight: 700 }}>GoDaddy connection (read-only)</div>
@@ -39,5 +41,6 @@ export default function GodaddyPanel({ onDone }: { onDone?: () => void }) {
         Without a token, renewal dates still come from the public registration records every day. With one, EventPilot also reads auto-renew status straight from your GoDaddy account.
         To create it: sign in at GoDaddy as the account owner, open developer.godaddy.com/personal-access-token, choose Generate Token, tick ONLY &quot;domains.domain:read&quot;, set the longest expiry (1 year), copy the token and paste it above. It cannot change or buy anything.
       </div>
-    </Card>)
+    </Card>
+    </>)
 }

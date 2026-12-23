@@ -34,22 +34,25 @@ export async function lookupRdap(domain: string): Promise<{ expiry: string | nul
   } catch { return null }
 }
 
-/** Fills expiry_date for every live domain from RDAP (and the registrar when none is recorded). Skips domains the GoDaddy sync owns. Writes an audit row per change. */
-export async function syncRegistration(): Promise<{ checked: number; updated: number; failed: string[] }> {
-  const { data: doms } = await supabaseAdmin.from('email_domains').select('id, domain, expiry_date, registrar, notes').neq('lifecycle', 'retired')
+/** Fills expiry_date for live domains from RDAP (and the registrar when none is recorded). Skips domains the GoDaddy sync owns. `only` limits it to some domain names.
+   Looks up 8 domains at a time and writes an audit row per change. */
+export async function syncRegistration(only?: string[]): Promise<{ checked: number; updated: number; failed: string[] }> {
+  const { data: all } = await supabaseAdmin.from('email_domains').select('id, domain, expiry_date, registrar, notes').neq('lifecycle', 'retired')
+  const doms = (all ?? []).filter(d => !(d.registrar === 'GoDaddy' && d.notes?.includes('[godaddy-synced]')) && (!only || only.includes(d.domain.toLowerCase())))
   let updated = 0; const failed: string[] = []
-  for (const d of doms ?? []) {
-    if (d.registrar === 'GoDaddy' && d.notes?.includes('[godaddy-synced]')) continue
-    const r = await lookupRdap(d.domain)
-    if (!r || !r.expiry) { failed.push(d.domain); continue }
-    const patch: Record<string, unknown> = {}
-    if (r.expiry !== d.expiry_date) patch.expiry_date = r.expiry
-    if (!d.registrar && r.registrar) patch.registrar = r.registrar
-    if (!Object.keys(patch).length) continue
-    const { error } = await supabaseAdmin.from('email_domains').update(patch).eq('id', d.id)
-    if (error) { failed.push(d.domain); continue }
-    updated++
-    await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'updated', entity: 'email_domains', entity_id: d.id, before: { expiry_date: d.expiry_date, registrar: d.registrar }, after: patch, reason: 'Read from the public registration record (RDAP)' })
+  for (let i = 0; i < doms.length; i += 8) {
+    await Promise.all(doms.slice(i, i + 8).map(async d => {
+      const r = await lookupRdap(d.domain)
+      if (!r || !r.expiry) { failed.push(d.domain); return }
+      const patch: Record<string, unknown> = {}
+      if (r.expiry !== d.expiry_date) patch.expiry_date = r.expiry
+      if (!d.registrar && r.registrar) patch.registrar = r.registrar
+      if (!Object.keys(patch).length) return
+      const { error } = await supabaseAdmin.from('email_domains').update(patch).eq('id', d.id)
+      if (error) { failed.push(d.domain); return }
+      updated++
+      await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'updated', entity: 'email_domains', entity_id: d.id, before: { expiry_date: d.expiry_date, registrar: d.registrar }, after: patch, reason: 'Read from the public registration record (RDAP)' })
+    }))
   }
-  return { checked: doms?.length ?? 0, updated, failed }
+  return { checked: doms.length, updated, failed }
 }

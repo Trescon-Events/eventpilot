@@ -56,8 +56,8 @@ export async function runRenewalCycle(now = new Date()): Promise<{ opened?: stri
     const month = nextCycleMonth(now)
     const { data: ex } = await supabaseAdmin.from('email_renewal_cycles').select('id').eq('cycle_month', month).maybeSingle()
     if (!ex) {
-      const { data: all } = await supabaseAdmin.from('email_domains').select(DOMCOLS).neq('lifecycle', 'retired')
-      const doms = (all ?? []).filter(d => inMonth(d.expiry_date, month)) as Dom[]
+      const { data: all } = await supabaseAdmin.from('email_domains').select(DOMCOLS + ', admin_decision').neq('lifecycle', 'retired').is('admin_decision', null)
+      const doms = ((all ?? []) as unknown as Dom[]).filter(d => inMonth(d.expiry_date, month))
       if (!doms.length) out.note = `No domains expire in ${monthLabel(month)}.`
       else {
         const { data: rv } = await supabaseAdmin.from('email_renewal_reviewers').select('staff_id')
