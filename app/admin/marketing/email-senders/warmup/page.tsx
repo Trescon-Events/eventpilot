@@ -34,16 +34,16 @@ export default function WarmupPage() {
         <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 10 }}>The warmup length defaults to 28 days per mailbox. Do not send real campaigns from a mailbox before its ready date.</div>
       </Card>
       <div style={{ marginTop: 16 }}><Card padded>
-        <div style={{ fontWeight: 700, marginBottom: 4 }}>Daily volume plan (approximate)</div>
+        <div style={{ fontWeight: 700, marginBottom: 4 }}>Daily volume plan (from Mailivery)</div>
         <div style={{ fontSize: 13, color: 'var(--ink3)', marginBottom: 10 }}>
-          Mailivery is set to send every day, weekends included, ramping each mailbox up to {WARMUP_PLAN.target} emails a day over {WARMUP_PLAN.rampDays} days, then holding {WARMUP_PLAN.target} a day until the ready date. This is the plan, not a live count: compare it with the Warm-up Speed and Emails Sent Today figures on the Mailivery dashboard. Mailivery does not publish its exact daily curve, so the in-between days are a straight-line estimate.
+          Emails per mailbox per day, taken from Mailivery&apos;s own schedule on {WARMUP_PLAN.checkedOn}: what was sent up to 22 Dec, Mailivery&apos;s planned ramp from 24 to 30 Dec (reaching 35), then the {WARMUP_PLAN.target} a day target until the ready date. It sends every day, weekends included. 23 Dec is an estimate. This is a record of the plan, not a live count: check the Emails Sent Today figure on the Mailivery dashboard.
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))', gap: 6 }}>
           {plan.map(r => (
             <div key={r.date} style={{ padding: '6px 8px', borderRadius: 8, border: r.date === today ? '2px solid var(--teal)' : '1px solid var(--border, #e5e7eb)', background: r.phase === 'send-ready' ? 'color-mix(in srgb, var(--teal) 14%, transparent)' : 'var(--bg2)' }}>
               <div style={{ fontSize: 11, color: 'var(--ink3)' }}>{r.weekday} {r.date.slice(5)}</div>
               <div style={{ fontSize: 15, fontWeight: 800 }}>{r.perMailbox}<span style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink3)' }}> each</span></div>
-              <div style={{ fontSize: 11, color: 'var(--ink3)' }}>{r.total} total{r.phase === 'send-ready' ? ' · ready' : ''}</div>
+              <div style={{ fontSize: 11, color: 'var(--ink3)' }}>{r.total} total{r.phase === 'send-ready' ? ' · ready' : r.phase === 'sent' ? ' · sent' : r.phase === 'estimate' ? ' · est.' : ''}</div>
             </div>))}
         </div>
       </Card></div>
