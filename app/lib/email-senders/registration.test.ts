@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseRdap } from './registration'
-import { parseGodaddyItems } from './godaddy'
+import { parseGodaddyItems, sameExpiry } from './godaddy'
 import { validateThresholds } from './thresholds'
 
 test('RDAP: expiry date and registrar name', () => {
@@ -19,4 +19,9 @@ test('thresholds: ranges and ordering enforced', () => {
   assert.equal(validateThresholds({ expiry_critical_days: 40 }).ok, false)
   assert.equal(validateThresholds({ dns_warn_score: 15 }).ok, false)
   assert.equal(validateThresholds({ dns_warn_score: 'x' }).ok, false)
+})
+
+test('a one-day UTC difference is the same expiry date; a real change is not', () => {
+  assert.equal(sameExpiry('2027-12-15', '2027-12-16'), true); assert.equal(sameExpiry('2027-12-16', '2027-12-16'), true)
+  assert.equal(sameExpiry('2027-12-14', '2027-12-16'), false); assert.equal(sameExpiry(null, '2027-12-16'), false); assert.equal(sameExpiry(null, null), true)
 })

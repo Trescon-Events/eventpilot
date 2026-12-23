@@ -9,6 +9,11 @@ const BASE = 'https://api.godaddy.com'
 export const godaddyStatus = () => getGlobalSecretStatus(GODADDY_SECRET_ID)
 export const saveGodaddyToken = (t: string, staffId: string) => setGlobalSecret(GODADDY_SECRET_ID, 'GoDaddy read-only token (Email Senders)', t.trim(), staffId)
 
+/** GoDaddy reports expiry as a UTC instant, so a late-evening expiry reads one day earlier than the portfolio page and the public record. A difference of a day or less is the same date. */
+export function sameExpiry(a: string | null, b: string | null): boolean {
+  if (!a || !b) return a === b
+  return Math.abs(new Date(a + 'T00:00:00Z').getTime() - new Date(b + 'T00:00:00Z').getTime()) <= 86_400_000
+}
 export type GdDomain = { domain: string; status: string | null; expiry: string | null; autoRenew: boolean | null; privacy: boolean | null; locked: boolean | null; nameservers: string[] }
 type Item = { domain?: string; status?: string; expiresAt?: string; autoRenew?: boolean; privacy?: boolean; transferLock?: boolean; nameServers?: string[] }
 export function parseGodaddyItems(items: Item[]): GdDomain[] {
@@ -20,7 +25,7 @@ export async function listGodaddyDomains(): Promise<{ ok: true; domains: GdDomai
   if (!token) return { ok: false, error: 'GoDaddy is not connected.' }
   const all: GdDomain[] = []; let pageToken = ''
   for (let i = 0; i < 20; i++) {
-    const r = await fetch(`${BASE}/v3/domains/domain-names?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}&lifecycleGroups=ACTIVE`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
+    const r = await fetch(`${BASE}/v3/domains/domain-names?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
     if (!r) return { ok: false, error: 'Could not reach GoDaddy.' }
     if (r.status === 401) return { ok: false, error: 'GoDaddy did not accept the saved token (401). On GoDaddy the token shows as "Never used" when the pasted value is not the real token. Create a new token, copy the token value shown once on creation (not its name or ID) and use Replace token.' }
     if (r.status === 403) return { ok: false, error: 'GoDaddy refused: the token lacks the domains.domain:read permission, or the account is not eligible for the Domains API.' }
@@ -46,7 +51,7 @@ export async function syncGodaddy(): Promise<{ skipped?: string; matched?: numbe
       const g = byName.get(d.domain.toLowerCase()); if (!g) continue
       matched++
       const patch: Record<string, unknown> = {}
-      if (g.expiry && g.expiry !== d.expiry_date) patch.expiry_date = g.expiry
+      if (g.expiry && !sameExpiry(g.expiry, d.expiry_date)) patch.expiry_date = g.expiry
       if (g.autoRenew !== null && g.autoRenew !== d.auto_renew) patch.auto_renew = g.autoRenew
       if (d.registrar !== 'GoDaddy') patch.registrar = 'GoDaddy'
       if (!d.notes?.includes('[godaddy-synced]')) patch.notes = `${d.notes ? d.notes + ' ' : ''}[godaddy-synced]`
