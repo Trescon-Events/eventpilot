@@ -20,6 +20,7 @@ export type Facts = {
   host: 'godaddy' | 'cloudflare' | 'other'; hostReady: boolean
   dns: { score: number; spfOk: boolean; dmarcPresent: boolean; dmarcStrong: boolean; dkimOk: boolean } | null
   blocklistOk: boolean | null; links: number; mailboxes: number; fixes: FixSummary[]
+  msReady: boolean; google: { ready: boolean; state: 'verified' | 'pending' | 'none' | null }
 }
 const has = (f: Facts, ...keys: string[]) => f.fixes.filter(x => keys.includes(x.key))
 
@@ -33,7 +34,7 @@ export function checklist(f: Facts): Item[] {
   if (p === 'reserved') return items
   const mail = true   // every non-reserved domain should be protected against spoofing, even a website that sends no mail
   items.push({ key: 'dns_access', label: 'EventPilot can edit this domain\'s DNS', state: f.host === 'other' ? 'todo' : f.hostReady ? 'done' : 'todo', detail: f.host === 'other' ? 'DNS is hosted somewhere EventPilot cannot edit. Every DNS change below has to be made there by a person; EventPilot will show the exact record.' : f.hostReady ? `Hosted at ${f.host === 'godaddy' ? 'GoDaddy' : 'Cloudflare'}; the token is saved.` : `Hosted at ${f.host === 'godaddy' ? 'GoDaddy' : 'Cloudflare'} but its token is not saved. Save it in Domains > DNS fixes.`, action: 'none' })
-  if (p === 'outreach') items.push({ key: 'tenant', label: 'Domain added to the outreach Microsoft 365 tenant', state: f.tenant ? 'done' : 'todo', detail: f.tenant ? `Found in the ${f.tenantName} tenant (detected automatically).` : 'EventPilot checks Microsoft daily and will tick this by itself once the domain is in a tenant.', action: 'manual', steps: [
+  if (p === 'outreach') items.push({ key: 'tenant', label: 'Domain added to the outreach Microsoft 365 tenant', state: f.tenant ? 'done' : f.msReady && f.hostReady ? 'fixable' : 'todo', detail: f.tenant ? `Found in the ${f.tenantName} tenant (detected automatically).` : f.msReady && f.hostReady ? 'EventPilot can add it to the tenant, publish the ownership record, verify it and set mail routing.' : 'Connect Microsoft in Domains > Settings and EventPilot does this itself. Until then, by hand (EventPilot ticks it once Microsoft shows the domain in the tenant):', action: 'manual', fixKeys: f.msReady && f.hostReady ? ['ms_add_domain'] : [], steps: [
     { title: 'Open the Microsoft 365 admin centre of the outreach tenant', detail: 'Sign in as an admin of the tresconoutreach tenant.', link: 'https://admin.microsoft.com/Adminportal/Home#/Domains' },
     { title: 'Add the domain', detail: 'Settings > Domains > Add domain, type the domain name, choose "Add records for me" is not available for GoDaddy-hosted DNS here, so choose manual: Microsoft shows one TXT record to prove ownership.' },
     { title: 'Add the TXT record it shows', detail: 'Give the record to EventPilot admins (Domains > DNS fixes shows the DNS host) or add it at GoDaddy, then click Verify in Microsoft. Do not let Microsoft change MX or SPF itself: EventPilot sets those.' },
@@ -68,7 +69,10 @@ export function checklist(f: Facts): Item[] {
   ] })
   if (p === 'outreach') items.push({ key: 'mailboxes', label: 'Mailboxes created for this domain', state: f.mailboxes > 0 ? 'done' : f.skipped.mailboxes ? 'skipped' : 'todo', detail: f.mailboxes > 0 ? `${f.mailboxes} mailbox${f.mailboxes > 1 ? 'es' : ''} registered.` : 'Create them in Microsoft 365, then add them under Email Senders > Mailboxes so warm-up is tracked. Skip if not yet.', action: 'mailboxes', skippable: true })
   items.push({ key: 'event', label: 'Linked to an event', state: f.links > 0 ? 'done' : f.skipped.event ? 'skipped' : 'todo', detail: f.links > 0 ? `${f.links} link${f.links > 1 ? 's' : ''}.` : 'Pick the event this domain serves, or skip if the event is not in EventPilot yet. You can come back any time.', action: 'event', skippable: true })
-  items.push({ key: 'postmaster', label: 'Google Postmaster and Search Console', state: 'later', detail: 'Not automated yet. Added to this checklist once the Google connection is built.', action: 'none' })
+  if (mail) {
+    const g = f.google
+    items.push({ key: 'postmaster', label: 'Google Postmaster Tools', state: !g.ready ? 'later' : g.state === 'verified' ? 'done' : f.hostReady ? 'fixable' : 'todo', detail: !g.ready ? 'Connect Google in Domains > Settings and EventPilot adds the domain, publishes the proof and reads its spam rate daily. Not counted until then.' : g.state === 'verified' ? 'Verified. EventPilot reads spam rate, authentication and delivery errors daily (Google shows data only once the domain sends enough mail to Gmail).' : g.state === 'pending' ? 'Added, waiting for Google to see the proof record. Click again in a few minutes.' : 'EventPilot can add it to Postmaster Tools and verify it.', action: 'fix', fixKeys: g.ready && g.state !== 'verified' && f.hostReady ? ['pm_enroll'] : [] })
+  }
   return items
 }
 export function progress(items: Item[]) {
@@ -78,3 +82,5 @@ export function progress(items: Item[]) {
 }
 /** The fixes "Set everything up" may run in one click: the low-risk ones only. */
 export const SETUP_FIXES = ['spf_add_microsoft', 'spf_create', 'dmarc_create', 'dkim_m365']
+/** Connected-service steps that "Set everything up" also runs when their connection exists (in this order: tenant first, Postmaster last). */
+export const CONNECT_STEPS = ['ms_add_domain', 'pm_enroll']

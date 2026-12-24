@@ -2,7 +2,9 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { applyFix, ctxFor } from './dns-apply'
 import { detectHost, hostReady } from './dns-providers'
 import { describeChange, proposeFixes } from './dns-fixes'
-import { checklist, progress, PURPOSES, SETUP_FIXES, type Facts, type Purpose } from './onboarding-rules'
+import { checklist, progress, PURPOSES, SETUP_FIXES, CONNECT_STEPS, type Facts, type Purpose } from './onboarding-rules'
+import { addDomainToTenant, msReady, OUTREACH_TENANT } from './ms-graph'
+import { googleReady, pmEnroll, pmState } from './google'
 
 /* Domain onboarding state. Stored in the existing email_tasks table (kind 'domain_onboarding', one per domain): progress = { purpose, skipped:{}, manual:{} }. Everything else
    is read live, so the checklist always matches reality and ticks itself as EventPilot fixes things. */
@@ -29,6 +31,9 @@ export async function loadFacts(domainId: string) {
     detectHost(d.domain),
   ])
   const ready = await hostReady(host)
+  const gReady = await googleReady().catch(() => false)
+  const pm = gReady ? await pmState(d.domain).catch(() => null) : null
+  const mReady = await msReady(OUTREACH_TENANT).catch(() => false)
   const ctx = await ctxFor(d)
   const c = dnsQ.data
   const fixes = c ? proposeFixes(ctx, c.raw ?? {}).map(p => ({ key: p.key, label: p.label, lines: p.changes.map(describeChange), auto: p.autoAllowed })) : []
@@ -39,6 +44,7 @@ export async function loadFacts(domainId: string) {
     host, hostReady: ready,
     dns: c ? { score: c.score, spfOk: !!c.spf?.ok, dmarcPresent: !!c.dmarc?.record, dmarcStrong: !!c.dmarc?.ok, dkimOk: !!c.dkim?.ok } : null,
     blocklistOk: blQ.data ? !!blQ.data.ok : null, links: links.count ?? 0, mailboxes: boxes.count ?? 0, fixes,
+    msReady: mReady, google: { ready: gReady, state: pm },
   }
   const items = checklist(facts), prog = progress(items)
   if (prog.complete && row?.status === 'open') await supabaseAdmin.from('email_tasks').update({ status: 'done', completed_at: new Date().toISOString(), completed_by: 'EventPilot (verified)', note: 'Every checklist item is done or skipped.' }).eq('id', row.id)
@@ -64,7 +70,19 @@ export async function runSetup(domainId: string, actor: string): Promise<{ resul
   const keys = [...new Set(f.items.filter(i => i.state === 'fixable').flatMap(i => i.fixKeys ?? []))].filter(k => SETUP_FIXES.includes(k))
   const results: { fix: string; ok: boolean; message: string }[] = []
   for (const k of keys) { const r = await applyFix(domainId, k as never, actor, 'manual'); results.push({ fix: k, ok: r.ok, message: r.message }) }
+  const steps = [...new Set(f.items.filter(i => i.state === 'fixable').flatMap(i => i.fixKeys ?? []))].filter(k => CONNECT_STEPS.includes(k))
+  for (const k of CONNECT_STEPS.filter(x => steps.includes(x))) { const r = await connectStep(domainId, k, actor); results.push({ fix: k, ok: r.ok, message: r.message }) }
   return { results }
+}
+/** One connected-service step: add the domain to the Microsoft tenant, or enrol it in Google Postmaster Tools. */
+export async function connectStep(domainId: string, step: string, actor: string): Promise<{ ok: boolean; message: string }> {
+  const { data: d } = await supabaseAdmin.from('email_domains').select('id, domain').eq('id', domainId).maybeSingle(); if (!d) return { ok: false, message: 'Domain not found.' }
+  let r: { ok: boolean; message: string }
+  if (step === 'ms_add_domain') { const { data: t } = await supabaseAdmin.from('email_tenants').select('id, name').eq('name', OUTREACH_TENANT).maybeSingle(); r = t ? await addDomainToTenant(d, t) : { ok: false, message: 'The outreach tenant is not in the registry.' } }
+  else if (step === 'pm_enroll') r = await pmEnroll(d.domain)
+  else return { ok: false, message: 'Unknown step.' }
+  await supabaseAdmin.from('email_audit').insert({ actor_id: actor, action: 'onboarding_step', entity: 'email_domains', entity_id: domainId, after: { step, ok: r.ok }, reason: r.message })
+  return r
 }
 export async function openOnboardings() {
   const { data } = await supabaseAdmin.from('email_tasks').select('id, domain_id, title, created_at, progress').eq('kind', 'domain_onboarding').eq('status', 'open').order('created_at', { ascending: false })

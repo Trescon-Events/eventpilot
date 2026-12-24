@@ -24,7 +24,7 @@ export async function hostReady(h: Host): Promise<boolean> {
   return false
 }
 const unquote = (s: string) => s.replace(/^"([\s\S]*)"$/, '$1')
-export type Dns = { read: (type: RecType, name: string) => Promise<string[]>; write: (type: RecType, name: string, values: string[]) => Promise<void> }
+export type Dns = { read: (type: RecType, name: string) => Promise<string[]>; write: (type: RecType, name: string, values: string[]) => Promise<void>; readMx: () => Promise<{ host: string; priority: number }[]>; writeMx: (host: string, priority: number) => Promise<void> }
 const fail = (m: string): never => { throw new Error(m) }
 
 async function godaddy(domain: string): Promise<Dns> {
@@ -39,6 +39,8 @@ async function godaddy(domain: string): Promise<Dns> {
   }
   return {
     read: async (type, name) => { const r = await call(url(type, name), {}); if (!r.ok) fail(`GoDaddy read failed (${r.status}).`); return ((await r.json()) as { data: string }[]).map(x => unquote(x.data)) },
+    readMx: async () => { const r = await call(url('TXT' as RecType, '@').replace('/TXT/', '/MX/'), {}); if (!r.ok) return []; return ((await r.json()) as { data: string; priority?: number }[]).map(x => ({ host: x.data.replace(/\.$/, ''), priority: x.priority ?? 0 })) },
+    writeMx: async (host, priority) => { const r = await call(url('TXT' as RecType, '@').replace('/TXT/', '/MX/'), { method: 'PUT', body: JSON.stringify([{ data: host, priority, ttl: 3600 }]) }); if (!r.ok) fail(`GoDaddy MX write failed (${r.status}): ${(await r.text()).slice(0, 160)}`) },
     write: async (type, name, values) => {
       if (!values.length) { const r = await call(url(type, name), { method: 'DELETE' }); if (!r.ok && r.status !== 404) fail(`GoDaddy delete failed (${r.status}).`); return }
       const r = await call(url(type, name), { method: 'PUT', body: JSON.stringify(values.map(data => ({ data, ttl: 3600 }))) })
@@ -63,6 +65,8 @@ async function cloudflare(domain: string): Promise<Dns> {
   const list = async (type: RecType, name: string) => await api(`/zones/${zone}/dns_records?type=${type}&name=${encodeURIComponent(full(name))}&per_page=100`) as { id: string; content: string }[]
   return {
     read: async (type, name) => (await list(type, name)).map(r => unquote(r.content)),
+    readMx: async () => (await api(`/zones/${zone}/dns_records?type=MX&name=${encodeURIComponent(domain)}&per_page=100`) as { content: string; priority: number }[]).map(r => ({ host: r.content.replace(/\.$/, ''), priority: r.priority })),
+    writeMx: async (host, priority) => { await api(`/zones/${zone}/dns_records`, { method: 'POST', body: JSON.stringify({ type: 'MX', name: domain, content: host, priority, ttl: 1 }) }) },
     write: async (type, name, values) => {
       const cur = await list(type, name), have = new Map(cur.map(r => [unquote(r.content), r.id]))
       for (const [v, id] of have) if (!values.includes(v)) await api(`/zones/${zone}/dns_records/${id}`, { method: 'DELETE' })

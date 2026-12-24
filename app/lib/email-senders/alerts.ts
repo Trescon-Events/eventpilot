@@ -12,7 +12,7 @@ const BASE = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders
 type Draft = { type: string; severity: 'warning' | 'critical'; title: string; what: string; why: string; fix: string }
 
 const lines = (f: Finding[]) => f.filter(x => x.level !== 'ok')
-export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null; dnsFixes?: string[] } = {}): Draft[] {
+export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null; dnsFixes?: string[]; spamRate?: number | null } = {}): Draft[] {
   const th = opts.th ?? THRESHOLD_DEFAULTS
   const out: Draft[] = []
   if (opts.adminDecision === 'stop') return out   // an admin decided to let this domain lapse: no renewal alerts for it. (Auto-renew is never alerted on: every renewal here is paid by hand.)
@@ -28,6 +28,7 @@ export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: Blockli
       out.push({ type: 'dns_problem', severity: lost ? 'critical' : 'warning', title: `${domain}: email setup problem (DNS ${dns.score}/40)`, what: bad.map(x => x.text).join(' ') || `DNS health dropped to ${dns.score}/40.`, why: 'Without correct SPF, DKIM and DMARC records, Gmail and Outlook are more likely to send this domain\'s mail to spam or reject it.', fix: [...(opts.dnsFixes ?? []), ...(opts.dnsFixes?.length ? [] : bad.map(x => x.fix).filter(Boolean))].join(' ') || 'Open the domain page for the failing check.' })
     }
   }
+  if (typeof opts.spamRate === 'number' && opts.spamRate >= 0.001) out.push({ type: 'postmaster_spam', severity: opts.spamRate >= 0.003 ? 'critical' : 'warning', title: `${domain}: Gmail users mark ${(opts.spamRate * 100).toFixed(2)}% of its mail as spam`, what: `Google Postmaster Tools reports a user-reported spam rate of ${(opts.spamRate * 100).toFixed(2)}% over the last week. Google asks senders to stay under 0.10% and never reach 0.30%.`, why: 'Above 0.30% Gmail starts sending the domain\'s mail to spam or rejecting it, for every campaign.', fix: 'Pause campaigns from this domain. Check the list that was mailed (unverified or old contacts are the usual cause), remove non-engaged recipients, make unsubscribing easy, then resume slowly. EventPilot re-reads the rate daily and closes this alert when it falls under 0.10%.' })
   if (expiry) {
     const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
     if (days <= th.expiry_warn_days) out.push({ type: 'domain_expiry', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} expires in ${Math.max(days, 0)} days`, what: `The domain registration ends on ${expiry}.`, why: 'If it lapses, mail stops and the domain can be taken by someone else.', fix: 'Renew it by hand (payments here are manual): GoDaddy > Domain Portfolio > the domain > Renew. EventPilot picks up the new expiry date at the next daily sync. If the domain is not needed, let it lapse and mark it Stop on the Renewals page.' })
@@ -53,13 +54,15 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
       return `${x.label} - ${what}.${who}${x.humanAfter ? ' Then: ' + x.humanAfter : ''}`
     }))
   } catch { /* planner unavailable: fall back to the generic fix text */ }
+  const spam = new Map<string, number>()
+  try { const { data: rd } = await supabaseAdmin.from('email_reputation_readings').select('domain_id, value, read_at').eq('source', 'postmaster').eq('metric', 'spam_rate').order('read_at', { ascending: false }).limit(300); for (const r of rd ?? []) if (!spam.has(r.domain_id) && r.value !== null && !Number.isNaN(Number(r.value))) spam.set(r.domain_id, Number(r.value)) } catch { /* readings unavailable */ }
   const used = new Set<string>([...(boxRows ?? []).map(b => b.domain_id), ...(linkRows ?? []).map(l => l.domain_id).filter(Boolean)])
   const dns = new Map<string, DnsCheck>(); for (const r of dnsRows ?? []) if (!dns.has(r.domain_id)) dns.set(r.domain_id, r)
   const bl = new Map<string, BlocklistCheck>(); for (const r of blRows ?? []) if (!bl.has(r.domain_id)) bl.set(r.domain_id, r)
   const openKey = new Map((open ?? []).map(a => [`${a.entity_id}:${a.type}`, a]))
   const wanted = new Set<string>(); const opened: { id: string; domain: string; d: Draft }[] = []
   for (const dom of domains ?? []) {
-    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, dnsFixes: fixText.get(dom.id), autoRenew: dom.auto_renew, adminDecision: dom.admin_decision, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
+    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, spamRate: spam.get(dom.id), dnsFixes: fixText.get(dom.id), autoRenew: dom.auto_renew, adminDecision: dom.admin_decision, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
       const key = `${dom.id}:${d.type}`; wanted.add(key)
       const cur = openKey.get(key)
       const body = { severity: d.severity, title: d.title, what_happened: d.what, why_it_matters: d.why, fix_steps: d.fix }

@@ -1,7 +1,7 @@
 /* The guided tasks. PURE: each kind turns a few facts into a title, a summary and numbered steps. A step has what to do, the detail (where to click, what to type) and
    optionally a link. Tasks exist only for things a person must do; EventPilot does everything else itself. */
 export type TaskStep = { title: string; detail: string; link?: string }
-export type TaskKind = 'dkim_signing' | 'classify_domain' | 'renew_domain' | 'mailivery_weekly'
+export type TaskKind = 'dkim_signing' | 'classify_domain' | 'renew_domain' | 'mailivery_weekly' | 'ms_connect' | 'google_connect'
 export type TaskDraft = { kind: TaskKind; title: string; summary: string; steps: TaskStep[]; dueDays: number }
 const APP = '/admin/marketing/email-senders'
 
@@ -56,5 +56,28 @@ export function mailiveryWeekly(p: { week: string }): TaskDraft {
       { title: 'Type each domain\'s health score into EventPilot', detail: 'Email Senders > Domains > the domain > Reputation readings > Mailivery health score. Run an Inbox Placement Test first once before 14 January, and record it too.', link: `${APP}/domains` },
     ],
   }
+}
+export function msConnect(): TaskDraft {
+  return { kind: 'ms_connect', dueDays: 14, title: 'Connect Microsoft 365 so EventPilot can add domains to the outreach tenant',
+    summary: 'A one-time app registration in the outreach tenant (needs a tenant admin and MFA). After it, onboarding a domain adds it to Microsoft 365, proves ownership and sets mail routing by itself. The app can only manage domains.',
+    steps: [
+      { title: 'Sign in to Microsoft Entra as an admin of the outreach tenant', detail: 'Use the tresconoutreach tenant admin account.', link: 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade' },
+      { title: 'Register an app', detail: 'App registrations > New registration. Name: EventPilot domains. Supported account types: this organizational directory only. No redirect URI. Register.' },
+      { title: 'Copy two ids', detail: 'On the app\'s Overview page copy the Application (client) ID and the Directory (tenant) ID.' },
+      { title: 'Create a secret', detail: 'Certificates & secrets > New client secret > 24 months > Add. Copy the Value immediately; Microsoft shows it only once.' },
+      { title: 'Give it the domain permission', detail: 'API permissions > Add a permission > Microsoft Graph > Application permissions > Domain.ReadWrite.All > Add. Then click "Grant admin consent for tresconoutreach" and confirm.' },
+      { title: 'Paste the three values into EventPilot', detail: 'Domains > Settings > Microsoft 365: tenant id, client id, secret. Save, then Test. EventPilot closes this task when the test passes.', link: '/admin/domains/settings' },
+    ] }
+}
+export function googleConnect(): TaskDraft {
+  return { kind: 'google_connect', dueDays: 14, title: 'Connect Google so EventPilot can manage Postmaster Tools',
+    summary: 'A one-time Google sign-in by the account that owns the Postmaster domains. After it, EventPilot adds each domain to Postmaster Tools, publishes the proof record, and reads its spam rate and authentication daily.',
+    steps: [
+      { title: 'Open the Google Cloud console as the digital@ account', detail: 'Create a project named EventPilot (or reuse one).', link: 'https://console.cloud.google.com/projectcreate' },
+      { title: 'Enable the API', detail: 'APIs & Services > Library > search "Gmail Postmaster Tools API" > Enable.', link: 'https://console.cloud.google.com/apis/library' },
+      { title: 'Set up the consent screen', detail: 'APIs & Services > OAuth consent screen. Choose Internal if the account is in a Google Workspace, otherwise External and add digital@ as a test user. Add the scopes postmaster.domain and postmaster.traffic.readonly.' },
+      { title: 'Create an OAuth client', detail: 'Credentials > Create credentials > OAuth client ID > Web application. Authorised redirect URI, exactly: https://eventpilot.tresconglobal.com/api/marketing/email-senders/google/callback. Create, then copy the client ID and secret.' },
+      { title: 'Paste them into EventPilot and sign in', detail: 'Domains > Settings > Google: client id and secret, Save, then "Connect Google" and approve with the account that owns Postmaster. EventPilot closes this task when the test passes.', link: '/admin/domains/settings' },
+    ] }
 }
 export const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y = t.getUTCFullYear(); return `${y}-W${String(Math.ceil(((t.getTime() - Date.UTC(y, 0, 1)) / 86_400_000 + 1) / 7)).padStart(2, '0')}` }

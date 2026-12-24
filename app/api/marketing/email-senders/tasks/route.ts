@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 export async function GET(req: NextRequest) {
   { const g = await gateEitherApi(req, 'user'); if (g instanceof NextResponse) return g }
   const scope = req.nextUrl.searchParams.get('scope')                       // 'domains' | 'email' | none = all
-  const kinds = scope === 'domains' ? ['dkim_signing', 'classify_domain', 'renew_domain'] : scope === 'email' ? ['mailivery_weekly'] : null
+  const kinds = scope === 'domains' ? ['dkim_signing', 'classify_domain', 'renew_domain', 'ms_connect', 'google_connect'] : scope === 'email' ? ['mailivery_weekly'] : null
   const [{ data: open }, { data: closed }] = await Promise.all([
     (kinds ? supabaseAdmin.from('email_tasks').select('*').eq('status', 'open').in('kind', kinds) : supabaseAdmin.from('email_tasks').select('*').eq('status', 'open')).order('due_at', { ascending: true }),
     (kinds ? supabaseAdmin.from('email_tasks').select('*').neq('status', 'open').in('kind', kinds) : supabaseAdmin.from('email_tasks').select('*').neq('status', 'open')).order('completed_at', { ascending: false }).limit(30),
