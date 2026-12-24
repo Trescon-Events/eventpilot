@@ -1,6 +1,6 @@
 // event-dates: project-dates-ok — display and ordering only: the raw columns are selected solely so eventDays() can pick the real event days (actual dates first); nothing here acts on them
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateEitherApi as gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { eventDays } from '@/app/lib/events/event-days'
 import { writeAudit } from '@/app/lib/email-senders/audit'

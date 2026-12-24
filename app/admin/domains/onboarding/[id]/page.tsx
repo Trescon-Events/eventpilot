@@ -7,6 +7,7 @@ import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 import { useLinks } from '@/app/lib/email-senders/useLinks'
 import { AssignCard } from '@/app/admin/marketing/email-senders/LinkParts'
+import DomainEventLinks from '../../DomainEventLinks'
 import { PURPOSES, type Item, type ItemState, type Purpose } from '@/app/lib/email-senders/onboarding-rules'
 
 /* The onboarding wizard for one domain: pick the purpose, then the live checklist. EventPilot ticks items itself as records appear; "Set everything up" applies the low-risk DNS fixes in one go.
@@ -66,10 +67,11 @@ export default function OnboardingWizard({ params }: { params: Promise<{ id: str
             </div>}
             {(it.action === 'fix' || it.action === 'manual') && it.state === 'fixable' && level === 'admin' && <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>{(it.fixKeys ?? []).map(k => <Button key={k} variant="ghost" disabled={busy === k} onClick={() => applyFix(k)}>{busy === k ? 'Working…' : k === 'ms_add_domain' ? 'Add to Microsoft tenant' : k === 'pm_enroll' ? 'Add to Google Postmaster' : `Apply ${k.replace(/_/g, ' ')}`}</Button>)}</div>}
             {it.steps && it.state !== 'done' && <ol style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 13, display: 'grid', gap: 4 }}>{it.steps.map((s, i) => <li key={i}><b>{s.title}.</b> {s.detail}{s.link && <> <a href={s.link} target="_blank" rel="noreferrer" style={{ color: 'var(--teal)' }}>Open</a></>}</li>)}</ol>}
-            {it.action === 'manual' && it.key !== 'tenant' && <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: 13 }}><input type="checkbox" checked={it.state === 'done'} disabled={it.state === 'waiting' || busy === it.key} onChange={e => act(it.key, { action: 'manual', item: it.key, done: e.target.checked })} />I have done this</label>}
-            {it.action === 'event' && it.state !== 'done' && <div style={{ marginTop: 8 }}>
-              {reg.data && L.data && it.state !== 'skipped' && <AssignCard reg={reg.data} events={L.data.events} sender={{ domainId: id }} onAdd={async b => { const e = await L.add(b); await load(); return e }} />}
-              <Button variant="ghost" disabled={busy === 'skip-event'} onClick={() => act('skip-event', { action: 'skip', item: 'event', skip: it.state !== 'skipped' })}>{it.state === 'skipped' ? 'Un-skip: I want to link an event now' : 'Skip: the event is not in EventPilot yet'}</Button>
+            {it.action === 'manual' && it.key !== 'tenant' && <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, fontSize: 13 }}><input type="checkbox" checked={it.state === 'done'} disabled={busy === it.key} onChange={e => act(it.key, { action: 'manual', item: it.key, done: e.target.checked })} />I have done this</label>}
+            {it.action === 'event' && <div style={{ marginTop: 8 }}>
+              {L.data && <DomainEventLinks domainId={id} links={L.data.links} events={L.data.events} onAdd={async b => { const e = await L.add(b); await load(); return e }} onEnd={async (lid, r) => { const e = await L.end(lid, r); await load(); return e }} />}
+              {reg.data && L.data && it.state !== 'skipped' && <div style={{ marginTop: 8 }}><AssignCard reg={reg.data} events={L.data.events} sender={{ domainId: id }} onAdd={async b => { const e = await L.add(b); await load(); return e }} /></div>}
+              {it.state !== 'done' && <Button variant="ghost" disabled={busy === 'skip-event'} onClick={() => act('skip-event', { action: 'skip', item: 'event', skip: it.state !== 'skipped' })}>{it.state === 'skipped' ? 'Un-skip: I want to link an event now' : 'Skip: the event is not in EventPilot yet'}</Button>}
             </div>}
             {it.action === 'mailboxes' && it.state !== 'done' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><Link href="/admin/marketing/email-senders/mailboxes" style={{ color: 'var(--teal)', fontSize: 13 }}>Open Mailboxes</Link><Button variant="ghost" onClick={() => act('skip-mb', { action: 'skip', item: 'mailboxes', skip: it.state !== 'skipped' })}>{it.state === 'skipped' ? 'Un-skip' : 'Skip for now'}</Button></div>}
           </Card>))}

@@ -19,7 +19,7 @@ export type Facts = {
   expiry: string | null; cost: number | string | null; tenant: boolean; tenantName: string | null
   host: 'godaddy' | 'cloudflare' | 'other'; hostReady: boolean
   dns: { score: number; spfOk: boolean; dmarcPresent: boolean; dmarcStrong: boolean; dkimOk: boolean } | null
-  blocklistOk: boolean | null; links: number; mailboxes: number; fixes: FixSummary[]
+  blocklistOk: boolean | null; links: number; eventNames?: string[]; mailboxes: number; fixes: FixSummary[]
   msReady: boolean; google: { ready: boolean; state: 'verified' | 'pending' | 'none' | null }
 }
 const has = (f: Facts, ...keys: string[]) => f.fixes.filter(x => keys.includes(x.key))
@@ -51,7 +51,7 @@ export function checklist(f: Facts): Item[] {
   if (p === 'outreach' || (p === 'main_event' && f.tenant)) {
     const dk = has(f, 'dkim_m365')
     items.push({ key: 'dkim_records', label: 'Microsoft DKIM records published', state: f.dns?.dkimOk && !dk.length ? 'done' : dk.length ? (f.hostReady ? 'fixable' : 'todo') : f.tenant ? (f.dns ? 'todo' : 'waiting') : 'waiting', detail: dk.length ? dk.flatMap(x => x.lines).join(' ') : f.dns?.dkimOk ? 'Both DKIM records are published.' : f.tenant ? `DKIM records are missing. ${dnsNote}` : 'Waits for the tenant above.', action: 'fix', fixKeys: dk.map(x => x.key) })
-    items.push({ key: 'dkim_signing', label: 'Microsoft DKIM signing switched on', state: f.manual.dkim_signing ? 'done' : f.dns?.dkimOk ? 'todo' : 'waiting', detail: 'Only a tenant admin can do this; Microsoft does not show the setting from outside. Tick it when done.', action: 'manual', steps: [
+    items.push({ key: 'dkim_signing', label: 'Microsoft DKIM signing switched on', state: f.manual.dkim_signing ? 'done' : f.dns?.dkimOk ? 'todo' : 'waiting', detail: f.manual.dkim_signing ? 'Ticked as done.' : f.dns?.dkimOk ? 'Only a tenant admin can do this; Microsoft does not show the setting from outside. Tick it when done.' : 'Only a tenant admin can do this; Microsoft does not show the setting from outside. EventPilot has not yet seen the DKIM records (it re-checks daily), but if Defender already shows signing Enabled you can tick it now.', action: 'manual', steps: [
       { title: 'Open the Defender portal DKIM page', detail: 'Sign in as an admin of this domain\'s tenant.', link: 'https://security.microsoft.com/dkimv2' },
       { title: 'Select the domain and switch signing ON', detail: '"Sign messages for this domain with DKIM signatures" > Enabled. If Microsoft cannot find the records, wait 15 minutes and retry.' },
     ] })
@@ -68,7 +68,7 @@ export function checklist(f: Facts): Item[] {
     { title: 'Wait for "Verified" and tick this step', detail: 'Usually minutes; up to a day.' },
   ] })
   if (p === 'outreach') items.push({ key: 'mailboxes', label: 'Mailboxes created for this domain', state: f.mailboxes > 0 ? 'done' : f.skipped.mailboxes ? 'skipped' : 'todo', detail: f.mailboxes > 0 ? `${f.mailboxes} mailbox${f.mailboxes > 1 ? 'es' : ''} registered.` : 'Create them in Microsoft 365, then add them under Email Senders > Mailboxes so warm-up is tracked. Skip if not yet.', action: 'mailboxes', skippable: true })
-  items.push({ key: 'event', label: 'Linked to an event', state: f.links > 0 ? 'done' : f.skipped.event ? 'skipped' : 'todo', detail: f.links > 0 ? `${f.links} link${f.links > 1 ? 's' : ''}.` : 'Pick the event this domain serves, or skip if the event is not in EventPilot yet. You can come back any time.', action: 'event', skippable: true })
+  items.push({ key: 'event', label: 'Linked to an event', state: f.links > 0 ? 'done' : f.skipped.event ? 'skipped' : 'todo', detail: f.links > 0 ? (f.eventNames?.length ? `Linked to ${f.eventNames.join(', ')}. Change it below when the next edition takes over.` : `${f.links} link${f.links > 1 ? 's' : ''}.`) : 'Pick the event this domain serves, or skip if the event is not in EventPilot yet. You can come back any time.', action: 'event', skippable: true })
   if (mail) {
     const g = f.google
     items.push({ key: 'postmaster', label: 'Google Postmaster Tools', state: !g.ready ? 'later' : g.state === 'verified' ? 'done' : f.hostReady ? 'fixable' : 'todo', detail: !g.ready ? 'Connect Google in Domains > Settings and EventPilot adds the domain, publishes the proof and reads its spam rate daily. Not counted until then.' : g.state === 'verified' ? 'Verified. EventPilot reads spam rate, authentication and delivery errors daily (Google shows data only once the domain sends enough mail to Gmail).' : g.state === 'pending' ? 'Added, waiting for Google to see the proof record. Click again in a few minutes.' : 'EventPilot can add it to Postmaster Tools and verify it.', action: 'fix', fixKeys: g.ready && g.state !== 'verified' && f.hostReady ? ['pm_enroll'] : [] })

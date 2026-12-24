@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateEitherApi as gateApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 

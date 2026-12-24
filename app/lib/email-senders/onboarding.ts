@@ -26,10 +26,12 @@ export async function loadFacts(domainId: string) {
     d.tenant_id ? supabaseAdmin.from('email_tenants').select('name').eq('id', d.tenant_id).maybeSingle() : Promise.resolve({ data: null }),
     supabaseAdmin.from('email_dns_checks').select('score, spf, dkim, dmarc, raw').eq('domain_id', d.id).order('checked_at', { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from('email_blocklist_checks').select('ok').eq('domain_id', d.id).order('checked_at', { ascending: false }).limit(1).maybeSingle(),
-    supabaseAdmin.from('email_sender_links').select('id', { count: 'exact', head: true }).eq('domain_id', d.id).eq('status', 'active'),
+    supabaseAdmin.from('email_sender_links').select('event_id').eq('domain_id', d.id).eq('status', 'active'),
     supabaseAdmin.from('email_mailboxes').select('id', { count: 'exact', head: true }).eq('domain_id', d.id).neq('lifecycle', 'retired'),
     detectHost(d.domain),
   ])
+  const linkedEvents = (links.data ?? []).map(l => l.event_id)
+  const { data: evs } = linkedEvents.length ? await supabaseAdmin.from('events').select('id, name').in('id', linkedEvents) : { data: [] }
   const ready = await hostReady(host)
   const gReady = await googleReady().catch(() => false)
   const pm = gReady ? await pmState(d.domain).catch(() => null) : null
@@ -43,7 +45,7 @@ export async function loadFacts(domainId: string) {
     expiry: d.expiry_date, cost: d.renewal_cost, tenant: !!d.tenant_id, tenantName: (tenant.data as { name?: string } | null)?.name ?? null,
     host, hostReady: ready,
     dns: c ? { score: c.score, spfOk: !!c.spf?.ok, dmarcPresent: !!c.dmarc?.record, dmarcStrong: !!c.dmarc?.ok, dkimOk: !!c.dkim?.ok } : null,
-    blocklistOk: blQ.data ? !!blQ.data.ok : null, links: links.count ?? 0, mailboxes: boxes.count ?? 0, fixes,
+    blocklistOk: blQ.data ? !!blQ.data.ok : null, links: linkedEvents.length, eventNames: (evs ?? []).map(e => e.name), mailboxes: boxes.count ?? 0, fixes,
     msReady: mReady, google: { ready: gReady, state: pm },
   }
   const items = checklist(facts), prog = progress(items)
