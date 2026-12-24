@@ -1352,6 +1352,22 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'domains' },
     },
     {
+      key: 'domains-onboarding', label: 'Domain Onboarding',
+      description: 'Set a new domain up step by step: DNS, DKIM, tenant, event and more. EventPilot does what it can.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/domains/onboarding',
+      breadcrumbPattern: '/admin/domains/onboarding', breadcrumbParent: 'domains',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'domains' },
+    },
+    {
+      key: 'domains-onboarding-wizard', label: 'Domain Onboarding Checklist',
+      description: 'The live setup checklist for one domain.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/domains/onboarding/:id',
+      breadcrumbPattern: '/admin/domains/onboarding/:id', breadcrumbParent: 'domains-onboarding',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'domains' },
+    },
+    {
       key: 'domains-dns-fixes', label: 'Domain DNS Fixes',
       description: 'Proposed fixes for domain email-authentication records, applied by an admin or automatically, with one-click undo.',
       icon: I.message, color: '#0291DB',

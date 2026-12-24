@@ -1,7 +1,8 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { sendAlert } from '@/app/lib/alerts/send'
 import { sameExpiry } from './godaddy'
-import { classifyDomain, dkimSigning, isoWeek, mailiveryWeekly, renewDomain, type TaskDraft } from './task-kinds'
+import { ensureOnboarding } from './onboarding-core'
+import { dkimSigning, isoWeek, mailiveryWeekly, renewDomain, type TaskDraft } from './task-kinds'
 import { getThresholds } from './thresholds'
 import { costLabel } from './types'
 
@@ -29,7 +30,7 @@ export async function syncTasks(now = new Date()): Promise<{ created: number; ve
   let created = 0
   const make = async (d: TaskDraft, key: string, id: string | null, due?: Date) => { if (await createTask(d, key, id, due)) created++ }
   for (const d of doms ?? []) {
-    if (d.notes?.includes('Added automatically when it appeared') && d.kind === 'other' && !(d.purpose ?? '').trim()) await make(classifyDomain({ domain: d.domain, expiry: d.expiry_date }), `classify_domain:${d.id}`, d.id)   // domains the GoDaddy sync added by itself
+    if (d.notes?.includes('Added automatically when it appeared') && d.kind === 'other' && !(d.purpose ?? '').trim()) { if (await ensureOnboarding(d.id, d.domain)) created++ }   // domains the GoDaddy sync added by itself start a guided onboarding
     if (d.expiry_date && d.admin_decision !== 'stop') {      // renewal: needed once the expiry is inside the warning window
       const days = Math.floor((new Date(d.expiry_date + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
       if (days <= th.expiry_warn_days) await make(renewDomain({ domain: d.domain, expiry: d.expiry_date, cost: costLabel(d) }), `renew_domain:${d.id}:${d.expiry_date.slice(0, 4)}`, d.id, new Date(new Date(d.expiry_date + 'T00:00:00Z').getTime() - 3 * 86_400_000))

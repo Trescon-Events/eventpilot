@@ -11,14 +11,14 @@ import { dkimTaskFor } from './tasks'
 const BASE = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders'
 export const MAX_AUTO = 5
 export const AUTOFIX_KEY = 'dns_autofix'
-type Dom = { id: string; domain: string; kind: string; tenant_id: string | null }
+export type Dom = { id: string; domain: string; kind: string; tenant_id: string | null }
 export type ApplyResult = { ok: boolean; message: string; fixId?: number; verified?: boolean; humanAfter?: string }
 
 export async function autofixEnabled(): Promise<boolean> {
   const { data } = await supabaseAdmin.from('email_settings').select('value').eq('key', AUTOFIX_KEY).maybeSingle()
   return Number(data?.value ?? 0) === 1
 }
-async function ctxFor(d: Dom): Promise<FixCtx> {
+export async function ctxFor(d: Dom): Promise<FixCtx> {
   let tenantInitial: string | null = null
   if (d.tenant_id) { const { data } = await supabaseAdmin.from('email_tenants').select('name').eq('id', d.tenant_id).maybeSingle(); if (data?.name) tenantInitial = `${data.name}.onmicrosoft.com` }
   return { domain: d.domain, kind: d.kind, microsoft: !!d.tenant_id, tenantInitial }

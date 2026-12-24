@@ -5,6 +5,7 @@ import { useLevel } from '@/app/lib/email-senders/useLevel'
 
 const TABS: { href: string; label: string; exact?: boolean }[] = [
   { href: '/admin/domains', label: 'All domains', exact: true },
+  { href: '/admin/domains/onboarding', label: 'Onboarding' },
   { href: '/admin/domains/review', label: 'Renewal review' },
   { href: '/admin/domains/dns-fixes', label: 'DNS fixes' },
   { href: '/admin/domains/tasks', label: 'Tasks' },
