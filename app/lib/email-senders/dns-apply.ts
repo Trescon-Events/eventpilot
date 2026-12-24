@@ -141,7 +141,7 @@ export async function reviewRecentFixes(): Promise<{ flagged: number }> {
     lines.push(`<b>${dom?.domain ?? a.entity_id}</b>: after "${a.reason}" the DNS score fell from ${before} to ${latest.score}/40.`)
     await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'EventPilot (automatic)', action: 'dns_fix_regression_alerted', entity: 'domain', entity_id: a.entity_id, reason: String(a.id), after: { before, now: latest.score } })
   }
-  if (lines.length) await sendAlert('email_sender_critical', { subject: `Email senders: a DNS fix may have made things worse (${lines.length})`, html: `<p>${lines.join('</p><p>')}</p><p><b>What to do:</b> open DNS fixes, check the change in the log, and click <b>Undo</b> if it was wrong. Automatic fixing skips these domains until then.</p><p><a href="${BASE}/dns-fixes">Open DNS fixes</a></p>`, bellTitle: 'A DNS fix may have lowered a score', bellBody: lines.length + ' domain(s) scored lower after a fix', link: '/admin/marketing/email-senders/dns-fixes' })
+  if (lines.length) await sendAlert('email_sender_critical', { subject: `Email senders: a DNS fix may have made things worse (${lines.length})`, html: `<p>${lines.join('</p><p>')}</p><p><b>What to do:</b> open DNS fixes, check the change in the log, and click <b>Undo</b> if it was wrong. Automatic fixing skips these domains until then.</p><p><a href="${BASE}/dns-fixes">Open DNS fixes</a></p>`, bellTitle: 'A DNS fix may have lowered a score', bellBody: lines.length + ' domain(s) scored lower after a fix', link: '/admin/domains/dns-fixes' })
   return { flagged: lines.length }
 }
 
@@ -168,7 +168,7 @@ export async function runAutofix(): Promise<{ enabled: boolean; fixed: number; f
   }
   if (done.length || failed.length) {
     const html = `${done.length ? `<p>EventPilot fixed ${done.length} DNS problem${done.length > 1 ? 's' : ''} by itself:</p><ul>${done.map(x => `<li>${x}</li>`).join('')}</ul><p>Each change is logged and can be undone in one click.</p>` : ''}${human.length ? `<p><b>Needs a person:</b></p><ul>${human.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}${failed.length ? `<p><b>Could not fix (needs a person):</b></p><ul>${failed.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}<p><a href="${BASE}/dns-fixes">Open DNS fixes</a></p>`
-    await sendAlert(failed.length ? 'email_sender_critical' : 'email_sender_digest', { subject: `Email senders: ${done.length} DNS fix${done.length === 1 ? '' : 'es'} applied automatically${failed.length ? `, ${failed.length} need you` : ''}`, html, bellTitle: 'EventPilot fixed DNS problems', bellBody: `${done.length} fixed, ${failed.length} need a person`, link: '/admin/marketing/email-senders/dns-fixes' })
+    await sendAlert(failed.length ? 'email_sender_critical' : 'email_sender_digest', { subject: `Email senders: ${done.length} DNS fix${done.length === 1 ? '' : 'es'} applied automatically${failed.length ? `, ${failed.length} need you` : ''}`, html, bellTitle: 'EventPilot fixed DNS problems', bellBody: `${done.length} fixed, ${failed.length} need a person`, link: '/admin/domains/dns-fixes' })
   }
   return { enabled: true, fixed: done.length, failed: failed.length }
 }

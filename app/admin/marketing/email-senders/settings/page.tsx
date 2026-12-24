@@ -2,8 +2,6 @@
 
 import PageHeader from '@/app/components/PageHeader'
 import AccessTab from '@/app/components/AccessTab'
-import ThresholdsCard from '../ThresholdsCard'
-import ReviewersCard from '../ReviewersCard'
 
 /* Settings > Access for Email Senders: the same admin/user tiers every other module has.
    User = see everything, add and edit records, run checks, propose changes. Admin = also approve changes, the password vault, the Mailivery key, and granting access here. */
@@ -18,8 +16,7 @@ export default function EmailSendersSettingsPage() {
         <b>User</b>: sees everything, adds and edits domains and mailboxes, assigns senders to events, runs checks and proposes changes. <b>Admin</b>: also approves or rejects changes, uses the password vault, manages the Mailivery key and grants access here. Platform admins always have admin access. Alert recipients are set under Admin &gt; Super Admin &gt; Alerts.
       </div>
       <AccessTab moduleKey="email-senders" moduleLabel="Email Senders" />
-      <div style={{ marginTop: 16 }}><ReviewersCard /></div>
-      <div style={{ marginTop: 16 }}><ThresholdsCard /></div>
+      <div style={{ marginTop: 16, fontSize: 13, color: 'var(--ink3)' }}>Renewal reviewers and the expiry / DNS alert thresholds now live in Domains &gt; Settings.</div>
     </div>
   )
 }

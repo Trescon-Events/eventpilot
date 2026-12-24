@@ -56,6 +56,10 @@ const nextConfig: NextConfig = {
       { source: '/admin/toolkit/corporate-marketing', destination: '/brand-content/content/company-profile', permanent: false },
       { source: '/admin/toolkit/corporate-marketing/:path*', destination: '/brand-content/content/company-profile', permanent: false },
       { source: '/admin/branding', destination: '/brand-content/brand/book', permanent: false },
+      // Domains split out of Email Senders (2026-12-24): old links in emails and bookmarks keep working.
+      { source: '/admin/marketing/email-senders/renewals/review', destination: '/admin/domains/review', permanent: false },
+      { source: '/admin/marketing/email-senders/renewals', destination: '/admin/domains', permanent: false },
+      { source: '/admin/marketing/email-senders/dns-fixes', destination: '/admin/domains/dns-fixes', permanent: false },
     ]
   },
   async headers() {

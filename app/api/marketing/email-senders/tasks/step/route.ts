@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateEitherApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { id, step, done } -> tick or untick one step (records who and when). When the last step is ticked the task is closed by that person, unless EventPilot verifies it itself first. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'user'); if (g instanceof NextResponse) return g
+  const g = await gateEitherApi(req, 'user'); if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({}))
   if (typeof b.id !== 'string' || !Number.isInteger(b.step) || typeof b.done !== 'boolean') return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
   const { data: t } = await supabaseAdmin.from('email_tasks').select('*').eq('id', b.id).eq('status', 'open').maybeSingle()

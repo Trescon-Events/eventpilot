@@ -49,7 +49,7 @@ export default function RenewalReviewPage() {
   const [data, setData] = useState<Data | null>(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState('')
   const reload = useCallback(() => { fetch('/api/marketing/email-senders/renewal-review').then(r => r.json()).then(d => d.error ? setErr(d.error) : setData(d)).catch(() => setErr('Could not load.')) }, [])
   useEffect(() => { reload() }, [reload])
-  const head = <PageHeader eyebrow="Email Senders" title="Monthly renewal review" description="On the 15th of each month the domains expiring the next month come here. Each reviewer marks keep or discard; when all have answered, the admins act. A domain nobody answers for is renewed by default." />
+  const head = <PageHeader eyebrow="Domains" title="Monthly renewal review" description="On the 15th of each month the domains expiring the next month come here. Each reviewer marks keep or discard; when all have answered, the admins act. A domain nobody answers for is renewed by default." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   async function submit(id: string) { const r = await post('/api/marketing/email-senders/renewal-review/submit', { cycle_id: id }); setMsg(r.error ?? (r.finalised ? 'Submitted. Everyone has answered, so the admins have been sent the final list.' : 'Submitted. The admins get the list once everyone has answered.')); reload() }

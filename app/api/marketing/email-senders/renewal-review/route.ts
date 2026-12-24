@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { domainUsage, usageText, inActiveUse } from '@/app/lib/email-senders/usage'
 
 /* GET -> the latest renewal review rounds with every domain, every reviewer's answer and comment, who has submitted, and the admins' outcomes. */
 export async function GET(req: NextRequest) {
-  const g = await gateApi(req, 'user')
+  const g = await gateDomainsApi(req, 'user')
   if (g instanceof NextResponse) return g
   const { data: cycles } = await supabaseAdmin.from('email_renewal_cycles').select('*').order('cycle_month', { ascending: false }).limit(6)
   const ids = (cycles ?? []).map(c => c.id)

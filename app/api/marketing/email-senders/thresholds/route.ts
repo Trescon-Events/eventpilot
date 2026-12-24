@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getThresholds, validateThresholds } from '@/app/lib/email-senders/thresholds'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* GET -> current alert thresholds (defaults until changed). PATCH { ...some thresholds, reason } -> change them. Admin-only; every change is audited. */
 export async function GET(req: NextRequest) {
-  { const g = await gateApi(req, 'admin'); if (g instanceof NextResponse) return g }
+  { const g = await gateDomainsApi(req, 'admin'); if (g instanceof NextResponse) return g }
   return NextResponse.json(await getThresholds())
 }
 export async function PATCH(req: NextRequest) {
-  const g = await gateApi(req, 'admin')
+  const g = await gateDomainsApi(req, 'admin')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
   const v = validateThresholds(b)

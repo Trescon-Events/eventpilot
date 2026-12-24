@@ -43,6 +43,7 @@ const TOOLS: { registryKey: string; accessKey: string; settingsUrl: string; lega
   { registryKey: 'kb',                   accessKey: 'kb',                   settingsUrl: '/admin/toolkit/knowledge-base/settings' },
   { registryKey: 'content',              accessKey: 'content',              settingsUrl: '/content/settings' },
   { registryKey: 'email-senders',        accessKey: 'email-senders',        settingsUrl: '/admin/marketing/email-senders/settings' },
+  { registryKey: 'domains',              accessKey: 'domains',              settingsUrl: '/admin/domains/settings' },
   { registryKey: 'hr',                   accessKey: 'hr',                   settingsUrl: '/hr/settings' },
   { registryKey: 'finance',              accessKey: 'finance',              settingsUrl: '/finance/settings' },
 ]

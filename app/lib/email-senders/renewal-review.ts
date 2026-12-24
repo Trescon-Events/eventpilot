@@ -2,20 +2,20 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
-import { MODULE_KEY } from './access'
+import { MODULE_KEY, DOMAINS_KEY } from './access'
 import { shouldOpen, nextCycleMonth, inMonth, monthLabel, dueAt, reminderDue, verdictFor, readyToFinalise, adminAction, type Decision } from './renewal-rules'
 import { costLabel } from './types'
 import { domainUsage, usageText, inActiveUse, type Usage } from './usage'
 
 /* Monthly domain renewal review. Opens on/after the 15th for the domains expiring NEXT month, emails the reviewers (people chosen by admins in Settings),
    collects keep/discard answers with comments, and sends the combined list to the console admins once everyone has submitted (or after the deadline). */
-const LINK = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders/renewals/review'
+const LINK = 'https://eventpilot.tresconglobal.com/admin/domains/review'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 type Dom = { id: string; domain: string; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; kind: string; tracking: string }
 type Person = { id: string; name: string; email: string | null }
 
 export async function adminPeople(): Promise<Person[]> {
-  const { data: ma } = await supabaseAdmin.from('module_access').select('staff_id').eq('module_key', MODULE_KEY).eq('tier', 'admin')
+  const { data: ma } = await supabaseAdmin.from('module_access').select('staff_id').in('module_key', [MODULE_KEY, DOMAINS_KEY]).eq('tier', 'admin')
   const ids = (ma ?? []).map(r => r.staff_id as string)
   const { data } = await supabaseAdmin.from('staff_members').select('id, name, email, access_enabled').or(`${ids.length ? `id.in.(${ids.join(',')}),` : ''}email.eq.${SUPER_ADMIN_EMAIL}`)
   return (data ?? []).filter(p => p.access_enabled !== false) as Person[]
@@ -27,7 +27,7 @@ export async function peopleByIds(ids: string[]): Promise<Person[]> {
 }
 async function mail(people: Person[], subject: string, html: string, bellTitle: string, bellBody: string): Promise<boolean> {
   const to = people.filter(p => p.email); if (!to.length) return false
-  await notifyStaff(to.map(p => p.id), { type: 'email_sender_renewal', title: bellTitle, body: bellBody, link: '/admin/marketing/email-senders/renewals/review' })
+  await notifyStaff(to.map(p => p.id), { type: 'email_sender_renewal', title: bellTitle, body: bellBody, link: '/admin/domains/review' })
   try { await sendSystemMail({ to: to.map(p => p.email!), subject, html }); return true } catch (e) { console.error('[renewal-review] email failed:', e instanceof Error ? e.message : e); return false }
 }
 const line = (d: Dom, usage: Map<string, Usage>) => { const u = usage.get(d.id); return `<b>${esc(d.domain)}</b>, expires ${d.expiry_date}, cost ${costLabel(d) ?? 'not entered'} a year, auto-renew ${d.auto_renew === null ? 'unknown' : d.auto_renew ? 'on' : 'OFF'}, ${esc(usageText(u, d))}${inActiveUse(u) ? ' <b style="color:#b91c1c">(ASSIGNED TO EVENT SENDING: discarding it would stop that sending)</b>' : ''}` }

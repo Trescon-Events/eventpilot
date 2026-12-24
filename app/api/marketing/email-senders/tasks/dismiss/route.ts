@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateEitherApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { id, reason } -> an admin closes a task that is no longer needed. A reason is required and logged. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'admin'); if (g instanceof NextResponse) return g
+  const g = await gateEitherApi(req, 'admin'); if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({}))
   if (typeof b.id !== 'string' || typeof b.reason !== 'string' || b.reason.trim().length < 3) return NextResponse.json({ error: 'Give a reason.' }, { status: 400 })
   const { data: me } = await supabaseAdmin.from('staff_members').select('name').eq('id', g.session.sid).maybeSingle()

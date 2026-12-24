@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { cycle_id, domain_id, outcome: renewed|lapse, note } -> an admin records what was actually done at the registrar, after the team's decision was sent. Admin-only. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'admin')
+  const g = await gateDomainsApi(req, 'admin')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
   if (typeof b.cycle_id !== 'string' || typeof b.domain_id !== 'string' || !['renewed', 'lapse'].includes(String(b.outcome))) return NextResponse.json({ error: 'Choose renewed or lapse.' }, { status: 400 })

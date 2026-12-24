@@ -49,7 +49,7 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   try {
     for (const p of await listProposals()) fixText.set(p.domain_id, p.proposals.map(x => {
       const what = x.changes.map(describeChange).join('; ')
-      const who = p.host === 'other' ? ` A person must make this change at the domain's DNS host (EventPilot cannot edit it there).` : !p.ready ? ` EventPilot can apply this once the ${p.host === 'godaddy' ? 'GoDaddy write' : 'Cloudflare'} token is saved (Renewals / DNS fixes page).` : ` EventPilot can apply this: open DNS fixes and click Apply${x.autoAllowed ? ', or switch on automatic fixing' : ''}.`
+      const who = p.host === 'other' ? ` A person must make this change at the domain's DNS host (EventPilot cannot edit it there).` : !p.ready ? ` EventPilot can apply this once the ${p.host === 'godaddy' ? 'GoDaddy write' : 'Cloudflare'} token is saved (Domains > DNS fixes page).` : ` EventPilot can apply this: open DNS fixes and click Apply${x.autoAllowed ? ', or switch on automatic fixing' : ''}.`
       return `${x.label} - ${what}.${who}${x.humanAfter ? ' Then: ' + x.humanAfter : ''}`
     }))
   } catch { /* planner unavailable: fall back to the generic fix text */ }

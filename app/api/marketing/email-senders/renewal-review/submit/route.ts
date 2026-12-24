@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { finalise } from '@/app/lib/email-senders/renewal-review'
 import { readyToFinalise } from '@/app/lib/email-senders/renewal-rules'
 
 /* POST { cycle_id } -> the reviewer confirms their answers (every domain must be answered). When the last reviewer submits, the admins get the final list straight away. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'user')
+  const g = await gateDomainsApi(req, 'user')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
   if (typeof b.cycle_id !== 'string') return NextResponse.json({ error: 'Missing review.' }, { status: 400 })

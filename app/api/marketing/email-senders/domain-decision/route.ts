@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { domain_id, decision: 'stop' | 'keep' | 'clear', note } -> an admin decides a domain directly, skipping the monthly review.
    stop = we are letting it go (needs a reason); keep = always renew; clear = put it back into the normal review. Admin-only, audited. Changes nothing at the registrar. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'admin')
+  const g = await gateDomainsApi(req, 'admin')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
   if (typeof b.domain_id !== 'string' || !['stop', 'keep', 'clear'].includes(String(b.decision))) return NextResponse.json({ error: 'Choose stop, keep or clear.' }, { status: 400 })

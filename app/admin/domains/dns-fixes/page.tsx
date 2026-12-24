@@ -18,7 +18,7 @@ const riskColor = { low: 'teal', medium: 'amber', high: 'red' } as const
 const th = { padding: 6, textAlign: 'left' as const, color: 'var(--ink3)' }
 
 export default function DnsFixesPage() {
-  const level = useLevel()
+  const level = useLevel('domains')
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(''); const [results, setResults] = useState<Record<string, { ok: boolean; text: string }>>({})
   const load = useCallback(() => fetch('/api/marketing/email-senders/dns-fixes').then(r => r.json()).then(j => j.error ? setErr(j.error) : setD(j)).catch(() => setErr('Could not load.')), [])
   useEffect(() => { if (level === 'admin') load() }, [level, load])
@@ -37,7 +37,7 @@ export default function DnsFixesPage() {
     if (on && !window.confirm('Switch on automatic fixing?\n\nOnce a day EventPilot will apply only these low-risk fixes, only on outreach domains, at most 5 per run: add Microsoft 365 to SPF, create a missing SPF or DMARC record, publish the Microsoft DKIM CNAMEs. It never touches main event domains and never tightens DMARC. You get an email for everything it does, and each change can be undone here.')) return
     setBusy('auto'); await post('/api/marketing/email-senders/dns-fixes/autofix', { enabled: on }); setBusy(''); load()
   }
-  const head = <PageHeader eyebrow="Email Senders" title="DNS fixes" description="Problems found in domain email-authentication records, what EventPilot would change, and what it has already changed. Every change is logged and can be undone." />
+  const head = <PageHeader eyebrow="Domains" title="DNS fixes" description="Problems found in domain email-authentication records, what EventPilot would change, and what it has already changed. Every change is logged and can be undone." />
   if (level !== 'admin') return <div style={{ padding: 24 }}>{head}<Card padded>This page is for console admins.</Card></div>
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!d) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>

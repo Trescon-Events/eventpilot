@@ -3,22 +3,22 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
-import GodaddyPanel from '../GodaddyPanel'
-import GodaddyWritePanel from '../GodaddyWritePanel'
+import GodaddyPanel from './GodaddyPanel'
+import GodaddyWritePanel from './GodaddyWritePanel'
 import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { costLabel } from '@/app/lib/email-senders/types'
 
 /* Domain renewals: every domain's renewal date, auto-renew status and whether anything uses it, so none lapses by accident and none is renewed for nothing. */
 type Row = { id: string; domain: string; kind: string; tracking: 'sending' | 'portfolio'; registrar: string | null; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; lifecycle: string; notes: string | null; used: boolean; admin_decision: 'stop' | 'keep' | null; admin_decision_note: string | null; admin_decision_name: string | null }
 export default function RenewalsPage() {
-  const level = useLevel(); const [today] = useState(() => Date.now())
+  const level = useLevel('domains'); const [today] = useState(() => Date.now())
   const [rows0, setRows0] = useState<Row[] | null>(null); const [err, setErr] = useState('')
   const [openId, setOpenId] = useState<string | null>(null); const [note, setNote] = useState(''); const [aerr, setAerr] = useState('')
   const [q, setQ] = useState(''); const [only, setOnly] = useState<'all' | 'sending' | 'portfolio' | 'off' | 'soon' | 'decided'>('all')
   useEffect(() => { fetch('/api/marketing/email-senders/domains-all').then(r => r.json()).then(d => d.error ? setErr(d.error) : setRows0(d.domains)).catch(() => setErr('Could not load.')) }, [])
   const load = () => fetch('/api/marketing/email-senders/domains-all').then(r => r.json()).then(d => d.error ? setErr(d.error) : setRows0(d.domains))
   async function decide(id: string, decision: 'stop' | 'keep' | 'clear') { const r = await fetch('/api/marketing/email-senders/domain-decision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domain_id: id, decision, note }) }).then(x => x.json()).catch(() => ({ error: 'Network error.' })); if (r.error) setAerr(r.error); else { setAerr(''); setOpenId(null); setNote(''); load() } }
-  const head = <PageHeader eyebrow="Email Senders" title="Domain renewals" description="Every domain we own or manage: when it expires, what it costs, whether it renews itself, and whether anything uses it. Nothing here changes anything at GoDaddy." />
+  const head = <PageHeader eyebrow="Domains" title="Domains" description="Every domain we own or manage: when it expires, what it costs, whether it renews itself, and whether anything uses it. Nothing here changes anything at GoDaddy." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!rows0) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const all = rows0.filter(d => d.lifecycle !== 'retired').map(d => {
@@ -34,7 +34,7 @@ export default function RenewalsPage() {
     <div style={{ padding: '24px', maxWidth: '1150px' }}>
       {head}
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-        <Card padded><Link href="/admin/marketing/email-senders/renewals/review" style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the monthly renewal review →</Link><span style={{ fontSize: 13, color: 'var(--ink3)' }}> (each month the team decides keep or discard for the domains expiring next month)</span></Card>
+        <Card padded><Link href="/admin/domains/review" style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the monthly renewal review →</Link><span style={{ fontSize: 13, color: 'var(--ink3)' }}> (each month the team decides keep or discard for the domains expiring next month)</span></Card>
         {level === 'admin' && <GodaddyPanel onDone={() => window.location.reload()} />}
         {level === 'admin' && <GodaddyWritePanel />}
         <Card padded>

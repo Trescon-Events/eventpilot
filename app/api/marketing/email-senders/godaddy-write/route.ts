@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { godaddyWriteStatus, saveGodaddyWriteToken, testGodaddyWrite } from '@/app/lib/email-senders/godaddy'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* GET -> whether a GoDaddy WRITE token is saved (never the token). POST { key } -> save it, encrypted. POST { test: true } -> check GoDaddy accepts it (read call only). Admin-only. */
 export async function GET(req: NextRequest) {
-  { const g = await gateApi(req, 'admin'); if (g instanceof NextResponse) return g }
+  { const g = await gateDomainsApi(req, 'admin'); if (g instanceof NextResponse) return g }
   return NextResponse.json(await godaddyWriteStatus())
 }
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'admin')
+  const g = await gateDomainsApi(req, 'admin')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({}))
   if (b.test === true) return NextResponse.json(await testGodaddyWrite())

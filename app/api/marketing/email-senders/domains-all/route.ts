@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* GET -> EVERY domain the company owns or manages (sending domains and the rest of the portfolio) with renewal facts and what uses it. For the Renewals tab. */
 export async function GET(req: NextRequest) {
-  const g = await gateApi(req, 'user')
+  const g = await gateDomainsApi(req, 'user')
   if (g instanceof NextResponse) return g
   const [d, m, l] = await Promise.all([
     supabaseAdmin.from('email_domains').select('id, domain, kind, tracking, registrar, expiry_date, auto_renew, renewal_cost, renewal_currency, lifecycle, notes, admin_decision, admin_decision_note, admin_decision_by, admin_decision_at').order('expiry_date', { ascending: true, nullsFirst: true }),

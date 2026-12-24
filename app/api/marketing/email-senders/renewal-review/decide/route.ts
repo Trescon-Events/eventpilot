@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { gateApi } from '@/app/lib/email-senders/access'
+import { gateDomainsApi } from '@/app/lib/email-senders/access'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { writeAudit } from '@/app/lib/email-senders/audit'
 
 /* POST { cycle_id, domain_id, decision: keep|discard, comment } -> a reviewer's answer for one domain (changeable until the round is finalised). A discard needs a comment. */
 export async function POST(req: NextRequest) {
-  const g = await gateApi(req, 'user')
+  const g = await gateDomainsApi(req, 'user')
   if (g instanceof NextResponse) return g
   const b = await req.json().catch(() => ({})) as Record<string, unknown>
   if (typeof b.cycle_id !== 'string' || typeof b.domain_id !== 'string' || !['keep', 'discard'].includes(String(b.decision))) return NextResponse.json({ error: 'Choose keep or discard.' }, { status: 400 })
