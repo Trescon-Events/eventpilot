@@ -25,10 +25,10 @@ test('expiry: warning at 20 days, critical at 5, nothing at 60', () => {
   assert.equal(draftsFor('a.com', undefined, undefined, '2027-02-20', now).length, 0)
 })
 
-test('an admin STOP silences expiry alerts but warns if auto-renew would still charge us', () => {
+test('an admin STOP silences all renewal alerts; auto-renew is never alerted on (renewals are manual)', () => {
   const soon = new Date('2027-01-10T00:00:00Z')
+  assert.deepEqual(draftsFor('a.com', undefined, undefined, '2027-01-20', soon, { adminDecision: 'stop', autoRenew: true }), [])
   assert.deepEqual(draftsFor('a.com', undefined, undefined, '2027-01-20', soon, { adminDecision: 'stop', autoRenew: false }), [])
-  const d = draftsFor('a.com', undefined, undefined, '2027-01-20', soon, { adminDecision: 'stop', autoRenew: true })
-  assert.equal(d.length, 1); assert.equal(d[0].type, 'domain_stop_autorenew_on')
-  assert.equal(draftsFor('a.com', undefined, undefined, '2027-01-20', soon, { adminDecision: 'keep', autoRenew: true }).some(x => x.type === 'domain_expiry'), true)
+  assert.equal(draftsFor('a.com', undefined, undefined, '2027-01-20', soon, { adminDecision: 'keep', autoRenew: false }).some(x => x.type === 'domain_expiry'), true)
+  assert.equal(draftsFor('a.com', undefined, undefined, '2027-02-20', soon, { autoRenew: false }).length, 0)   // auto-renew off alone raises nothing
 })

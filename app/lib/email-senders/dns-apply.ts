@@ -2,7 +2,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { sendAlert } from '@/app/lib/alerts/send'
 import { FIXES, proposeFixes, describeChange, type Change, type FixCtx, type FixKey, type Proposal, type RecType } from './dns-fixes'
 import { detectHost, dnsFor, hostReady, type Host } from './dns-providers'
-import { runDnsChecks } from './run-checks'
+import { lookupDomain, scoreDns } from './dns-check'
 
 /* Applies, verifies and rolls back DNS fixes. The log is email_audit (action dns_fix_applied / dns_fix_failed / dns_fix_rolled_back; `after` holds the change set and
    `before` the records as they were), so no extra table is needed. Automatic fixing is OFF until an admin switches it on (email_settings.dns_autofix = 1), and even then
@@ -27,6 +27,21 @@ async function log(action: string, d: Dom, actor: string | null, before: unknown
   const { data } = await supabaseAdmin.from('email_audit').insert({ actor_id: actor, actor_name: await actorName(actor), action, entity: 'domain', entity_id: d.id, before, after, reason: reason ?? null }).select('id').single()
   return data?.id
 }
+/** Public resolvers cache the old records for up to the TTL, so a re-check seconds after a change would still see the old ones. Re-score using what the DNS host now confirms for the records we changed, and store that as the latest check. */
+async function rescoreAfter(d: Dom, changes: Change[]): Promise<number | null> {
+  try {
+    const raw = await lookupDomain(d.domain, !!d.tenant_id)
+    for (const c of changes) {
+      if (c.type === 'TXT' && c.name === '@') raw.spf = c.after.filter(v => /^v=spf1(\s|$)/i.test(v))
+      else if (c.type === 'TXT' && c.name === '_dmarc') raw.dmarc = c.after.filter(v => /^v=DMARC1/i.test(v))
+      else { const m = /^(selector[12])\._domainkey$/.exec(c.name); if (c.type === 'CNAME' && m) raw.dkim[m[1]] = c.after.map(v => `CNAME ${v}`) }
+    }
+    const { data: boxes } = await supabaseAdmin.from('email_mailboxes').select('id').eq('domain_id', d.id).limit(1)
+    const r = scoreDns(raw, { microsoft: !!d.tenant_id, expectsMail: !!boxes?.length || d.kind === 'transactional' })
+    await supabaseAdmin.from('email_dns_checks').insert({ domain_id: d.id, mx_ok: r.mx_ok, spf: r.spf, dkim: r.dkim, dmarc: r.dmarc, raw: { ...raw, mx_result: r.mx }, score: r.score })
+    return r.score
+  } catch { return null }
+}
 const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
 
 /** Re-reads the records from the DNS host right now, re-plans the fix on them, writes, reads back, and re-checks public DNS. */
@@ -49,10 +64,9 @@ export async function applyFix(domainId: string, key: FixKey, actor: string | nu
     for (const c of changes) await dns.write(c.type, c.name, c.after)
     let verified = true
     for (const c of changes) { const now = await dns.read(c.type, c.name); if (!same(now, c.after)) verified = false }
-    await new Promise(r => setTimeout(r, 4000))                                            // give public DNS a moment, then re-score
-    const after = (await runDnsChecks(d.id).catch(() => []))[0]?.score ?? null
+    const after = await rescoreAfter(d, changes)
     const id = await log('dns_fix_applied', d, actor, { changes: changes.map(c => ({ type: c.type, name: c.name, values: c.before })) }, { fix: key, host, mode, verified, changes, score_before: score0?.score ?? null, score_after: after }, def.label)
-    return { ok: true, fixId: id, verified, message: verified ? `Done: ${def.label}. The records read back correctly${after !== null ? `; DNS score is now ${after}/40 (public DNS can take a few minutes to catch up)` : ''}.` : 'Written, but the read-back did not match. Check the records at the DNS host.', humanAfter: def.humanAfter }
+    return { ok: true, fixId: id, verified, message: verified ? `Done: ${def.label}. The records read back correctly${after !== null ? `; DNS score is now ${after}/40` : ''}.` : 'Written, but the read-back did not match. Check the records at the DNS host.', humanAfter: def.humanAfter }
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Failed'
     await log('dns_fix_failed', d, actor, null, { fix: key, host, mode, changes }, msg)
@@ -72,7 +86,7 @@ export async function rollbackFix(auditId: number, actor: string): Promise<Apply
     const dns = await dnsFor(d.domain, row.after.host as Host)
     for (const c of row.before.changes as { type: RecType; name: string; values: string[] }[]) await dns.write(c.type, c.name, c.values)
     await log('dns_fix_rolled_back', d, actor, row.after, row.before, String(auditId))
-    await runDnsChecks(d.id).catch(() => [])
+    await rescoreAfter(d, (row.before.changes as { type: RecType; name: string; values: string[] }[]).map(c => ({ type: c.type, name: c.name, before: [], after: c.values })))
     return { ok: true, message: 'Rolled back: the records are as they were before.' }
   } catch (e) { return { ok: false, message: e instanceof Error ? e.message : 'Rollback failed' } }
 }
@@ -83,11 +97,14 @@ export async function listProposals() {
   const { data: checks } = await supabaseAdmin.from('email_dns_checks').select('domain_id, raw, score, checked_at').order('checked_at', { ascending: false }).limit(400)
   const latest = new Map<string, { raw: { spf?: string[]; dmarc?: string[]; dkim?: Record<string, string[]> }; score: number }>()
   for (const c of checks ?? []) if (!latest.has(c.domain_id)) latest.set(c.domain_id, c)
+  const { data: recentApplied } = await supabaseAdmin.from('email_audit').select('id, entity_id, after').eq('action', 'dns_fix_applied').gte('created_at', new Date(Date.now() - 7_200_000).toISOString())
+  const { data: undone } = await supabaseAdmin.from('email_audit').select('reason').eq('action', 'dns_fix_rolled_back').gte('created_at', new Date(Date.now() - 7_200_000).toISOString())
+  const undoneIds = new Set((undone ?? []).map(u => u.reason)), justDone = new Set((recentApplied ?? []).filter(a => !undoneIds.has(String(a.id))).map(a => `${a.entity_id}:${(a.after as { fix?: string }).fix}`))
   const out: { domain_id: string; domain: string; kind: string; host: Host; ready: boolean; score: number | null; proposals: Proposal[] }[] = []
   const readyCache = new Map<Host, boolean>()
   for (const d of doms ?? []) {
     const c = latest.get(d.id); if (!c) continue
-    const proposals = proposeFixes(await ctxFor(d), c.raw)
+    const proposals = proposeFixes(await ctxFor(d), c.raw).filter(p => !justDone.has(`${d.id}:${p.key}`))
     if (!proposals.length) continue
     const host = await detectHost(d.domain)
     if (!readyCache.has(host)) readyCache.set(host, await hostReady(host))

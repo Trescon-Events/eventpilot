@@ -14,13 +14,7 @@ const lines = (f: Finding[]) => f.filter(x => x.level !== 'ok')
 export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null; dnsFixes?: string[] } = {}): Draft[] {
   const th = opts.th ?? THRESHOLD_DEFAULTS
   const out: Draft[] = []
-  if (opts.adminDecision === 'stop') {   // an admin decided to let this domain go: only warn if it would still renew by itself
-    if (expiry && opts.autoRenew === true) {
-      const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
-      if (days <= 60) out.push({ type: 'domain_stop_autorenew_on', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} was marked STOP but auto-renew is still ON (expires in ${Math.max(days, 0)} days)`, what: `An admin decided to let ${domain} lapse, but auto-renew is still switched on at the registrar, so it will be renewed and charged on ${expiry}.`, why: 'We would pay for a domain we decided not to keep.', fix: 'Switch auto-renew OFF for this domain at the registrar (GoDaddy > Domain Portfolio > the domain > Auto-renew). If the decision has changed, set it back to Keep in EventPilot.' })
-    }
-    return out
-  }
+  if (opts.adminDecision === 'stop') return out   // an admin decided to let this domain lapse: no renewal alerts for it. (Auto-renew is never alerted on: every renewal here is paid by hand.)
   if (bl?.ok === false) {
     const names = bl.listed.results.filter(r => r.status === 'listed').map(r => r.name).join(', ')
     out.push({ type: 'blocklisted', severity: 'critical', title: `${domain} is on a blocklist (${names})`, what: `${names} now list ${domain}.`, why: 'Mail from this domain is likely to be filtered as spam or rejected. Every further send makes it worse.', fix: 'Stop all sending from this domain now. Find the cause (usually an unverified list or spam complaints), fix it, then request delisting on the blocklist\'s website.' })
@@ -35,11 +29,7 @@ export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: Blockli
   }
   if (expiry) {
     const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
-    if (days <= th.expiry_warn_days) out.push({ type: 'domain_expiry', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} expires in ${Math.max(days, 0)} days`, what: `The domain registration ends on ${expiry}.`, why: 'If it lapses, mail stops and the domain can be taken by someone else.', fix: 'Renew the domain at its registrar, or turn on auto-renew.' })
-  }
-  if (expiry && opts.autoRenew === false) {
-    const days = Math.floor((new Date(expiry + 'T00:00:00Z').getTime() - now.getTime()) / 86_400_000)
-    if (days <= 60 && days > th.expiry_warn_days) out.push({ type: 'domain_autorenew_off', severity: 'warning', title: `${domain}: auto-renew is OFF and it expires in ${days} days`, what: `Auto-renew is switched off at the registrar and the registration ends on ${expiry}.`, why: 'If nobody renews it by hand, the domain lapses and its mailboxes stop working.', fix: 'Either turn auto-renew on at the registrar, or renew it by hand before the expiry date. If the domain is no longer needed, retire it in Email Senders instead.' })
+    if (days <= th.expiry_warn_days) out.push({ type: 'domain_expiry', severity: days <= th.expiry_critical_days ? 'critical' : 'warning', title: `${domain} expires in ${Math.max(days, 0)} days`, what: `The domain registration ends on ${expiry}.`, why: 'If it lapses, mail stops and the domain can be taken by someone else.', fix: 'Renew it by hand (payments here are manual): GoDaddy > Domain Portfolio > the domain > Renew. EventPilot picks up the new expiry date at the next daily sync. If the domain is not needed, let it lapse and mark it Stop on the Renewals page.' })
   }
   if (opts.unused) out.push({ type: 'domain_unused', severity: 'warning', title: `${domain} is not used by any mailbox or event`, what: 'No mailbox sends from this domain and no event is linked to it.', why: 'We pay to renew it every year for nothing, and idle domains are an easy target for lookalike abuse.', fix: 'Decide whether it has a future use. If yes, link it to an event or add mailboxes. If not, mark it Retired in Email Senders and switch auto-renew off at the registrar so it lapses.' })
   return out

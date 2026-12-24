@@ -19,7 +19,7 @@ const th = { padding: 6, textAlign: 'left' as const, color: 'var(--ink3)' }
 
 export default function DnsFixesPage() {
   const level = useLevel()
-  const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState('')
+  const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(''); const [results, setResults] = useState<Record<string, { ok: boolean; text: string }>>({})
   const load = useCallback(() => fetch('/api/marketing/email-senders/dns-fixes').then(r => r.json()).then(j => j.error ? setErr(j.error) : setD(j)).catch(() => setErr('Could not load.')), [])
   useEffect(() => { if (level === 'admin') load() }, [level, load])
   const post = (url: string, body: object) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => ({ message: 'Network error.' }))
@@ -27,7 +27,7 @@ export default function DnsFixesPage() {
     if (!window.confirm(`${p.label} on ${dom.domain}?\n\n${p.changes.map(c => `${c.type} ${c.name}: ${c.after.join(' | ')}`).join('\n')}\n\nThe old records are saved and the change can be undone.`)) return
     setBusy(dom.domain_id + p.key); setMsg('')
     const r = await post('/api/marketing/email-senders/dns-fixes/apply', { domain_id: dom.domain_id, fix: p.key })
-    setBusy(''); setMsg(`${dom.domain}: ${r.message ?? r.error}${r.humanAfter ? ` Next step for a person: ${r.humanAfter}` : ''}`); load()
+    setBusy(''); const text = `${r.message ?? r.error}${r.humanAfter ? ` Next step for a person: ${r.humanAfter}` : ''}`; setResults(x => ({ ...x, [dom.domain_id]: { ok: !!r.ok, text } })); setMsg(`${dom.domain}: ${text}`); load()
   }
   async function undo(row: LogRow) {
     if (!window.confirm(`Put the ${row.domain} records back as they were before this change?`)) return
@@ -65,6 +65,7 @@ export default function DnsFixesPage() {
                 <Badge color="grey">{HOST[dom.host]}</Badge>{dom.kind === 'main_event' && <Badge color="amber">main event domain</Badge>}
                 {dom.host !== 'other' && !dom.ready && <Badge color="amber">token not saved</Badge>}
               </div>
+              {results[dom.domain_id] && <div style={{ margin: '6px 0', padding: '6px 10px', borderRadius: 6, fontSize: 13, border: `1px solid ${results[dom.domain_id].ok ? 'var(--teal, #0d9488)' : 'var(--red, #dc2626)'}` }}>{results[dom.domain_id].ok ? 'Done. ' : 'Failed. '}{results[dom.domain_id].text}</div>}
               {dom.proposals.map(p => (
                 <div key={p.key} style={{ marginTop: 8, paddingLeft: 10, borderLeft: '3px solid var(--border, #ddd)' }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
