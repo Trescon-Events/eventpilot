@@ -6,7 +6,21 @@ import { getGlobalSecret, getGlobalSecretStatus, setGlobalSecret } from '@/app/l
    and records it against our registry; domains in the account but not in our registry are reported. Nothing here can change anything at GoDaddy. */
 export const GODADDY_SECRET_ID = 'godaddy_pat'
 const BASE = 'https://api.godaddy.com'
+export const GODADDY_WRITE_SECRET_ID = 'godaddy_write_pat'
 export const godaddyStatus = () => getGlobalSecretStatus(GODADDY_SECRET_ID)
+/* The WRITE token (domains.domain:read + domains.domain:update + domains.dns:update) is stored separately from the read-only one and is only used by the approved fix and auto-renew actions. */
+export const godaddyWriteStatus = () => getGlobalSecretStatus(GODADDY_WRITE_SECRET_ID)
+export const saveGodaddyWriteToken = (t: string, staffId: string) => setGlobalSecret(GODADDY_WRITE_SECRET_ID, 'GoDaddy write token: DNS + auto-renew (Email Senders)', t.trim(), staffId)
+/** Harmless check that the write token is accepted: one read call, no changes. */
+export async function testGodaddyWrite(): Promise<{ ok: boolean; message: string }> {
+  const t = await getGlobalSecret(GODADDY_WRITE_SECRET_ID)
+  if (!t) return { ok: false, message: 'No write token saved.' }
+  const r = await fetch(`${BASE}/v3/domains/domain-names?pageSize=1`, { headers: { Authorization: `Bearer ${t}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => null)
+  if (!r) return { ok: false, message: 'Could not reach GoDaddy.' }
+  if (r.status === 401) return { ok: false, message: 'GoDaddy did not accept the token (401). Copy the token value shown once at creation, not its name, and use Replace token.' }
+  if (r.status === 403) return { ok: false, message: 'GoDaddy refused (403): the token lacks permission to read domains.' }
+  return r.ok ? { ok: true, message: 'GoDaddy accepts the write token. (Write permissions themselves are only exercised when a change is applied.)' } : { ok: false, message: `GoDaddy answered ${r.status}.` }
+}
 export const saveGodaddyToken = (t: string, staffId: string) => setGlobalSecret(GODADDY_SECRET_ID, 'GoDaddy read-only token (Email Senders)', t.trim(), staffId)
 
 /** GoDaddy reports expiry as a UTC instant, so a late-evening expiry reads one day earlier than the portfolio page and the public record. A difference of a day or less is the same date. */

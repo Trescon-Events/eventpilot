@@ -99,6 +99,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'none',
   },
   {
+    id: 'godaddy-write', platform: 'GoDaddy write token (DNS and auto-renew)', group: 'Hosting & database',
+    what: 'Second GoDaddy Personal Access Token with domains.domain:read, domains.domain:update and domains.dns:update, pasted in Marketing > Email Senders > Renewals and stored encrypted in the database (global_integration_secrets, id godaddy_write_pat). Used only for admin-approved DNS fixes and auto-renew changes. It cannot buy, pay for or transfer domains.',
+    vars: [], stores: ['database', 'external'],
+    consoleUrl: 'https://developer.godaddy.com/personal-access-token',
+    login: 'the GoDaddy account that owns the domains',
+    rotate: 'developer.godaddy.com/personal-access-token: revoke the old token, generate a new one with the same three permissions, then Replace token in Marketing > Email Senders > Renewals. Tokens expire after at most 1 year.',
+    mode: 'none',
+  },
+  {
     id: 'mailivery', platform: 'Mailivery (email warmup)', group: 'Hosting & database',
     what: 'Email warmup service for the 13 outreach mailboxes. The API key is pasted in Marketing > Email Senders and stored encrypted in the database (global_integration_secrets, id mailivery_api_key); it is read-only use for health scores. Mailivery also holds a Microsoft 365 admin-consent app in the outreach tenant (Enterprise applications: Mailivery.io SMTP/IMAP OAuth), which must be deleted there if Mailivery is ever cancelled.',
     vars: [], stores: ['database', 'external'],

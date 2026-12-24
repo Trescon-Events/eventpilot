@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Card, Badge, Button } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 import GodaddyPanel from '../GodaddyPanel'
+import GodaddyWritePanel from '../GodaddyWritePanel'
 import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { costLabel } from '@/app/lib/email-senders/types'
 
@@ -35,6 +36,7 @@ export default function RenewalsPage() {
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
         <Card padded><Link href="/admin/marketing/email-senders/renewals/review" style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the monthly renewal review →</Link><span style={{ fontSize: 13, color: 'var(--ink3)' }}> (each month the team decides keep or discard for the domains expiring next month)</span></Card>
         {level === 'admin' && <GodaddyPanel onDone={() => window.location.reload()} />}
+        {level === 'admin' && <GodaddyWritePanel />}
         <Card padded>
           <div style={{ fontSize: 13, marginBottom: 8 }}>{all.length} domains · <b>{soon}</b> expire within 60 days · <b>{off}</b> have auto-renew off · <b>{noDate}</b> with no date · yearly renewal total {sums.size ? [...sums].map(([c, v]) => `${c} ${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`).join(' + ') : 'not entered'}</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
