@@ -46,6 +46,8 @@ export function LinkRow({ l, reg, evName, onEnd }: { l: SenderLink; reg: Registr
 /* Assign a sender to an event. Pass `eventId` to fix the event (event page) or `sender` to fix the sender (domain page). */
 export function AssignCard({ reg, events, eventId, sender, onAdd }: { reg: Registry; events: EventLite[]; eventId?: string; sender?: { domainId?: string; mailboxId?: string }; onAdd: (b: object) => Promise<string | null> }) {
   const [ev, setEv] = useState(eventId ?? ''); const [snd, setSnd] = useState(''); const [role, setRole] = useState<LinkRole>('closely'); const [reason, setReason] = useState(''); const [err, setErr] = useState(''); const [ok, setOk] = useState(false)
+  const [evQ, setEvQ] = useState(''); const [sndQ, setSndQ] = useState('')
+  const q = (t: string, f: string) => !f.trim() || t.toLowerCase().includes(f.trim().toLowerCase())
   const pick = sender ? (sender.domainId ? `d:${sender.domainId}` : `m:${sender.mailboxId}`) : snd
   async function go() {
     setErr(''); setOk(false)
@@ -58,10 +60,16 @@ export function AssignCard({ reg, events, eventId, sender, onAdd }: { reg: Regis
     <Card padded>
       <div style={{ fontWeight: 700, marginBottom: 8 }}>Assign a sender to an event</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {!eventId && <select style={sel} value={ev} onChange={e => setEv(e.target.value)}><option value="">Event…</option>{events.filter(e => ['planning', 'active', 'on_hold'].includes(e.status)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select>}
-        {!sender && <select style={sel} value={snd} onChange={e => setSnd(e.target.value)}><option value="">Sender…</option>
-          <optgroup label="Domains">{reg.domains.map(d => <option key={d.id} value={`d:${d.id}`}>{d.domain}</option>)}</optgroup>
-          <optgroup label="Mailboxes">{reg.mailboxes.map(m => <option key={m.id} value={`m:${m.id}`}>{m.address}</option>)}</optgroup></select>}
+        {!eventId && <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <input style={sel} placeholder="Search events…" aria-label="Search events" value={evQ} onChange={e => setEvQ(e.target.value)} />
+          <select style={sel} value={ev} onChange={e => setEv(e.target.value)} size={evQ.trim() ? Math.min(8, Math.max(2, events.filter(x => q(x.name, evQ)).length + 1)) : undefined}><option value="">Event…</option>{events.filter(e => ['planning', 'active', 'on_hold'].includes(e.status) && (q(e.name, evQ) || e.id === ev)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+        </div>}
+        {!sender && <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <input style={sel} placeholder="Search domains or mailboxes…" aria-label="Search senders" value={sndQ} onChange={e => setSndQ(e.target.value)} />
+          <select style={sel} value={snd} onChange={e => setSnd(e.target.value)} size={sndQ.trim() ? 8 : undefined}><option value="">Sender…</option>
+            <optgroup label="Domains">{reg.domains.filter(d => q(d.domain, sndQ) || `d:${d.id}` === snd).map(d => <option key={d.id} value={`d:${d.id}`}>{d.domain}</option>)}</optgroup>
+            <optgroup label="Mailboxes">{reg.mailboxes.filter(m => q(m.address, sndQ) || `m:${m.id}` === snd).map(m => <option key={m.id} value={`m:${m.id}`}>{m.address}</option>)}</optgroup></select>
+        </div>}
         <select style={sel} value={role} onChange={e => setRole(e.target.value as LinkRole)}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <input style={{ ...sel, flex: 1, minWidth: 220 }} placeholder="Reason (logged)" value={reason} onChange={e => setReason(e.target.value)} />
         <Button variant="teal" onClick={go}>Assign</Button>

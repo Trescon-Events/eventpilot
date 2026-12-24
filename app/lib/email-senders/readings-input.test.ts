@@ -30,3 +30,8 @@ test('ramp plan follows Mailivery: real sent days, scheduled ramp to 35 on 30 De
   assert.ok(rows.every((r, i) => i === 0 || r.perMailbox >= rows[i - 1].perMailbox))
   assert.ok(rows.some(r => r.weekday === 'Sat') && rows.some(r => r.weekday === 'Sun'))
 })
+import { tenantGuidFrom } from './tenant-detect'
+test('tenant id is read from the issuer URL', () => {
+  assert.equal(tenantGuidFrom('https://login.microsoftonline.com/FF2A4E59-E74F-474A-A4B8-323CEDE12CB3/v2.0'), 'ff2a4e59-e74f-474a-a4b8-323cede12cb3')
+  assert.equal(tenantGuidFrom(undefined), null); assert.equal(tenantGuidFrom('https://example.com/x'), null)
+})

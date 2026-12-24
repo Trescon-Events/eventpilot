@@ -121,12 +121,37 @@ export async function recentFixes(limit = 40) {
   return (data ?? []).map(r => ({ ...r, domain: name.get(r.entity_id) ?? '?', rolled_back: rolled.has(String(r.id)) }))
 }
 
+/** Safety net, run daily: a fix applied in the last 3 days whose domain now scores LOWER than before it, once public DNS has had time to settle (2 hours), is flagged to the admins with the one-click undo. Alerts once per fix.
+ *  A domain with an unresolved drop is skipped by automatic fixing until someone undoes the fix or it is dismissed by being fixed again. */
+export async function reviewRecentFixes(): Promise<{ flagged: number }> {
+  const now = Date.now(), since = new Date(now - 3 * 86_400_000).toISOString(), settled = new Date(now - 2 * 3_600_000).toISOString()
+  const { data: applied } = await supabaseAdmin.from('email_audit').select('id, entity_id, reason, after, created_at').eq('action', 'dns_fix_applied').gte('created_at', since).lte('created_at', settled)
+  if (!applied?.length) return { flagged: 0 }
+  const { data: marks } = await supabaseAdmin.from('email_audit').select('action, reason').in('action', ['dns_fix_regression_alerted', 'dns_fix_rolled_back']).gte('created_at', since)
+  const skip = new Set((marks ?? []).map(m => m.reason))
+  const lines: string[] = []
+  for (const a of applied) {
+    if (skip.has(String(a.id))) continue
+    const before = (a.after as { score_before?: number | null }).score_before; if (typeof before !== 'number') continue
+    const { data: latest } = await supabaseAdmin.from('email_dns_checks').select('score, checked_at').eq('domain_id', a.entity_id).order('checked_at', { ascending: false }).limit(1).maybeSingle()
+    if (!latest || latest.checked_at < settled || latest.score >= before) continue
+    const { data: dom } = await supabaseAdmin.from('email_domains').select('domain').eq('id', a.entity_id).maybeSingle()
+    lines.push(`<b>${dom?.domain ?? a.entity_id}</b>: after "${a.reason}" the DNS score fell from ${before} to ${latest.score}/40.`)
+    await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'EventPilot (automatic)', action: 'dns_fix_regression_alerted', entity: 'domain', entity_id: a.entity_id, reason: String(a.id), after: { before, now: latest.score } })
+  }
+  if (lines.length) await sendAlert('email_sender_critical', { subject: `Email senders: a DNS fix may have made things worse (${lines.length})`, html: `<p>${lines.join('</p><p>')}</p><p><b>What to do:</b> open DNS fixes, check the change in the log, and click <b>Undo</b> if it was wrong. Automatic fixing skips these domains until then.</p><p><a href="${BASE}/dns-fixes">Open DNS fixes</a></p>`, bellTitle: 'A DNS fix may have lowered a score', bellBody: lines.length + ' domain(s) scored lower after a fix', link: '/admin/marketing/email-senders/dns-fixes' })
+  return { flagged: lines.length }
+}
+
 /** Daily: if automatic fixing is on, apply the allowlisted fixes (max MAX_AUTO), then tell the admins what was done and what still needs a person. */
 export async function runAutofix(): Promise<{ enabled: boolean; fixed: number; failed: number }> {
   if (!(await autofixEnabled())) return { enabled: false, fixed: 0, failed: 0 }
   const since = new Date(Date.now() - 86_400_000).toISOString()
   const { data: recent } = await supabaseAdmin.from('email_audit').select('entity_id').in('action', ['dns_fix_applied', 'dns_fix_failed']).gte('created_at', since)
-  const busy = new Set((recent ?? []).map(r => r.entity_id))
+  const { data: bad } = await supabaseAdmin.from('email_audit').select('entity_id, reason').eq('action', 'dns_fix_regression_alerted').gte('created_at', new Date(Date.now() - 14 * 86_400_000).toISOString())
+  const { data: undone } = await supabaseAdmin.from('email_audit').select('reason').eq('action', 'dns_fix_rolled_back').gte('created_at', new Date(Date.now() - 14 * 86_400_000).toISOString())
+  const undoneIds = new Set((undone ?? []).map(u => u.reason))
+  const busy = new Set([...(recent ?? []).map(r => r.entity_id), ...(bad ?? []).filter(b => !undoneIds.has(b.reason)).map(b => b.entity_id)])
   const done: string[] = [], failed: string[] = [], human: string[] = []
   let n = 0
   for (const dom of await listProposals()) {

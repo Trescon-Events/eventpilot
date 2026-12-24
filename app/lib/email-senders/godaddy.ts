@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { sendAlert } from '@/app/lib/alerts/send'
 import { getGlobalSecret, getGlobalSecretStatus, setGlobalSecret } from '@/app/lib/integrations/global-secrets'
 
 /* GoDaddy connection (read-only). A Personal Access Token with ONLY the domains.domain:read scope is pasted once by an admin; it is stored encrypted in the
@@ -54,7 +55,7 @@ export async function listGodaddyDomains(): Promise<{ ok: true; domains: GdDomai
 }
 
 /** Daily sync: copies expiry, auto-renew and registrar into the registry for domains we know; returns the ones GoDaddy has that we do not track. Never throws. */
-export async function syncGodaddy(): Promise<{ skipped?: string; matched?: number; updated?: number; untracked?: string[]; missing?: string[] }> {
+export async function syncGodaddy(): Promise<{ skipped?: string; matched?: number; updated?: number; added?: string[]; untracked?: string[]; missing?: string[] }> {
   try {
     if (!(await godaddyStatus()).configured) return { skipped: 'GoDaddy is not connected' }
     const res = await listGodaddyDomains()
@@ -74,6 +75,17 @@ export async function syncGodaddy(): Promise<{ skipped?: string; matched?: numbe
       await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'updated', entity: 'email_domains', entity_id: d.id, before: { expiry_date: d.expiry_date, auto_renew: d.auto_renew, registrar: d.registrar }, after: patch, reason: 'Read from the GoDaddy account' })
     }
     const ours = new Set((doms ?? []).map(d => d.domain.toLowerCase()))
-    return { matched, updated, untracked: res.domains.filter(g => !ours.has(g.domain)).map(g => g.domain), missing: (doms ?? []).filter(d => !byName.has(d.domain.toLowerCase())).map(d => d.domain) }
+    // A domain bought at GoDaddy appears in the registry by itself (as 'portfolio', nothing assumed about its purpose) and the admins are told once, with the steps to classify it.
+    const { data: retired } = await supabaseAdmin.from('email_domains').select('domain').eq('lifecycle', 'retired')
+    const gone = new Set((retired ?? []).map(d => d.domain.toLowerCase()))
+    const added: string[] = []
+    for (const g of res.domains.filter(x => !ours.has(x.domain) && !gone.has(x.domain))) {
+      const { data: row, error } = await supabaseAdmin.from('email_domains').insert({ domain: g.domain, kind: 'other', tracking: 'portfolio', registrar: 'GoDaddy', expiry_date: g.expiry, auto_renew: g.autoRenew, lifecycle: 'planned', notes: '[godaddy-synced] Added automatically when it appeared in the GoDaddy account.' }).select('id').single()
+      if (error || !row) continue
+      added.push(g.domain)
+      await supabaseAdmin.from('email_audit').insert({ actor_id: null, actor_name: 'Daily check', action: 'created', entity: 'email_domains', entity_id: row.id, after: { domain: g.domain, expiry_date: g.expiry }, reason: 'New domain found in the GoDaddy account.' })
+    }
+    if (added.length) await sendAlert('email_sender_digest', { subject: `New domain${added.length > 1 ? 's' : ''} found in GoDaddy: ${added.join(', ')}`, html: `<p>EventPilot found ${added.length} new domain${added.length > 1 ? 's' : ''} in the GoDaddy account and added ${added.length > 1 ? 'them' : 'it'} to the registry: <b>${added.join(', ')}</b>.</p><p><b>What to do:</b> open Email Senders > Domains, click the domain, and set what it is for (kind and purpose) and the yearly renewal cost. If it will send email, link it to an event. If it is only a reserved name, leave it as is: it is tracked for expiry either way. EventPilot works out the Microsoft tenant and DNS host by itself.</p><p><a href="https://eventpilot.tresconglobal.com/admin/marketing/email-senders/domains">Open Domains</a></p>`, bellTitle: 'New domain found in GoDaddy', bellBody: added.join(', '), link: '/admin/marketing/email-senders/domains' }).catch(() => false)
+    return { matched, updated, added, untracked: res.domains.filter(g => !ours.has(g.domain) && !added.includes(g.domain) && !gone.has(g.domain)).map(g => g.domain), missing: (doms ?? []).filter(d => !byName.has(d.domain.toLowerCase())).map(d => d.domain) }
   } catch (e) { return { skipped: e instanceof Error ? e.message : 'failed' } }
 }
