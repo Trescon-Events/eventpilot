@@ -3,6 +3,7 @@ import { sendAlert } from '@/app/lib/alerts/send'
 import type { DnsCheck, BlocklistCheck, Finding } from './types'
 import { THRESHOLD_DEFAULTS, getThresholds, type Thresholds } from './thresholds'
 import { listProposals } from './dns-apply'
+import { openTasksHtml } from './tasks'
 import { describeChange } from './dns-fixes'
 
 /* Turns the latest check results into open/resolved alerts (email_alerts), emails Fouzan about NEW critical ones once, and sends one daily digest.
@@ -80,9 +81,10 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
   let digest = false
   if (opts.digest) {
     const { data: now } = await supabaseAdmin.from('email_alerts').select('*').is('resolved_at', null).order('severity', { ascending: true })
-    if (now?.length) {
-      const html = `<p>${now.length} open email sender problem${now.length > 1 ? 's' : ''}:</p><ul>${now.map(a => `<li><b>${a.severity === 'critical' ? 'URGENT: ' : ''}${a.title}</b><br>${a.fix_steps}</li>`).join('')}</ul><p><a href="${BASE}/alerts">Open Email Senders alerts</a></p>`
-      digest = await sendAlert('email_sender_digest', { subject: `Email senders daily digest: ${now.length} open`, html, bellTitle: 'Email senders daily digest', bellBody: `${now.length} open problem${now.length > 1 ? 's' : ''}`, link: '/admin/marketing/email-senders/alerts' })
+    const tasksHtml = await openTasksHtml().catch(() => '')
+    if (now?.length || tasksHtml) {
+      const html = `${now?.length ? `<p>${now.length} open email sender problem${now.length > 1 ? 's' : ''}:</p><ul>${now.map(a => `<li><b>${a.severity === 'critical' ? 'URGENT: ' : ''}${a.title}</b><br>${a.fix_steps}</li>`).join('')}</ul><p><a href="${BASE}/alerts">Open Email Senders alerts</a></p>` : ''}${tasksHtml}`
+      digest = await sendAlert('email_sender_digest', { subject: `Email senders daily digest: ${now?.length ?? 0} open`, html, bellTitle: 'Email senders daily digest', bellBody: `${now?.length ?? 0} open problem(s), tasks waiting`, link: '/admin/marketing/email-senders/alerts' })
     }
   }
   return { opened: opened.length, resolved: resolve.length, urgentSent: pending?.length ?? 0, digest }

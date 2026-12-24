@@ -3,6 +3,7 @@ import { sendAlert } from '@/app/lib/alerts/send'
 import { FIXES, proposeFixes, describeChange, type Change, type FixCtx, type FixKey, type Proposal, type RecType } from './dns-fixes'
 import { detectHost, dnsFor, hostReady, type Host } from './dns-providers'
 import { lookupDomain, scoreDns } from './dns-check'
+import { dkimTaskFor } from './tasks'
 
 /* Applies, verifies and rolls back DNS fixes. The log is email_audit (action dns_fix_applied / dns_fix_failed / dns_fix_rolled_back; `after` holds the change set and
    `before` the records as they were), so no extra table is needed. Automatic fixing is OFF until an admin switches it on (email_settings.dns_autofix = 1), and even then
@@ -66,6 +67,7 @@ export async function applyFix(domainId: string, key: FixKey, actor: string | nu
     for (const c of changes) { const now = await dns.read(c.type, c.name); if (!same(now, c.after)) verified = false }
     const after = await rescoreAfter(d, changes)
     const id = await log('dns_fix_applied', d, actor, { changes: changes.map(c => ({ type: c.type, name: c.name, values: c.before })) }, { fix: key, host, mode, verified, changes, score_before: score0?.score ?? null, score_after: after }, def.label)
+    if (key === 'dkim_m365' && verified) await dkimTaskFor(d.id).catch(() => {})
     return { ok: true, fixId: id, verified, message: verified ? `Done: ${def.label}. The records read back correctly${after !== null ? `; DNS score is now ${after}/40` : ''}.` : 'Written, but the read-back did not match. Check the records at the DNS host.', humanAfter: def.humanAfter }
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Failed'

@@ -1351,6 +1351,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
+      key: 'email-senders-tasks', label: 'Email Sender Tasks',
+      description: 'Step-by-step tasks for what only a person can do (DKIM signing, renewals, new domains, weekly readings); tracked and auto-closed.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/tasks',
+      breadcrumbPattern: '/admin/marketing/email-senders/tasks', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
       key: 'email-senders-licences', label: 'Email Licences',
       description: 'Microsoft 365 licences in use and spare, per tenant.',
       icon: I.message, color: '#0291DB',
