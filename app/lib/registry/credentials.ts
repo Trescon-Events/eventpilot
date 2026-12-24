@@ -108,6 +108,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'none',
   },
   {
+    id: 'cloudflare-dns', platform: 'Cloudflare DNS edit token (Email Senders)', group: 'Hosting & database',
+    what: 'Cloudflare API token with Zone:DNS:Edit and Zone:Zone:Read on all zones, pasted in Marketing > Email Senders > DNS fixes and stored encrypted in the database (global_integration_secrets, id cloudflare_dns_pat). Used only to apply admin-approved (or allowlisted automatic) email-authentication DNS records. It has no Workers, security or cache rights.',
+    vars: [], stores: ['database', 'external'],
+    consoleUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    login: 'md@tresconglobal.com (Cloudflare Trescon account)',
+    rotate: 'dash.cloudflare.com/profile/api-tokens: roll or delete the token, create a new one with the same two permissions, then Replace token in Email Senders > DNS fixes.',
+    mode: 'none',
+  },
+  {
     id: 'mailivery', platform: 'Mailivery (email warmup)', group: 'Hosting & database',
     what: 'Email warmup service for the 13 outreach mailboxes. The API key is pasted in Marketing > Email Senders and stored encrypted in the database (global_integration_secrets, id mailivery_api_key); it is read-only use for health scores. Mailivery also holds a Microsoft 365 admin-consent app in the outreach tenant (Enterprise applications: Mailivery.io SMTP/IMAP OAuth), which must be deleted there if Mailivery is ever cancelled.',
     vars: [], stores: ['database', 'external'],

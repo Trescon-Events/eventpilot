@@ -1343,6 +1343,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
     },
     {
+      key: 'email-senders-dns-fixes', label: 'Email DNS Fixes',
+      description: 'Proposed fixes for domain email-authentication records, applied by an admin or automatically, with one-click undo.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/marketing/email-senders/dns-fixes',
+      breadcrumbPattern: '/admin/marketing/email-senders/dns-fixes', breadcrumbParent: 'email-senders',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
+    },
+    {
       key: 'email-senders-licences', label: 'Email Licences',
       description: 'Microsoft 365 licences in use and spare, per tenant.',
       icon: I.message, color: '#0291DB',

@@ -2,6 +2,8 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { sendAlert } from '@/app/lib/alerts/send'
 import type { DnsCheck, BlocklistCheck, Finding } from './types'
 import { THRESHOLD_DEFAULTS, getThresholds, type Thresholds } from './thresholds'
+import { listProposals } from './dns-apply'
+import { describeChange } from './dns-fixes'
 
 /* Turns the latest check results into open/resolved alerts (email_alerts), emails Fouzan about NEW critical ones once, and sends one daily digest.
    An alert is identified by (domain, type): while the problem persists it stays one open alert; when the check passes again it is resolved automatically. */
@@ -9,7 +11,7 @@ const BASE = 'https://eventpilot.tresconglobal.com/admin/marketing/email-senders
 type Draft = { type: string; severity: 'warning' | 'critical'; title: string; what: string; why: string; fix: string }
 
 const lines = (f: Finding[]) => f.filter(x => x.level !== 'ok')
-export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null } = {}): Draft[] {
+export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: BlocklistCheck | undefined, expiry: string | null, now = new Date(), opts: { th?: Thresholds; autoRenew?: boolean | null; unused?: boolean; adminDecision?: string | null; dnsFixes?: string[] } = {}): Draft[] {
   const th = opts.th ?? THRESHOLD_DEFAULTS
   const out: Draft[] = []
   if (opts.adminDecision === 'stop') {   // an admin decided to let this domain go: only warn if it would still renew by itself
@@ -28,7 +30,7 @@ export function draftsFor(domain: string, dns: DnsCheck | undefined, bl: Blockli
     const bad = lines(f).filter(x => x.level === 'bad')
     if (bad.length || dns.score < th.dns_warn_score) {
       const lost = dns.score < th.dns_critical_score || !dns.spf.record || !dns.dmarc.record
-      out.push({ type: 'dns_problem', severity: lost ? 'critical' : 'warning', title: `${domain}: email setup problem (DNS ${dns.score}/40)`, what: bad.map(x => x.text).join(' ') || `DNS health dropped to ${dns.score}/40.`, why: 'Without correct SPF, DKIM and DMARC records, Gmail and Outlook are more likely to send this domain\'s mail to spam or reject it.', fix: bad.map(x => x.fix).filter(Boolean).join(' ') || 'Open the domain page for the failing check.' })
+      out.push({ type: 'dns_problem', severity: lost ? 'critical' : 'warning', title: `${domain}: email setup problem (DNS ${dns.score}/40)`, what: bad.map(x => x.text).join(' ') || `DNS health dropped to ${dns.score}/40.`, why: 'Without correct SPF, DKIM and DMARC records, Gmail and Outlook are more likely to send this domain\'s mail to spam or reject it.', fix: [...(opts.dnsFixes ?? []), ...(opts.dnsFixes?.length ? [] : bad.map(x => x.fix).filter(Boolean))].join(' ') || 'Open the domain page for the failing check.' })
     }
   }
   if (expiry) {
@@ -52,13 +54,21 @@ export async function syncAlerts(opts: { digest?: boolean } = {}) {
     supabaseAdmin.from('email_blocklist_checks').select('*').order('checked_at', { ascending: false }).limit(400),
     supabaseAdmin.from('email_alerts').select('*').is('resolved_at', null),
   ])
+  const fixText = new Map<string, string[]>()   // domain id -> plain instructions, from the DNS fix planner (what EventPilot can apply, what a person must do)
+  try {
+    for (const p of await listProposals()) fixText.set(p.domain_id, p.proposals.map(x => {
+      const what = x.changes.map(describeChange).join('; ')
+      const who = p.host === 'other' ? ` A person must make this change at the domain's DNS host (EventPilot cannot edit it there).` : !p.ready ? ` EventPilot can apply this once the ${p.host === 'godaddy' ? 'GoDaddy write' : 'Cloudflare'} token is saved (Renewals / DNS fixes page).` : ` EventPilot can apply this: open DNS fixes and click Apply${x.autoAllowed ? ', or switch on automatic fixing' : ''}.`
+      return `${x.label} - ${what}.${who}${x.humanAfter ? ' Then: ' + x.humanAfter : ''}`
+    }))
+  } catch { /* planner unavailable: fall back to the generic fix text */ }
   const used = new Set<string>([...(boxRows ?? []).map(b => b.domain_id), ...(linkRows ?? []).map(l => l.domain_id).filter(Boolean)])
   const dns = new Map<string, DnsCheck>(); for (const r of dnsRows ?? []) if (!dns.has(r.domain_id)) dns.set(r.domain_id, r)
   const bl = new Map<string, BlocklistCheck>(); for (const r of blRows ?? []) if (!bl.has(r.domain_id)) bl.set(r.domain_id, r)
   const openKey = new Map((open ?? []).map(a => [`${a.entity_id}:${a.type}`, a]))
   const wanted = new Set<string>(); const opened: { id: string; domain: string; d: Draft }[] = []
   for (const dom of domains ?? []) {
-    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, autoRenew: dom.auto_renew, adminDecision: dom.admin_decision, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
+    for (const d of draftsFor(dom.domain, dns.get(dom.id), bl.get(dom.id), dom.expiry_date, new Date(), { th, dnsFixes: fixText.get(dom.id), autoRenew: dom.auto_renew, adminDecision: dom.admin_decision, unused: dom.tracking === 'sending' && dom.kind !== 'main_event' && dom.kind !== 'transactional' && !used.has(dom.id) })) {
       const key = `${dom.id}:${d.type}`; wanted.add(key)
       const cur = openKey.get(key)
       const body = { severity: d.severity, title: d.title, what_happened: d.what, why_it_matters: d.why, fix_steps: d.fix }

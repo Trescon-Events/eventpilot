@@ -13,7 +13,9 @@ export type DnsResult = {
 }
 export const DNS_MAX = 40
 const SELECTORS_M365 = ['selector1', 'selector2']
-const SELECTORS_COMMON = ['selector1', 'selector2', 'google', 'default', 'resend', 's1', 's2', 'k1']
+const SELECTORS_COMMON = ['selector1', 'selector2', 'google', 'default', 'resend', 's1', 's2', 'k1', 'brevo1', 'brevo2', 'hs1', 'hs2']
+/** HubSpot signs with hs1-<portal>/hs2-<portal>; the portal id is in its SPF include (<portal>.spfNN.hubspotemail.net). */
+export const hubspotSelectors = (spf: string[]) => [...new Set(spf.flatMap(s => [...s.matchAll(/(\d{5,})\.spf\d+\.hubspotemail\.net/gi)].map(m => m[1])))].flatMap(id => [`hs1-${id}`, `hs2-${id}`])
 
 export async function lookupDomain(domain: string, microsoft: boolean): Promise<DnsRaw> {
   const r = new Resolver({ timeout: 4000, tries: 2 }); r.setServers(['1.1.1.1', '8.8.8.8'])
@@ -21,7 +23,8 @@ export async function lookupDomain(domain: string, microsoft: boolean): Promise<
   const mx = (await r.resolveMx(domain).catch(() => [])).sort((a, b) => a.priority - b.priority).map(m => m.exchange.toLowerCase().replace(/\.$/, ''))
   const [spfAll, dmarc] = await Promise.all([txt(domain), txt(`_dmarc.${domain}`)])
   const dkim: Record<string, string[]> = {}
-  await Promise.all((microsoft ? SELECTORS_M365 : SELECTORS_COMMON).map(async s => {
+  const sels = microsoft ? SELECTORS_M365 : [...SELECTORS_COMMON, ...hubspotSelectors(spfAll)]
+  await Promise.all(sels.map(async s => {
     const n = `${s}._domainkey.${domain}`
     const cname = await r.resolveCname(n).catch(() => [] as string[])
     const t = cname.length ? [] : await txt(n)
