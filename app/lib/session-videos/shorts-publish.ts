@@ -176,3 +176,27 @@ export async function cancelPublication(eventId: string, publicationId: string, 
 }
 
 export { youtubeWatchUrl, YoutubeError }
+
+/** Background pass (GitHub Actions, every 10 minutes): moves every video's in-flight HubSpot publications forward and applies the event's YouTube settings and the short's first comment
+ *  to shorts that have gone live, so nothing waits for someone to open the Shorts board. Same code the board runs; safe to run at the same time (sends are claimed). */
+export async function advanceAllShortPublications(): Promise<{ videos: number; failed: number }> {
+  const recent = new Date(Date.now() - 3 * 24 * 3600_000).toISOString()
+  const settingsSince = new Date(Date.now() - 48 * 3600_000).toISOString()
+  const base = () => supabaseAdmin.from('short_publications').select('short_id').eq('channel_kind', 'hubspot').limit(500)
+  const [inflight, scheduled, settings] = await Promise.all([
+    base().in('status', ['preparing', 'queued']).gte('created_at', recent),
+    base().eq('status', 'scheduled'),
+    base().eq('status', 'published').eq('platform', 'youtube').is('yt_settings_applied_at', null).gte('published_at', settingsSince),
+  ])
+  const shortIds = [...new Set([...(inflight.data ?? []), ...(scheduled.data ?? []), ...(settings.data ?? [])].map(r => r.short_id as string))]
+  if (!shortIds.length) return { videos: 0, failed: 0 }
+  const { data: vids } = await supabaseAdmin.from('session_video_shorts').select('session_video_id, session_videos!inner(event_id)').in('id', shortIds)
+  const byVideo = new Map<string, string>()
+  for (const v of (vids ?? []) as unknown as Array<{ session_video_id: string; session_videos: { event_id: string } | { event_id: string }[] }>) {
+    const sv = Array.isArray(v.session_videos) ? v.session_videos[0] : v.session_videos
+    if (sv) byVideo.set(v.session_video_id, sv.event_id)
+  }
+  let failed = 0
+  for (const [videoId, eventId] of byVideo) { try { await advancePublications(eventId, videoId) } catch { failed++ } }
+  return { videos: byVideo.size, failed }
+}
