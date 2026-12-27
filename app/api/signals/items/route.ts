@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { syncTask } from '@/app/lib/signals/tasks'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { gateSignalsApi } from '@/app/lib/signals/access'
 import { SECTIONS } from '@/app/lib/signals/types'
@@ -41,6 +42,7 @@ export async function PATCH(req: NextRequest) {
   }
   const { error } = await supabaseAdmin.from('signal_items').update(patch).eq('id', b.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (patch.status) await syncTask(b.id, patch.status as 'resolved').catch(() => undefined)
   await supabaseAdmin.from('signal_actions').insert({ item_id: b.id, action: `person_${b.action}`, ok: true, detail: `By staff ${g.session.sid}` })
   return NextResponse.json({ ok: true })
 }

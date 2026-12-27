@@ -5,6 +5,7 @@ import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 import { classifyByRules } from './classify'
 import { ensureWwwRedirect } from './actions'
 import { classifyWithAi } from './ai-classify'
+import { ensureTask } from './tasks'
 import { readNewMail, type RawMail } from './intake'
 import { decide, PLAYBOOK_KINDS } from './playbooks'
 import { SECTIONS, type Classified, type SectionKey } from './types'
@@ -90,6 +91,7 @@ async function notifyNew(sinceIso: string): Promise<void> {
     const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5"><p>Hi ${esc((to.name ?? '').split(' ')[0] || 'there')}, this one needs a person, and you are the owner for <b>${esc(SECTIONS.find(s => s.key === it.section)?.label ?? it.section)}</b>.</p><h3 style="margin:8px 0">${esc(it.title)}</h3><p>${esc(it.summary ?? '')}</p>${handled ? `<p><i>What EventPilot already checked: ${handled}</i></p>` : ''}${it.deadline ? `<p><b>Deadline: ${esc(it.deadline)}</b></p>` : ''}<p><b>What to do</b></p><ol>${steps}</ol><p>${links}</p><p><a href="${BASE}/${it.section}">Open it in EventPilot</a> to acknowledge or resolve it. If nobody acknowledges it in ${REMIND_AFTER_DAYS} days your backup is reminded.</p></div>`
     try { await sendSystemMail({ to: to.email, subject: `Action needed: ${it.title}`.slice(0, 150), html }); await supabaseAdmin.from('signal_items').update({ alerted_at: new Date().toISOString() }).eq('id', it.id); await audit(it.id, 'alert_sent', true, `Emailed ${to.email}`) }
     catch (e) { await audit(it.id, 'alert_sent', false, e instanceof Error ? e.message : 'failed') }
+    await ensureTask(it as Parameters<typeof ensureTask>[0]).catch(() => false)
     await notifyStaff([to.id], { type: 'signal_needs_human', title: 'Signals: action needed', body: it.title, link: `/admin/signals/${it.section}` })
   }
   const autos = items.filter(i => i.status === 'done_auto' && i.level >= 1)
