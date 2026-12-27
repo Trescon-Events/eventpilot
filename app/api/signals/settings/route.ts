@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   const g = await gateSignalsApi(req, 'admin'); if (g instanceof NextResponse) return g
-  const b = await req.json().catch(() => null) as { section?: string; ownerId?: string | null; backupId?: string | null; admins?: string[]; playbook?: string; enabled?: boolean; mailbox?: string; cfAccount?: string; cfValue?: string; addDomain?: string; note?: string; removeDomain?: string } | null
+  const b = await req.json().catch(() => null) as { section?: string; ownerId?: string | null; backupId?: string | null; admins?: string[]; playbook?: string; enabled?: boolean; mailbox?: string; cfAccount?: string; cfValue?: string; addDomain?: string; note?: string; removeDomain?: string; removeMailbox?: string } | null
   if (!b) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
   if (b.section) {
     if (!SECTIONS.some(s => s.key === b.section)) return NextResponse.json({ error: 'Unknown section.' }, { status: 400 })
@@ -65,6 +65,7 @@ export async function PUT(req: NextRequest) {
     if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d)) return NextResponse.json({ error: 'Enter a domain such as example.com.' }, { status: 400 })
     await supabaseAdmin.from('signal_managed_domains').upsert({ domain: d, note: b.note ?? null }); return NextResponse.json({ ok: true })
   }
+  if (b.removeMailbox) { await supabaseAdmin.from('signal_mailbox_state').delete().eq('mailbox', b.removeMailbox); return NextResponse.json({ ok: true }) }
   if (b.removeDomain) { await supabaseAdmin.from('signal_managed_domains').delete().eq('domain', b.removeDomain); return NextResponse.json({ ok: true }) }
   if (b.mailbox) {
     if (!/^[^\s@]+@tresconglobal\.com$/i.test(b.mailbox)) return NextResponse.json({ error: 'Enter a tresconglobal.com address.' }, { status: 400 })
