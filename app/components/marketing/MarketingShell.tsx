@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Activity, Bell, CalendarDays, CheckSquare, Flame, Gauge, GitPullRequest, Globe, KeyRound, LayoutDashboard, List, Mail, Rocket, Settings, Wrench, CalendarCheck } from 'lucide-react'
@@ -32,6 +32,15 @@ function useCount(url: string, pick: (j: Record<string, unknown>) => number, ena
   return n && n > 0 ? n : undefined
 }
 
+/* True on a narrow screen (a phone or a small window), where a fixed 252px panel would squeeze the page: the panel then folds behind a Menu button. */
+function useNarrow() {
+  return useSyncExternalStore(
+    cb => { const m = window.matchMedia('(max-width: 900px)'); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb) },
+    () => window.matchMedia('(max-width: 900px)').matches,
+    () => false,
+  )
+}
+
 export default function MarketingShell({ module, children }: { module: MarketingModule; children: React.ReactNode }) {
   const esLevel = useLevel('email-senders'); const dLevel = useLevel('domains')
   const level = module === 'domains' ? dLevel : esLevel
@@ -60,9 +69,24 @@ export default function MarketingShell({ module, children }: { module: Marketing
       {(module === 'domains' || dLevel) && pill('Domains', '/admin/domains', module === 'domains')}
     </div>
   )
+  const narrow = useNarrow(); const [menu, setMenu] = useState(false); const here = usePathname()
+  const [lastPath, setLastPath] = useState(here)
+  if (here !== lastPath) { setLastPath(here); setMenu(false) }
+  const sidebar = (
+      <ModuleSidebar moduleLabel={module === 'domains' ? 'Domains' : 'Email Senders'} moduleIcon={module === 'domains' ? <Globe size={17} /> : <Activity size={17} />} moduleColor={COLOR} groups={groups} extraTop={switcher} />
+  )
+  if (narrow) return (
+    <div>
+      <button onClick={() => setMenu(m => !m)} style={{ width: '100%', textAlign: 'left', padding: '12px 16px', border: 0, borderBottom: '1px solid var(--border-light, #e5e7eb)', background: 'var(--sidebar-bg)', color: 'var(--ink)', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
+        {menu ? '✕ Close menu' : `☰ ${module === 'domains' ? 'Domains' : 'Email Senders'} menu`}
+      </button>
+      {menu && <div style={{ display: 'flex' }}>{sidebar}</div>}
+      <div style={{ minWidth: 0 }}>{children}</div>
+    </div>
+  )
   return (
     <div style={{ display: 'flex', minHeight: '100vh' }}>
-      <ModuleSidebar moduleLabel={module === 'domains' ? 'Domains' : 'Email Senders'} moduleIcon={module === 'domains' ? <Globe size={17} /> : <Activity size={17} />} moduleColor={COLOR} groups={groups} extraTop={switcher} />
+      {sidebar}
       <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
     </div>
   )

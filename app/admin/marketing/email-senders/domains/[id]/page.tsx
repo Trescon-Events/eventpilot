@@ -21,6 +21,7 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
   const tenant = data?.tenants.find(t => t.id === d?.tenant_id)
   const bump = 0
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<'overview' | 'health' | 'setup' | 'history'>('overview')
   const [msg, setMsg] = useState('')
   const chk = data?.checks[id]
   async function checkNow() {
@@ -53,6 +54,10 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
         {!data && !err && <Card padded>Loading…</Card>}
         {data && !d && <Card padded>Domain not found.</Card>}
         {d && (<>
+          <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border-light, #e5e7eb)', flexWrap: 'wrap' }}>
+            {([['overview', 'Overview'], ['health', 'Health'], ['setup', 'Setup & edit'], ['history', 'History']] as const).map(([k, label]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '8px 16px', border: 0, background: 'none', cursor: 'pointer', fontSize: 13.5, fontWeight: tab === k ? 800 : 600, color: tab === k ? 'var(--teal)' : 'var(--ink3)', borderBottom: tab === k ? '2px solid var(--teal)' : '2px solid transparent' }}>{label}</button>)}
+          </div>
+          {tab === 'overview' && <>
           <Card padded>
             {row('Kind', KIND_LABEL[d.kind])}{row('Audience', AUDIENCE_LABEL[d.audience])}{row('Status', <Badge color="teal">{LIFECYCLE_LABEL[d.lifecycle]}</Badge>)}
             {row('Tenant', tenant?.name)}{row('Registrar', d.registrar)}{row('DNS host', d.dns_host)}{row('DNS edited by', d.dns_editor === 'difc' ? 'DIFC' : d.dns_editor === 'us' ? 'Us' : d.dns_editor)}
@@ -67,6 +72,13 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
                 <Badge color={w.status === 'Ready' ? 'teal' : 'amber'}>{w.status}{w.day ? ` · day ${w.day}/${m.warmup_days}` : ''}</Badge>
               </div>) })}
           </Card>
+          <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Events served</div>
+            {!L.data || !data ? 'Loading…' : (() => { const ls = L.data.links.filter(l => l.domain_id === id || boxes.some(m => m.id === l.mailbox_id)); return ls.length === 0 ? <div style={{ color: 'var(--ink3)' }}>Not assigned to any event yet.</div> : ls.map(l => <LinkRow key={l.id} l={l} reg={data} evName={L.data!.events.find(e => e.id === l.event_id)?.name ?? 'Event'} onEnd={L.end} />) })()}
+          </Card>
+          {L.data && data && <AssignCard reg={data} events={L.data.events} sender={{ domainId: id }} onAdd={L.add} />}
+          </>}
+          {tab === 'health' && <>
           {overall && <Card padded>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <div style={{ fontWeight: 700 }}>Health score</div>
@@ -77,14 +89,6 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
           </Card>}
           <ReadingsCard domainId={id} readings={data?.readings[id] ?? []} send={b => api('POST', '/api/marketing/email-senders/readings', b)} />
           <Card padded>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Edit details</div>
-            <EditForm fields={DOMAIN_FIELDS(data?.tenants ?? [])} initial={d as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => api('PATCH', `/api/marketing/email-senders/domains/${id}`, b)} />
-          </Card>
-          <Card padded>
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>Setup checklist</div>
-            {setupChecklist(d, boxes, chk, bl).map(c => <div key={c.label} style={{ fontSize: 13, padding: '2px 0' }}>{c.done === null ? '⏳' : c.done ? '✅' : '⬜'} {c.label}{c.done === false && c.hint ? <span style={{ color: 'var(--ink3)' }}> — {c.hint}</span> : null}{c.done === null ? <span style={{ color: 'var(--ink3)' }}> — not checked yet</span> : null}</div>)}
-          </Card>
-          <Card padded>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6 }}>
               <div style={{ fontWeight: 700 }}>Blocklists</div>
               {bl && <Badge color={bl.ok === false ? 'red' : bl.ok ? 'teal' : 'grey'}>{bl.ok === false ? 'Listed' : bl.ok ? `Clear · ${bl.listed.points}/25` : 'Unchecked'}</Badge>}
@@ -94,11 +98,6 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
             {bl?.listed.results.map(r => <div key={r.list} style={{ fontSize: 13, padding: '2px 0' }}>{r.status === 'clear' ? '✅' : r.status === 'listed' ? '❌' : '⚠️'} {r.name}: {r.status}{r.code ? ` (${r.code})` : ''}</div>)}
             {bl?.listed.findings.filter(f => f.level !== 'ok').map((f, i) => <div key={i} style={{ fontSize: 13, marginTop: 4 }}>{f.text}{f.fix && <div style={{ color: 'var(--ink3)' }}>Fix: {f.fix}</div>}</div>)}
           </Card>
-          <Card padded>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>Events served</div>
-            {!L.data || !data ? 'Loading…' : (() => { const ls = L.data.links.filter(l => l.domain_id === id || boxes.some(m => m.id === l.mailbox_id)); return ls.length === 0 ? <div style={{ color: 'var(--ink3)' }}>Not assigned to any event yet.</div> : ls.map(l => <LinkRow key={l.id} l={l} reg={data} evName={L.data!.events.find(e => e.id === l.event_id)?.name ?? 'Event'} onEnd={L.end} />) })()}
-          </Card>
-          {L.data && data && <AssignCard reg={data} events={L.data.events} sender={{ domainId: id }} onAdd={L.add} />}
           <Card padded>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <div style={{ fontWeight: 700 }}>DNS health</div>
@@ -117,7 +116,20 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
               </div>))}
             <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>The health score above combines these checks with reputation and record-keeping.</div>
           </Card>
+          </>}
+          {tab === 'setup' && <>
+          <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Edit details</div>
+            <EditForm fields={DOMAIN_FIELDS(data?.tenants ?? [])} initial={d as unknown as Record<string, unknown>} submitLabel="Save changes" onSubmit={b => api('PATCH', `/api/marketing/email-senders/domains/${id}`, b)} />
+          </Card>
+          <Card padded>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>Setup checklist</div>
+            {setupChecklist(d, boxes, chk, bl).map(c => <div key={c.label} style={{ fontSize: 13, padding: '2px 0' }}>{c.done === null ? '⏳' : c.done ? '✅' : '⬜'} {c.label}{c.done === false && c.hint ? <span style={{ color: 'var(--ink3)' }}> — {c.hint}</span> : null}{c.done === null ? <span style={{ color: 'var(--ink3)' }}> — not checked yet</span> : null}</div>)}
+          </Card>
+          </>}
+          {tab === 'history' && <>
           <HistoryCard ids={[id, ...boxes.map(m => m.id)]} bump={bump} />
+          </>}
         </>)}
       </div>
     </div>

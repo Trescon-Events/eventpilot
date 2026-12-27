@@ -5,6 +5,20 @@
 
 ---
 
+## Marketing area: Domains split out, Microsoft + Google connected, left-panel UI — 27 Dec 2026 — Claude Code with Madhu. PUSHED to main
+
+**Navigation redesign:** Email Senders and Domains now share one left-panel shell (`app/components/marketing/MarketingShell.tsx`, built on `ModuleSidebar`). Grouped sections, a module switcher (only offers modules the person can open), live count badges (open alerts, open tasks), and on screens under 900px the panel folds behind a Menu button. The old `SubNav.tsx` tab bars are deleted. Brand colour is `MARKETING_COLOR` in `modules.tsx`. Email Senders groups: Monitor / Senders / Deliverability / Governance. Domains groups: Portfolio / Upkeep / Admin.
+
+**Pages:** Marketing hub (`/dashboard/marketing`) now has a Domains tile. New Domains overview at `/admin/domains` (needs-attention list, stats, next expiries); the old full table moved to `/admin/domains/all` (registry key `domains-all`). Email Senders overview now leads with "Needs attention" and drops the filler card. Sending-domain detail page is split into tabs: Overview / Health / Setup & edit / History. Registry: `domains` breadcrumbParent is now `marketing`.
+
+**Connections live (done by Madhu 27 Dec):** Microsoft Entra app "EventPilot domains" in the `tresconoutreach` tenant (Graph application permission Domain.ReadWrite.All, admin-consented); client secret expires late Nov 2028 — renew before then. Google Cloud project `eventpilot-518712` under digital@, Gmail Postmaster Tools API on, OAuth app External and PUBLISHED (In production, so tokens do not expire in 7 days), redirect `https://eventpilot.tresconglobal.com/api/marketing/email-senders/google/callback`. Both cards in Domains > Settings > Connections show Connected, tests passed.
+
+**Known limits:** the Marketing hub entry in the main sidebar is still gated by the `email-senders` access key (registry allows one key), so a person with only a Domains tier reaches Domains through its own sidebar entry, not the hub. `DOMAINS_FALLBACK_TO_EMAIL_SENDERS` is still true; set it false once Fouzan and Karthik hold a `domains` tier.
+
+**Still on Madhu:** tick manual onboarding steps (HubSpot, mail provider); first live Microsoft "Add to tenant" on a low-risk new domain (untested live); back up `EMAIL_VAULT_KEY`; decide DNS fixes for aiinfranext.com, trescon.events, worldfintechshow.com; recheck syed@dfs-updates.com spam rate (was 9.4%; above ~10% lower Email Per Day to 20); Mailivery inbox placement test before 14 Jan; no real campaigns before 14 Jan 2027; renewal review opens 15 Jan.
+
+---
+
 ## Email Senders (Marketing module), Phases 1 + 3 (manual-first) built, access tiers added — 19 Dec 2026 — Claude Code with Madhu
 
 Plan and decisions: `docs/build_suggestions/email-senders-phase1-plan.md` and `email-marketing.md` (§13t-13w). Branch `feat/email-senders`, worktree `~/EventPilot-email-senders`, ~11 commits, never pushed (push only when Madhu says "push"; he wants ONE push for everything; run `check:nav`, `check:keys`, then confirm CI).
