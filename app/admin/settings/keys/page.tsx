@@ -5,6 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { Card, Button, Badge, Input, Select, Toast } from '@/app/components/ui'
 import type { BadgeColor } from '@/app/components/ui'
 import { CREDENTIALS, RETIRED_VARS, type RotateMode, type CredentialStore } from '@/app/lib/registry/credentials'
+import { statusOf, daysLeft, type ExpiryStatus } from '@/app/lib/registry/expiry'
 import { SUBSCRIPTIONS, BILLING_WARNINGS } from '@/app/lib/registry/subscriptions'
 
 /* Keys & Credentials (2026-10-22) — the checklist for "rotate everything" day.
@@ -25,11 +26,20 @@ const STORE_LABEL: Record<CredentialStore, string> = {
   railway: 'Railway', 'github-actions': 'GitHub Actions', database: 'Database', external: 'Other system',
 }
 
+const EXP: Record<ExpiryStatus, { label: string; color: BadgeColor }> = {
+  none: { label: 'No expiry date set', color: 'grey' }, ok: { label: 'OK', color: 'teal' },
+  soon: { label: 'Due soon', color: 'amber' }, urgent: { label: 'Renew now', color: 'amber' }, expired: { label: 'Expired', color: 'purple' },
+}
+type Expiry = { expiresOn: string | null; source: string; checkedAt: string | null }
 type Rotation = { at: string; by: string | null; note: string | null }
 
 export default function KeysAndCredentialsPage() {
   const [rotations, setRotations] = useState<Record<string, Rotation>>({})
   const [historyAvailable, setHistoryAvailable] = useState(true)
+  const [dates, setDates] = useState<Record<string, Expiry>>({})
+  const [usage, setUsage] = useState<Record<string, string[]>>({})
+  const [mod, setMod] = useState('all')
+  const [draft, setDraft] = useState<Record<string, string>>({})
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('all')
   const [saving, setSaving] = useState<string | null>(null)
@@ -42,16 +52,36 @@ export default function KeysAndCredentialsPage() {
       .catch(() => setHistoryAvailable(false))
   }, [])
 
+  useEffect(() => {
+    fetch('/api/admin/credentials/expiry').then(r => r.json()).then(d => { setDates(d.dates ?? {}); setUsage(d.usage ?? {}) }).catch(() => {})
+  }, [])
+
+  async function saveDate(id: string) {
+    setSaving(id); setMsg(null)
+    try {
+      const v = draft[id] ?? dates[id]?.expiresOn ?? ''
+      const res = await fetch('/api/admin/credentials/expiry', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expiresOn: v || null }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not save.')
+      setDates(d => ({ ...d, [id]: { expiresOn: v || null, source: 'manual', checkedAt: null } }))
+      setMsg({ text: 'Expiry date saved.', ok: true })
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setSaving(null) }
+  }
+
+  const modules = useMemo(() => Array.from(new Set(Object.values(usage).flat())).sort(), [usage])
+  const attention = useMemo(() => CREDENTIALS.filter(c => ['soon', 'urgent', 'expired'].includes(statusOf(dates[c.id]?.expiresOn, new Date()))), [dates])
+
   const groups = useMemo(() => Array.from(new Set(CREDENTIALS.map(c => c.group))), [])
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return CREDENTIALS.filter(c => {
       if (group !== 'all' && c.group !== group) return false
+      if (mod !== 'all' && !(usage[c.id] ?? []).includes(mod)) return false
       if (!needle) return true
       return [c.platform, c.what, c.login, ...c.vars].join(' ').toLowerCase().includes(needle)
     })
-  }, [q, group])
+  }, [q, group, mod, usage])
 
   async function markRotated(id: string) {
     setSaving(id); setMsg(null)
@@ -91,7 +121,23 @@ export default function KeysAndCredentialsPage() {
           </div>
         </Card>
 
+        {attention.length > 0 && (
+          <Card padded>
+            <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--amber)', marginBottom: '6px' }}>Needs renewing ({attention.length})</div>
+            {attention.map(c => {
+              const n = daysLeft(dates[c.id].expiresOn!, new Date())
+              return <div key={c.id} style={{ fontSize: '12.5px', lineHeight: 1.7 }}><strong>{c.platform}</strong>: {n < 0 ? 'expired' : `${n} day${n === 1 ? '' : 's'} left`} · {(usage[c.id] ?? []).join(', ')}</div>
+            })}
+          </Card>
+        )}
+
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <div style={{ flex: '0 1 220px' }}>
+            <Select value={mod} onChange={e => setMod(e.target.value)}>
+              <option value="all">All modules</option>
+              {modules.map(m => <option key={m} value={m}>{m}</option>)}
+            </Select>
+          </div>
           <div style={{ flex: '1 1 260px', minWidth: 0 }}>
             <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search platform, variable name or login…" />
           </div>
@@ -122,6 +168,7 @@ export default function KeysAndCredentialsPage() {
                 </div>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <Badge color="grey">{c.group}</Badge>
+                  <Badge color={EXP[statusOf(dates[c.id]?.expiresOn, new Date())].color}>{EXP[statusOf(dates[c.id]?.expiresOn, new Date())].label}</Badge>
                   <span title={mode.hint}><Badge color={mode.color}>{mode.label}</Badge></span>
                 </div>
               </div>
@@ -135,6 +182,15 @@ export default function KeysAndCredentialsPage() {
               )}
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px 20px', marginTop: '12px', fontSize: '12.5px', lineHeight: 1.6 }}>
+                <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Used by</span><br /><span style={{ color: 'var(--ink)', fontWeight: 600 }}>{(usage[c.id] ?? ['Platform (shared)']).join(' · ')}</span></div>
+                <div>
+                  <span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Expires on</span>{dates[c.id]?.source === 'auto' && <span style={{ color: 'var(--ink4)' }}> (read from the platform)</span>}<br />
+                  <span style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                    <input type="date" value={draft[c.id] ?? dates[c.id]?.expiresOn ?? ''} onChange={e => setDraft(d => ({ ...d, [c.id]: e.target.value }))}
+                      style={{ background: 'var(--card-hi)', color: 'var(--ink)', border: '1px solid var(--border)', borderRadius: '6px', padding: '3px 8px', fontSize: '12.5px' }} />
+                    <Button variant="ghost" onClick={() => saveDate(c.id)} disabled={saving === c.id}>Save date</Button>
+                  </span>
+                </div>
                 <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Sign in as</span><br /><span style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.login}</span></div>
                 <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Kept in</span><br />{c.stores.map(s => STORE_LABEL[s]).join(' · ')}</div>
                 <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>How to rotate</span><br />{c.rotate}</div>
