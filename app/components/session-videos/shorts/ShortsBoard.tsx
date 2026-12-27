@@ -18,7 +18,7 @@ import type { Draft } from '@/app/lib/session-videos/shorts-teasers'
    HD files are only made when someone downloads, and only if the captions changed since the last one — a quick caption pass, not a re-render. */
 
 type Short = {
-  id: string; rank: number; title: string; shortlisted: boolean; summary: string | null; why: string | null; score: number | null; start_s: number; duration_s: number
+  id: string; rank: number; title: string; shortlisted: boolean; summary: string | null; first_comment?: string | null; why: string | null; score: number | null; start_s: number; duration_s: number
   status: 'queued' | 'rendering' | 'ready' | 'failed'; error: string | null; edited: boolean; feedback: 'like' | 'dislike' | null
   captions: CapLine[]; captions_rev: number; progress: string | null
   plan: { dur: { teaser: number; main: number; total: number }; split: Array<[number, number]>; trans: number; teaser: { a: number; b: number }; ranges: Array<{ a: number; b: number }> }
@@ -203,7 +203,7 @@ export default function ShortsBoard({ eventId, videoId }: { eventId: string; vid
       {filter.size > 0 && shown.length === 0 && <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No clips match the filter.</div>}
 
       {open && <Editor key={open.id} s={open} accent={accent} review={data.approval.clips[open.id]} publish={data.publish} api={api} reload={load} notify={(text, ok) => setMsg({ text, ok })} onClose={() => setOpenId(null)} onSave={body => patch(open, body)} onDownload={f => void download(open, f)}
-        onRewrite={async () => { const j = await api({ action: 'rewrite_text', short_id: open.id }); const out = j.short as Partial<Short>; setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === open.id ? { ...x, ...out } : x)) } : d)); return { title: out.title ?? open.title, summary: out.summary ?? '' } }}
+        onRewrite={async () => { const j = await api({ action: 'rewrite_text', short_id: open.id }); const out = j.short as Partial<Short>; setData(d => (d ? { ...d, shorts: d.shorts.map(x => (x.id === open.id ? { ...x, ...out } : x)) } : d)); return { title: out.title ?? open.title, summary: out.summary ?? '', first_comment: out.first_comment ?? '' } }}
         onTags={async off => { try { await api({ action: 'tags', short_id: open.id, off }); setOpenId(null); setMsg({ text: 'Rendering the clip again without those tags. It appears in the list when it is done.', ok: true }); await load() } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not start the render.', ok: false }) } }}
         onCover={async (title, keyword) => { await api({ action: 'cover', short_id: open.id, cover_title: title, cover_keyword: keyword }); await load() }} />}
       <Toast message={msg?.text ?? null} type={msg?.ok ? 'success' : 'error'} onClose={() => setMsg(null)} />
@@ -306,11 +306,12 @@ function Row({ s, accent, badge, onShortlist, onOpen, onDownload, onFeedback }: 
 
 /* The clip editor: preview (captions live) + the exact caption text, line by line. Edits save as you type; the HD file is only re-made
    when someone downloads, and then only the captions are burned in again. */
-function Editor({ s, accent, review, publish, api, reload, notify, onClose, onSave, onDownload, onCover, onRewrite, onTags }: { onTags: (off: string[]) => Promise<void>; s: Short; accent: string; review: Approval['clips'][string] | undefined; publish: PublishData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; reload: () => Promise<void> | void; notify: (text: string, ok: boolean) => void; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string }> }) {
+function Editor({ s, accent, review, publish, api, reload, notify, onClose, onSave, onDownload, onCover, onRewrite, onTags }: { onTags: (off: string[]) => Promise<void>; s: Short; accent: string; review: Approval['clips'][string] | undefined; publish: PublishData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; reload: () => Promise<void> | void; notify: (text: string, ok: boolean) => void; onClose: () => void; onSave: (body: Record<string, unknown>) => Promise<void>; onDownload: (f: Fmt) => void; onCover: (title: string, keyword: string) => Promise<void>; onRewrite: () => Promise<{ title: string; summary: string; first_comment: string }> }) {
   const [coverOpen, setCoverOpen] = useState(false)
   const [fmt, setFmt] = useState<Fmt>('9x16')
   const [title, setTitle] = useState(s.title)
   const [summary, setSummary] = useState(s.summary ?? '')
+  const [firstComment, setFirstComment] = useState(s.first_comment ?? '')
   const [rewriting, setRewriting] = useState(false)
   const [tagOff, setTagOff] = useState<string[]>(s.tags?.off ?? [])
   const [tagBusy, setTagBusy] = useState(false)
@@ -324,17 +325,17 @@ function Editor({ s, accent, review, publish, api, reload, notify, onClose, onSa
   // live preview: re-time edited lines in the browser exactly as the server will (editLine)
   const lines = useMemo(() => s.captions.map(l => (texts[l.id] !== undefined && texts[l.id] !== lineText(l) ? editLine(l, texts[l.id]) : l)), [texts, s.captions])
 
-  function queueSave(nextTexts: Record<string, string>, nextTitle: string, nextSummary: string = summary) {
+  function queueSave(nextTexts: Record<string, string>, nextTitle: string, nextSummary: string = summary, nextComment: string = firstComment) {
     setSaveState('unsaved')
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       setSaveState('saving')
-      onSave({ title: nextTitle, summary: nextSummary, captions: Object.entries(nextTexts).map(([id, text]) => ({ id, text })) }).then(() => setSaveState('saved')).catch(() => setSaveState('error'))
+      onSave({ title: nextTitle, summary: nextSummary, first_comment: nextComment, captions: Object.entries(nextTexts).map(([id, text]) => ({ id, text })) }).then(() => setSaveState('saved')).catch(() => setSaveState('error'))
     }, 900)
   }
   async function rewrite() {
     setRewriting(true)
-    try { const r = await onRewrite(); setSummary(r.summary); setTitle(r.title) } catch { setSaveState('error') } finally { setRewriting(false) }
+    try { const r = await onRewrite(); setSummary(r.summary); setTitle(r.title); if (r.first_comment) setFirstComment(r.first_comment) } catch { setSaveState('error') } finally { setRewriting(false) }
   }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   // Escape closes the cover popup first (if open), then the editor
@@ -387,6 +388,10 @@ function Editor({ s, accent, review, publish, api, reload, notify, onClose, onSa
               style={{ width: '100%', resize: 'vertical', fontSize: 13.5, lineHeight: 1.5, color: 'var(--ink)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '7px 9px', background: 'var(--surface)', fontFamily: 'inherit' }} />
             <div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: 'var(--ink4)' }}><span style={{ flex: 1 }}>Written to the event&rsquo;s style guide and checked against its rules. The captions are the speaker&rsquo;s own words and are not checked.</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{summary.length} chars</span></div>
             <Findings list={s.text_findings?.summary} />
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)', marginTop: 6 }}>FIRST COMMENT — posted under the YouTube Short, with the link to the full session</div>
+            <textarea value={firstComment} rows={3} aria-label="First comment" placeholder="Generated with the description. Add a link to the full session if it is not uploaded yet."
+              onChange={e => { setFirstComment(e.target.value); queueSave(texts, title, summary, e.target.value) }}
+              style={{ width: '100%', resize: 'vertical', fontSize: 13.5, lineHeight: 1.5, color: 'var(--ink)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '7px 9px', background: 'var(--surface)', fontFamily: 'inherit' }} />
           </div>
           <div style={{ display: 'grid', gap: 4 }}>
             {review && (['internal', 'client'] as const).map(l => review[l].comments.length > 0 || review[l].state !== 'none' ? (

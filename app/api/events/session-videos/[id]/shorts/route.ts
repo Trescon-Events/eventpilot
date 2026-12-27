@@ -71,7 +71,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const rj = mine.find(j => j.kind === 'render')
       const cj = mine.find(j => j.kind === 'cover')
       return {
-        id: r.id, rank: r.rank, title: r.title, shortlisted: r.shortlisted, summary: r.summary, why: r.why, score: r.score, start_s: r.start_s, duration_s: r.duration_s,
+        id: r.id, rank: r.rank, title: r.title, shortlisted: r.shortlisted, summary: r.summary, first_comment: r.first_comment ?? null, why: r.why, score: r.score, start_s: r.start_s, duration_s: r.duration_s,
         status: r.status, error: r.error, edited: r.edited, feedback: r.feedback, captions: r.captions, captions_rev: r.captions_rev,
         progress: rj && rj.status === 'running' ? ((rj.log as Array<{ line: string }> | null)?.slice(-1)[0]?.line ?? 'Rendering') : null,
         plan: { dur: plan.dur, split: plan.split, trans: plan.trans, teaser: { a: plan.teaser.a, b: plan.teaser.b }, ranges: plan.ranges.map(x => ({ a: x.a, b: x.b })) },
@@ -174,19 +174,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
       if (typeof b.title === 'string' && b.title.trim()) patch.title = b.title.trim().slice(0, 120)
       if (typeof b.summary === 'string') patch.summary = b.summary.trim().slice(0, 1000) || null
+      if (typeof b.first_comment === 'string') patch.first_comment = b.first_comment.trim().slice(0, 1000) || null
       if (b.feedback === 'like' || b.feedback === 'dislike' || b.feedback === null) patch.feedback = b.feedback
       if (Array.isArray(b.captions)) {
         const before = s.captions as CapLine[], after = applyCaptionEdits(before, b.captions as Array<{ id: string; text: string }>)
         if (JSON.stringify(after) !== JSON.stringify(before)) { patch.captions = after; patch.captions_rev = (s.captions_rev as number) + 1; patch.edited = true }
       }
-      const { data: out, error } = await supabaseAdmin.from('session_video_shorts').update(patch).eq('id', shortId).select('title, summary, captions, captions_rev, feedback, edited').single()
+      const { data: out, error } = await supabaseAdmin.from('session_video_shorts').update(patch).eq('id', shortId).select('title, summary, first_comment, captions, captions_rev, feedback, edited').single()
       if (error) throw new Error(error.message)
       const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
       return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(out.title as string, (out.summary as string | null) ?? null, rules) } })
     }
     if (b.action === 'rewrite_text') {
       await writeShortsText(id, [shortId])
-      const { data: out } = await supabaseAdmin.from('session_video_shorts').select('title, summary').eq('id', shortId).single()
+      const { data: out } = await supabaseAdmin.from('session_video_shorts').select('title, summary, first_comment').eq('id', shortId).single()
       const rules = await resolveEffectiveRules(eventId, 'social').catch(() => [])
       return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(String(out?.title ?? ''), (out?.summary as string | null) ?? null, rules) } })
     }
