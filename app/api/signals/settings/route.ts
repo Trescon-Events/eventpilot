@@ -1,0 +1,56 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { supabaseAdmin } from '@/app/lib/supabase'
+import { gateSignalsApi, MODULE_KEY } from '@/app/lib/signals/access'
+import { ownerOf } from '@/app/lib/signals/run'
+import { PLAYBOOK_KINDS } from '@/app/lib/signals/playbooks'
+import { SECTIONS, type SectionKey } from '@/app/lib/signals/types'
+
+/* GET: sections with owner/backup (and who the fallback is), module admins, playbook switches, mailbox state, staff list.
+   PUT { section, ownerId, backupId } sets the one accountable owner and backup. PUT { admins: [staffId] } sets the module admins (several allowed). PUT { playbook, enabled }. PUT { mailbox }. Admin only. */
+export async function GET(req: NextRequest) {
+  const g = await gateSignalsApi(req, 'any'); if (g instanceof NextResponse) return g
+  const [{ data: secs }, { data: access }, { data: flags }, { data: boxes }, { data: staff }] = await Promise.all([
+    supabaseAdmin.from('signal_sections').select('*'),
+    supabaseAdmin.from('module_access').select('staff_id, tier').eq('module_key', MODULE_KEY),
+    supabaseAdmin.from('signal_playbook_flags').select('*'),
+    supabaseAdmin.from('signal_mailbox_state').select('*'),
+    supabaseAdmin.from('staff_members').select('id, name, email, access_enabled').order('name'),
+  ])
+  const sections = await Promise.all(SECTIONS.map(async s => { const row = (secs ?? []).find(r => r.key === s.key); const eff = await ownerOf(s.key as SectionKey); return { key: s.key, label: s.label, owner_staff_id: row?.owner_staff_id ?? null, backup_staff_id: row?.backup_staff_id ?? null, effective_owner: eff ? { id: eff.id, name: eff.name } : null } }))
+  const fl = new Map((flags ?? []).map(f => [f.kind as string, f.enabled as boolean]))
+  return NextResponse.json({
+    level: g.level, sections, admins: (access ?? []).filter(a => a.tier === 'admin').map(a => a.staff_id), mailboxes: boxes ?? [],
+    playbooks: PLAYBOOK_KINDS.map(p => ({ ...p, enabled: fl.get(p.kind) ?? p.default })),
+    staff: (staff ?? []).filter(s => s.access_enabled !== false).map(s => ({ id: s.id, name: s.name ?? s.email, email: s.email })),
+  })
+}
+
+export async function PUT(req: NextRequest) {
+  const g = await gateSignalsApi(req, 'admin'); if (g instanceof NextResponse) return g
+  const b = await req.json().catch(() => null) as { section?: string; ownerId?: string | null; backupId?: string | null; admins?: string[]; playbook?: string; enabled?: boolean; mailbox?: string } | null
+  if (!b) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
+  if (b.section) {
+    if (!SECTIONS.some(s => s.key === b.section)) return NextResponse.json({ error: 'Unknown section.' }, { status: 400 })
+    if (b.ownerId && b.ownerId === b.backupId) return NextResponse.json({ error: 'The owner and the backup must be different people.' }, { status: 400 })
+    const { error } = await supabaseAdmin.from('signal_sections').update({ owner_staff_id: b.ownerId ?? null, backup_staff_id: b.backupId ?? null, updated_at: new Date().toISOString() }).eq('key', b.section)
+    return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ ok: true })
+  }
+  if (b.admins) {
+    const want = new Set(b.admins)
+    const { data: cur } = await supabaseAdmin.from('module_access').select('staff_id, tier').eq('module_key', MODULE_KEY)
+    for (const c of cur ?? []) if (c.tier === 'admin' && !want.has(c.staff_id)) await supabaseAdmin.from('module_access').update({ tier: 'user' }).eq('staff_id', c.staff_id).eq('module_key', MODULE_KEY)
+    for (const id of want) await supabaseAdmin.from('module_access').upsert({ staff_id: id, module_key: MODULE_KEY, tier: 'admin' }, { onConflict: 'staff_id,module_key' })
+    return NextResponse.json({ ok: true })
+  }
+  if (b.playbook && typeof b.enabled === 'boolean') {
+    if (!PLAYBOOK_KINDS.some(p => p.kind === b.playbook)) return NextResponse.json({ error: 'Unknown playbook.' }, { status: 400 })
+    await supabaseAdmin.from('signal_playbook_flags').upsert({ kind: b.playbook, enabled: b.enabled, updated_at: new Date().toISOString() })
+    return NextResponse.json({ ok: true })
+  }
+  if (b.mailbox) {
+    if (!/^[^\s@]+@tresconglobal\.com$/i.test(b.mailbox)) return NextResponse.json({ error: 'Enter a tresconglobal.com address.' }, { status: 400 })
+    await supabaseAdmin.from('signal_mailbox_state').upsert({ mailbox: b.mailbox.toLowerCase() })
+    return NextResponse.json({ ok: true })
+  }
+  return NextResponse.json({ error: 'Nothing to change.' }, { status: 400 })
+}

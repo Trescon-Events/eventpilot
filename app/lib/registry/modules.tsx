@@ -455,6 +455,32 @@ export function getModuleRegistry(): ModuleDef[] {
       sidebar: { section: 'admin', parent: 'admin', order: 7 },
     },
     {
+      key: 'signals', label: 'Signals',
+      description: 'Notices from Google, Cloudflare, GitHub, HubSpot and other services, read from the shared mailbox. Most are handled automatically; the rest are assigned to the owner of their section.',
+      icon: I.gear, color: '#12C9BD',
+      href: '/admin/signals',
+      breadcrumbPattern: '/admin/signals', breadcrumbParent: 'admin',
+      // Real gate is signals/layout.tsx (platform admin, module_access 'signals', or a named section owner/backup).
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'signals' },
+      sidebar: { section: 'admin', parent: 'admin', order: 7.5 },
+    },
+    {
+      key: 'signals-section', label: 'Signals section',
+      description: 'The log of one Signals section: what came in, what was handled automatically, and what waits for a person.',
+      icon: I.gear, color: '#12C9BD',
+      href: '/admin/signals',
+      breadcrumbPattern: '/admin/signals/:section', breadcrumbParent: 'signals',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'signals' },
+    },
+    {
+      key: 'signals-settings', label: 'Signals settings',
+      description: 'Module admins, the owner and backup for each section, automatic playbook switches, and the mailbox Signals reads.',
+      icon: I.gear, color: '#12C9BD',
+      href: '/admin/signals/settings',
+      breadcrumbPattern: '/admin/signals/settings', breadcrumbParent: 'signals',
+      access: { kind: 'admin_only' },
+    },
+    {
       key: 'admin-global-integrations', label: 'Global Integrations',
       description: 'Credentials shared across every event, not scoped to one of them — e.g. the HubSpot CRM Sync Service Key. Paste-once here instead of a Railway env var, with a visible configured/not-configured status.',
       icon: I.gear, color: '#12C9BD',
