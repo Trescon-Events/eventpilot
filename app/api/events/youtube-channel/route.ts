@@ -58,13 +58,14 @@ export async function POST(req: NextRequest) {
   if (!eventId) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
   const session = await allowed(req, eventId)
   if (!session) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
-  const body = await req.json().catch(() => null) as { title?: string } | null
+  const body = await req.json().catch(() => null) as { title?: string; shorts?: boolean } | null
   const title = (body?.title ?? '').trim()
   if (!title) return NextResponse.json({ error: 'Give the playlist a name.' }, { status: 400 })
   const { data: sel } = await supabaseAdmin.from('event_youtube_channel').select('connection_id').eq('event_id', eventId).maybeSingle()
   if (!sel?.connection_id) return NextResponse.json({ error: 'Choose and save the channel first.' }, { status: 409 })
   try {
     const p = await createPlaylist(await tokenFor(sel.connection_id as string), title, 'public')
+    if (body?.shorts) return NextResponse.json({ playlist: p })   // for the Shorts settings: just create it, do not change the session-video default
     await supabaseAdmin.from('event_youtube_channel').update({ default_playlist_id: p.id, default_playlist_title: p.title, updated_by: session.sid, updated_at: new Date().toISOString() }).eq('event_id', eventId)
     return NextResponse.json({ playlist: p })
   } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not create the playlist.' }, { status: 502 }) }

@@ -24,6 +24,8 @@ export default function EventYouTubeCard({ eventId, canManage, isAdmin }: { even
   const [tagsText, setTagsText] = useState('')
   const [playlists, setPlaylists] = useState<Pl[]>([])
   const [savingShorts, setSavingShorts] = useState(false)
+  const [newPl, setNewPl] = useState<string | null>(null)
+  const [creatingPl, setCreatingPl] = useState(false)
 
   useEffect(() => {
     fetch(`/api/events/youtube-channel?event_id=${eventId}`).then(r => r.json()).then(d => {
@@ -39,6 +41,20 @@ export default function EventYouTubeCard({ eventId, canManage, isAdmin }: { even
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not save.')
       setSaved(connectionId); setMsg({ text: 'Saved.', ok: true })
     } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setSaving(false) }
+  }
+
+  async function createShortsPlaylist() {
+    const title = (newPl ?? '').trim()
+    if (!title) return
+    setCreatingPl(true)
+    try {
+      const res = await fetch(`/api/events/youtube-channel?event_id=${eventId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, shorts: true }) })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(d.error || 'Could not create the playlist.')
+      setPlaylists(p => [...p, { id: d.playlist.id, title: d.playlist.title }])
+      setShorts(p => ({ ...p, playlistId: d.playlist.id }))
+      setNewPl(null); setMsg({ text: `Playlist "${d.playlist.title}" created on YouTube. Click Save Shorts settings to use it.`, ok: true })
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not create the playlist.', ok: false }) } finally { setCreatingPl(false) }
   }
 
   async function saveShorts() {
@@ -91,7 +107,15 @@ export default function EventYouTubeCard({ eventId, canManage, isAdmin }: { even
           <div><label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', display: 'block', marginBottom: '4px' }}>Playlist</label>
             <select style={sel} value={shorts.playlistId ?? ''} disabled={!canManage} onChange={e => setShorts(p => ({ ...p, playlistId: e.target.value || null }))}>
               <option value="">— No playlist —</option>{playlists.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-            </select></div>
+            </select>
+            {canManage && (newPl === null
+              ? <button type="button" onClick={() => setNewPl('')} style={{ marginTop: '6px', background: 'none', border: 'none', padding: 0, color: 'var(--teal)', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer' }}>+ Create a new playlist on YouTube</button>
+              : <div style={{ marginTop: '8px', display: 'flex', gap: '8px' }}>
+                  <input style={sel} value={newPl} autoFocus onChange={e => setNewPl(e.target.value)} placeholder="New playlist name, e.g. DFS 2027 Shorts" onKeyDown={e => { if (e.key === 'Enter') void createShortsPlaylist() }} />
+                  <Button variant="teal" onClick={createShortsPlaylist} disabled={creatingPl || !newPl.trim()}>{creatingPl ? 'Creating…' : 'Create'}</Button>
+                  <Button variant="ghost" onClick={() => setNewPl(null)}>Cancel</Button>
+                </div>)}
+          </div>
           <div><label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', display: 'block', marginBottom: '4px' }}>Tags (comma separated)</label>
             <input style={sel} value={tagsText} disabled={!canManage} onChange={e => setTagsText(e.target.value)} placeholder="DubaiFinTechSummit, fintech" /></div>
           <div><label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', display: 'block', marginBottom: '4px' }}>Category</label>
