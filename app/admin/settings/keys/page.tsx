@@ -5,7 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { Card, Button, Badge, Input, Select, Toast } from '@/app/components/ui'
 import type { BadgeColor } from '@/app/components/ui'
 import { CREDENTIALS, RETIRED_VARS, type RotateMode, type CredentialStore } from '@/app/lib/registry/credentials'
-import { pasteTargets } from '@/app/lib/registry/credential-paste'
+import RenewWizard from './RenewWizard'
 import { statusOf, daysLeft, type ExpiryStatus } from '@/app/lib/registry/expiry'
 import { SUBSCRIPTIONS, BILLING_WARNINGS } from '@/app/lib/registry/subscriptions'
 
@@ -41,11 +41,9 @@ export default function KeysAndCredentialsPage() {
   const [usage, setUsage] = useState<Record<string, string[]>>({})
   const [mod, setMod] = useState('all')
   const [mk, setMk] = useState<Record<string, { stored: boolean; updatedAt: string | null; hasPrevious: boolean; railwaySet: boolean }>>({})
-  const [paste, setPaste] = useState<Record<string, string>>({})
-  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [wiz, setWiz] = useState<{ c: (typeof CREDENTIALS)[number]; startAt: number } | null>(null)
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('all')
-  const [saving, setSaving] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null)
 
   useEffect(() => {
@@ -62,28 +60,6 @@ export default function KeysAndCredentialsPage() {
   const loadMk = () => fetch('/api/admin/credentials/key').then(r => r.json()).then(d => setMk(d.status ?? {})).catch(() => {})
   useEffect(() => { loadMk() }, [])
 
-  async function keyCall(id: string, method: 'PUT' | 'POST', body: Record<string, string>) {
-    setSaving(id); setMsg(null)
-    try {
-      const res = await fetch('/api/admin/credentials/key', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Could not save.')
-      setPaste(p => ({ ...p, [id]: '' })); setMsg({ text: data.message || 'Saved.', ok: true }); await loadMk()
-    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setSaving(null) }
-  }
-
-  async function saveDate(id: string) {
-    setSaving(id); setMsg(null)
-    try {
-      const v = draft[id] ?? dates[id]?.expiresOn ?? ''
-      const res = await fetch('/api/admin/credentials/expiry', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expiresOn: v || null }) })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Could not save.')
-      setDates(d => ({ ...d, [id]: { expiresOn: v || null, source: 'manual', checkedAt: null } }))
-      setMsg({ text: 'Expiry date saved.', ok: true })
-    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setSaving(null) }
-  }
-
   const modules = useMemo(() => Array.from(new Set(Object.values(usage).flat())).sort(), [usage])
   const attention = useMemo(() => CREDENTIALS.filter(c => ['soon', 'urgent', 'expired'].includes(statusOf(dates[c.id]?.expiresOn, new Date()))), [dates])
 
@@ -98,22 +74,6 @@ export default function KeysAndCredentialsPage() {
       return [c.platform, c.what, c.login, ...c.vars].join(' ').toLowerCase().includes(needle)
     })
   }, [q, group, mod, usage])
-
-  async function markRotated(id: string) {
-    setSaving(id); setMsg(null)
-    try {
-      const res = await fetch('/api/admin/credentials', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || 'Could not save.')
-      setRotations(r => ({ ...r, [id]: { at: new Date().toISOString(), by: 'You', note: null } }))
-    } catch (e) {
-      setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false })
-    } finally {
-      setSaving(null)
-    }
-  }
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--surface)' }}>
@@ -136,6 +96,16 @@ export default function KeysAndCredentialsPage() {
             </span>
           </div>
         </Card>
+
+        {wiz && (
+          <RenewWizard c={wiz.c} startAt={wiz.startAt} expiresOn={dates[wiz.c.id]?.expiresOn ?? null} onClose={() => setWiz(null)}
+            onDone={r => {
+              const id = wiz.c.id
+              setDates(d => ({ ...d, [id]: { expiresOn: r.expiresOn, source: r.never ? 'never' : (d[id]?.source === 'auto' ? 'auto' : 'manual'), checkedAt: null } }))
+              if (wiz.startAt === 0) setRotations(x => ({ ...x, [id]: { at: new Date().toISOString(), by: 'You', note: null } }))
+              loadMk(); setMsg({ text: wiz.startAt === 0 ? `${wiz.c.platform}: renewed.` : 'Expiry date saved.', ok: true }); setWiz(null)
+            }} />
+        )}
 
         {attention.length > 0 && (
           <Card padded>
@@ -184,7 +154,7 @@ export default function KeysAndCredentialsPage() {
                 </div>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <Badge color="grey">{c.group}</Badge>
-                  <Badge color={EXP[statusOf(dates[c.id]?.expiresOn, new Date())].color}>{EXP[statusOf(dates[c.id]?.expiresOn, new Date())].label}</Badge>
+                  <Badge color={(dates[c.id]?.source === 'never' ? 'teal' : EXP[statusOf(dates[c.id]?.expiresOn, new Date())].color)}>{dates[c.id]?.source === 'never' ? 'Never expires' : EXP[statusOf(dates[c.id]?.expiresOn, new Date())].label}</Badge>
                   <span title={mode.hint}><Badge color={mode.color}>{mode.label}</Badge></span>
                 </div>
               </div>
@@ -200,12 +170,11 @@ export default function KeysAndCredentialsPage() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px 20px', marginTop: '12px', fontSize: '12.5px', lineHeight: 1.6 }}>
                 <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Used by</span><br /><span style={{ color: 'var(--ink)', fontWeight: 600 }}>{(usage[c.id] ?? ['Platform (shared)']).join(' · ')}</span></div>
                 <div>
-                  <span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Expires on</span>{dates[c.id]?.source === 'auto' && <span style={{ color: 'var(--ink4)' }}> (read from the platform)</span>}<br />
-                  <span style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-                    <input type="date" value={draft[c.id] ?? dates[c.id]?.expiresOn ?? ''} onChange={e => setDraft(d => ({ ...d, [c.id]: e.target.value }))}
-                      style={{ background: 'var(--card-hi)', color: 'var(--ink)', border: '1px solid var(--border)', borderRadius: '6px', padding: '3px 8px', fontSize: '12.5px' }} />
-                    <Button variant="ghost" onClick={() => saveDate(c.id)} disabled={saving === c.id}>Save date</Button>
+                  <span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Expires on</span><br />
+                  <span style={{ color: 'var(--ink)', fontWeight: 600 }}>
+                    {dates[c.id]?.expiresOn ? `${dates[c.id].expiresOn}${dates[c.id].source === 'auto' ? ' (read from the platform)' : ''}` : dates[c.id]?.source === 'never' ? 'Never expires' : 'Not set'}
                   </span>
+                  {' '}<a href="#" onClick={e => { e.preventDefault(); setWiz({ c, startAt: 2 }) }} style={{ fontSize: '12px', color: 'var(--teal)', fontWeight: 600 }}>Set date</a>
                 </div>
                 <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Sign in as</span><br /><span style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.login}</span></div>
                 <div><span style={{ color: 'var(--ink4)', fontWeight: 700 }}>Kept in</span><br />{c.stores.map(s => STORE_LABEL[s]).join(' · ')}</div>
@@ -218,37 +187,11 @@ export default function KeysAndCredentialsPage() {
                 )}
               </div>
 
-              {mk[c.id] !== undefined && (
-                <div style={{ marginTop: '14px', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--card-hi)' }}>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--ink)', marginBottom: '6px' }}>
-                    2. Paste the new key here
-                    <span style={{ fontWeight: 500, color: 'var(--ink3)' }}> · {mk[c.id].stored ? `Using the key stored in EventPilot (saved ${mk[c.id].updatedAt ? new Date(mk[c.id].updatedAt!).toLocaleDateString() : ''})` : mk[c.id].railwaySet ? 'Using the key from Railway' : 'No key set'}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-                      <Input type="password" autoComplete="off" value={paste[c.id] ?? ''} onChange={e => setPaste(p => ({ ...p, [c.id]: e.target.value }))} placeholder="Paste the new key (stored encrypted, never shown again)" />
-                    </div>
-                    <Button variant="teal" onClick={() => keyCall(c.id, 'PUT', { value: paste[c.id] ?? '' })} disabled={saving === c.id || !(paste[c.id] ?? '').trim()}>{saving === c.id ? 'Checking…' : 'Save and check'}</Button>
-                    {mk[c.id].hasPrevious && <Button variant="ghost" onClick={() => keyCall(c.id, 'POST', { action: 'restore' })} disabled={saving === c.id}>Restore previous key</Button>}
-                  </div>
-                  <div style={{ fontSize: '11.5px', color: 'var(--ink4)', marginTop: '6px', lineHeight: 1.5 }}>
-                    Takes effect immediately, with no Railway change and no redeploy. The Railway value stays as a backup. Parts of the app that keep a connection open switch at the next restart; the video worker and GitHub Actions keep using their own copy.
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginTop: '14px' }}>
-                <Button variant="teal" href={c.consoleUrl} target="_blank" rel="noopener noreferrer">1. Get a new token ↗</Button>
-                {pasteTargets(c).filter(() => mk[c.id] === undefined).map(t => (
-                  <Button key={t.url + t.label} variant="teal" href={t.url} target={t.url.startsWith('/') ? undefined : '_blank'} rel="noopener noreferrer" title={t.note}>2. Paste it: {t.label.length > 44 ? t.label.slice(0, 42) + '…' : t.label} ↗</Button>
-                ))}
-                {historyAvailable && (
-                  <Button variant="ghost" onClick={() => markRotated(c.id)} disabled={saving === c.id}>
-                    {saving === c.id ? 'Saving…' : '3. Mark rotated'}
-                  </Button>
-                )}
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginTop: '14px' }}>
+                <Button variant="teal" onClick={() => setWiz({ c, startAt: 0 })}>Renew this key</Button>
                 <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                  After pasting, set the new expiry date above, press Save date, then Mark rotated. {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
+                  {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
+                  {mk[c.id]?.stored ? ' · using the key stored in EventPilot' : ''}
                 </span>
               </div>
             </Card>

@@ -16,7 +16,7 @@ export async function runExpiryCheck(now = new Date()): Promise<{ refreshed: num
   let refreshed = 0, reminded = 0
   for (const id of AUTO_IDS) {
     const d = await detectExpiry(id); if (!d.ok) continue
-    await supabaseAdmin.from('credential_expiry').upsert({ credential_id: id, expires_on: d.expiresOn, source: 'auto', checked_at: now.toISOString(), updated_at: now.toISOString() }, { onConflict: 'credential_id' }); refreshed++
+    await supabaseAdmin.from('credential_expiry').upsert({ credential_id: id, expires_on: d.expiresOn, source: d.expiresOn ? 'auto' : 'never', checked_at: now.toISOString(), updated_at: now.toISOString() }, { onConflict: 'credential_id' }); refreshed++
   }
   const { data } = await supabaseAdmin.from('credential_expiry').select('*').not('expires_on', 'is', null)
   const lines: string[] = []; const patches: { id: string; field: string; date: string }[] = []
