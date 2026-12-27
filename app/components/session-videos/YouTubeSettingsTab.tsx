@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Card } from '@/app/components/ui'
+import ShortsYouTubeCard from './ShortsYouTubeCard'
 
 /* Session Videos → YouTube. The event's channel, and which playlist each session goes into: map every agenda day × stage to a playlist (or create one),
    override single sessions where needed, and a fallback for anything unmapped. Every change saves immediately. API: /api/events/session-videos/youtube-settings. */
@@ -149,6 +150,8 @@ export default function YouTubeSettingsTab({ eventId }: { eventId: string }) {
                 onPick={p => void assign({ kind: 'event' }, p, 'Fallback')} onCreate={t => void create({ kind: 'event' }, t, 'the fallback')} />
             </div>
           </Card>
+
+          <ShortsYouTubeCard eventId={eventId} channelKey={s.connectionId} />
         </>
       )}
     </div>
