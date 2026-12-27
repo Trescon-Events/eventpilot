@@ -1,0 +1,19 @@
+name: Signals weekly digest
+
+# Mondays 04:30 UTC (10:00 IST): one summary email per Signals section owner, plus an overview to the Super Admin.
+on:
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call signals digest endpoint
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/signals-digest"
