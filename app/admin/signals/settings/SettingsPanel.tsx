@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Badge, Button, Card, Select } from '@/app/components/ui'
+import { Badge, Button, Card, SearchableSelect } from '@/app/components/ui'
 
 type Staff = { id: string; name: string; email: string }
 type Section = { key: string; label: string; owner_staff_id: string | null; backup_staff_id: string | null; effective_owner: { id: string; name: string } | null }
@@ -17,7 +17,8 @@ export default function SettingsPanel() {
   const load = () => fetch('/api/signals/settings').then(r => r.json()).then(setD)
   useEffect(() => { load() }, [])
   if (!d) return <Card padded>Loading…</Card>
-  const staffOpts = [{ id: '', name: '— none —' }, ...d.staff]
+  const people = d.staff.map(p => ({ id: p.id, label: p.name, sublabel: p.email }))
+  const nameOf = (id: string) => d.staff.find(p => p.id === id)?.name ?? 'Unknown'
   const save = async (body: unknown) => { const e = await put(body); setMsg(e ?? 'Saved.'); load() }
   const call = async (action: 'test' | 'scan', mailbox?: string) => { setBusy(true); setTest(null); const r = await fetch('/api/signals/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, mailbox }) }); const j = await r.json().catch(() => ({})); setBusy(false); if (action === 'test') setTest(j); else setMsg(`Scan finished: ${JSON.stringify(j.runs?.[0] ?? j)}`); load() }
   const cfSave = async (acct: 'trescon' | 'difc', value?: string) => { setBusy(true); const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cfAccount: acct, cfValue: value }) }); const j = await r.json().catch(() => ({})); setBusy(false); setMsg(j.verify ? `${acct === 'trescon' ? 'Trescon' : 'DIFC'}: ${j.verify.ok ? 'OK. ' : 'Problem. '}${j.verify.detail}${j.verify.zones?.length ? ' Domains: ' + j.verify.zones.join(', ') : ''}` : j.error ?? 'Failed'); if (value) setTok(t => ({ ...t, [acct]: '' })); load() }
@@ -54,16 +55,20 @@ export default function SettingsPanel() {
           {d.sections.map(s => (
             <div key={s.key} style={{ display: 'grid', gridTemplateColumns: '180px 1fr 1fr', gap: 10, alignItems: 'center', fontSize: 13 }}>
               <b>{s.label}</b>
-              <label>Owner <Select value={s.owner_staff_id ?? ''} onChange={e => save({ section: s.key, ownerId: e.target.value || null, backupId: s.backup_staff_id })}>{staffOpts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>{!s.owner_staff_id && s.effective_owner && <span style={{ color: 'var(--ink3)' }}> now: {s.effective_owner.name}</span>}</label>
-              <label>Backup <Select value={s.backup_staff_id ?? ''} onChange={e => save({ section: s.key, ownerId: s.owner_staff_id, backupId: e.target.value || null })}>{staffOpts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></label>
+              <label>Owner <SearchableSelect compact options={people} value={s.owner_staff_id ?? ''} emptyOptionLabel="— none —" placeholder="Search a person…" onChange={id => save({ section: s.key, ownerId: id || null, backupId: s.backup_staff_id })} />{!s.owner_staff_id && s.effective_owner && <span style={{ color: 'var(--ink3)' }}> now: {s.effective_owner.name}</span>}</label>
+              <label>Backup <SearchableSelect compact options={people} value={s.backup_staff_id ?? ''} emptyOptionLabel="— none —" placeholder="Search a person…" onChange={id => save({ section: s.key, ownerId: s.owner_staff_id, backupId: id || null })} /></label>
             </div>))}
         </div>
       </Card>
       <Card padded>
         <h3 style={{ margin: '0 0 6px' }}>Module admins</h3>
-        <p style={{ fontSize: 13, margin: '0 0 10px' }}>Admins see every section and change these settings. Hold Cmd or Ctrl to pick several.</p>
-        <select multiple size={6} value={d.admins} onChange={e => save({ admins: [...e.target.selectedOptions].map(o => o.value) })} style={{ width: '100%', maxWidth: 420, padding: 6 }}>{d.staff.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-        <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 4 }}>Platform admins are always admins. People who only need to see the module can be given access in Settings, Access.</div>
+        <p style={{ fontSize: 13, margin: '0 0 10px' }}>Admins see every section and change these settings. Search for a person to add them; click the x on a name to remove them.</p>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          {d.admins.length === 0 && <span style={{ fontSize: 13, color: 'var(--ink3)' }}>No extra admins yet.</span>}
+          {d.admins.map(id => <Badge key={id} color="teal">{nameOf(id)} <a href="#" aria-label={`Remove ${nameOf(id)}`} onClick={e => { e.preventDefault(); save({ admins: d.admins.filter(x => x !== id) }) }}>×</a></Badge>)}
+        </div>
+        <div style={{ maxWidth: 420 }}><SearchableSelect options={people.filter(p => !d.admins.includes(p.id))} value="" placeholder="Search a person to add…" onChange={id => { if (id) save({ admins: [...d.admins, id] }) }} /></div>
+        <div style={{ fontSize: 12, color: 'var(--ink3)', marginTop: 6 }}>Platform admins are always admins. People who only need to see the module can be given access in Settings, Access.</div>
       </Card>
       <Card padded>
         <h3 style={{ margin: '0 0 6px' }}>Automatic playbooks</h3>
