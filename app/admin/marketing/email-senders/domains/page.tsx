@@ -21,7 +21,7 @@ export default function DomainsPage() {
   const sel = { padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border, #d1d5db)' } as const
   return (
     <div style={{ padding: '24px', maxWidth: '1200px' }}>
-      <PageHeader eyebrow="Email Senders" title="Domains" description="Every domain we send mail from, where it is hosted, and what it is used for." />
+      <PageHeader eyebrow="Marketing · Email Senders" title="Domains" description="Every domain we send mail from, where it is hosted, and what it is used for." />
       <div style={{ display: 'flex', gap: 10, margin: '16px 0' }}>
         <select style={sel} value={tenant} onChange={e => setTenant(e.target.value)}>
           <option value="all">All tenants</option><option value="none">No tenant</option>

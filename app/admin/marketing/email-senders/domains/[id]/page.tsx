@@ -47,7 +47,7 @@ export default function DomainDetail({ params }: { params: Promise<{ id: string 
   const row = (k: string, v: React.ReactNode) => <div style={{ display: 'flex', gap: 12, padding: '6px 0', borderTop: '1px solid var(--border, #eee)' }}><div style={{ width: 160, color: 'var(--ink3)' }}>{k}</div><div>{v ?? '—'}</div></div>
   return (
     <div style={{ padding: '24px', maxWidth: '900px' }}>
-      <PageHeader eyebrow="Email Senders" title={d?.domain ?? 'Domain'} description={d?.purpose ?? ''} backHref="/admin/marketing/email-senders/domains" backLabel="All domains" />
+      <PageHeader eyebrow="Marketing · Email Senders" title={d?.domain ?? 'Domain'} description={d?.purpose ?? ''} backHref="/admin/marketing/email-senders/domains" backLabel="All domains" />
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
         {err && <Card padded>{err}</Card>}
         {!data && !err && <Card padded>Loading…</Card>}

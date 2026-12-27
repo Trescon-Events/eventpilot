@@ -25,7 +25,7 @@ export default function MailboxesPage() {
   const dom = new Map((data?.domains ?? []).map(d => [d.id, d]))
   return (
     <div style={{ padding: '24px', maxWidth: '1200px' }}>
-      <PageHeader eyebrow="Email Senders" title="Mailboxes" description="Each mailbox, who it belongs to, and where it is in warmup. Send-ready is the date it is safe to start real campaigns." />
+      <PageHeader eyebrow="Marketing · Email Senders" title="Mailboxes" description="Each mailbox, who it belongs to, and where it is in warmup. Send-ready is the date it is safe to start real campaigns." />
       <div style={{ marginTop: 16 }}>
         <div style={{ marginBottom: 12 }}><Button variant="teal" onClick={() => setAdding(!adding)}>{adding ? 'Cancel' : 'Add a mailbox'}</Button></div>
         {adding && data && <div style={{ marginBottom: 12 }}><Card padded><div style={{ fontWeight: 700, marginBottom: 8 }}>Add a mailbox</div>

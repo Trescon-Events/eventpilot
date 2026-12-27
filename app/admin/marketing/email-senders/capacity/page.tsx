@@ -10,7 +10,7 @@ const inp = { padding: '6px 10px', borderRadius: 6, border: '1px solid var(--bor
 export default function CapacityPage() {
   const { data, err } = useRegistry()
   const [safe, setSafe] = useState(30); const [planC, setPlanC] = useState(0); const [planD, setPlanD] = useState(0)
-  const head = <PageHeader eyebrow="Email Senders" title="Capacity planner" description="How much we can safely send each day, week by week, as mailboxes finish warming up." />
+  const head = <PageHeader eyebrow="Marketing · Email Senders" title="Capacity planner" description="How much we can safely send each day, week by week, as mailboxes finish warming up." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const rows = capacityByWeek(data.mailboxes, safe)

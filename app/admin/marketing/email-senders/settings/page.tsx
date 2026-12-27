@@ -8,7 +8,7 @@ import AccessTab from '@/app/components/AccessTab'
 export default function EmailSendersSettingsPage() {
   return (
     <div style={{ padding: '24px', maxWidth: '900px' }}>
-      <PageHeader eyebrow="Email Senders" title="Settings" description="Who can use Email Senders. A person whose proposal is waiting can never approve it themselves, whatever their tier." />
+      <PageHeader eyebrow="Marketing · Email Senders" title="Settings" description="Who can use Email Senders. A person whose proposal is waiting can never approve it themselves, whatever their tier." />
       <div style={{ display: 'flex', gap: '8px', margin: '16px 0 8px' }}>
         <button style={{ padding: '8px 16px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--card-hi)', color: 'var(--ink3)', fontSize: '13px', fontWeight: 800, fontFamily: 'inherit' }}>Access</button>
       </div>

@@ -8,7 +8,7 @@ import { rampPlan, WARMUP_PLAN } from '@/app/lib/email-senders/warmup-plan'
 /* Warmup calendar: one row per mailbox, one cell per warmup day. Filled = done, outlined = today, empty = to come. Send-ready is the day after the last cell. */
 export default function WarmupPage() {
   const { data, err } = useRegistry()
-  const head = <PageHeader eyebrow="Email Senders" title="Warmup calendar" description="Where every mailbox is in its warmup, and the date it becomes safe for real campaigns." />
+  const head = <PageHeader eyebrow="Marketing · Email Senders" title="Warmup calendar" description="Where every mailbox is in its warmup, and the date it becomes safe for real campaigns." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const rows = data.mailboxes.filter(m => m.lifecycle !== 'retired').map(m => ({ m, w: warmupInfo(m) })).sort((a, b) => (a.w.sendReady ?? '9').localeCompare(b.w.sendReady ?? '9'))

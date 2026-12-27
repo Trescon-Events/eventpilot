@@ -6,7 +6,7 @@ import { useRegistry } from '@/app/lib/email-senders/useRegistry'
 /* Microsoft 365 licences per tenant: bought, in use (mailboxes holding one), spare. Spare licences are paid for and unused. */
 export default function LicencesPage() {
   const { data, err } = useRegistry()
-  const head = <PageHeader eyebrow="Email Senders" title="Licences" description="Microsoft 365 licences we pay for: how many are in use, which mailbox holds each, and how many are spare." />
+  const head = <PageHeader eyebrow="Marketing · Email Senders" title="Licences" description="Microsoft 365 licences we pay for: how many are in use, which mailbox holds each, and how many are spare." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!data) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const domTenant = new Map(data.domains.map(d => [d.id, d.tenant_id]))

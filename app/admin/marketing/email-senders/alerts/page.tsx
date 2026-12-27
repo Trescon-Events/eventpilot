@@ -11,7 +11,7 @@ export default function AlertsPage() {
   const { data: reg } = useRegistry()
   const [d, setD] = useState<{ open: A[]; resolved: A[] } | null>(null); const [err, setErr] = useState('')
   useEffect(() => { fetch('/api/marketing/email-senders/alerts').then(r => r.json()).then(x => x.error ? setErr(x.error) : setD(x)).catch(() => setErr('Could not load.')) }, [])
-  const head = <PageHeader eyebrow="Email Senders" title="Alerts" description="Problems with a domain or mailbox, with what to do about each. They close by themselves once the next check passes." />
+  const head = <PageHeader eyebrow="Marketing · Email Senders" title="Alerts" description="Problems with a domain or mailbox, with what to do about each. They close by themselves once the next check passes." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!d) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   const card = (a: A, done?: boolean) => (

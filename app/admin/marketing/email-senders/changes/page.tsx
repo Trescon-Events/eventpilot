@@ -24,7 +24,7 @@ export default function ChangesPage() {
     const r = await call('/api/marketing/email-senders/changes', { kind: f.kind, domain_id: f.domain_id || undefined, title: f.title, reason: f.reason, details })
     if (!r.error) setF({ ...f, title: '', reason: '', name: '', value: '', text: '' })
   }
-  const head = <PageHeader eyebrow="Email Senders" title="Changes" description="Every change to a sending domain or Microsoft setting is proposed here and approved by a different admin before anyone makes it. Whoever proposes a change can never approve it." />
+  const head = <PageHeader eyebrow="Marketing · Email Senders" title="Changes" description="Every change to a sending domain or Microsoft setting is proposed here and approved by a different admin before anyone makes it. Whoever proposes a change can never approve it." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
   if (!d) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
   return (

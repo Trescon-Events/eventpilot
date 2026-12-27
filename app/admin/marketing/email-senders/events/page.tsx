@@ -10,15 +10,15 @@ import { AssignCard, LinkRow } from '../LinkParts'
 export default function EventsPage() {
   const { data: reg, err: e1 } = useRegistry(); const L = useLinks()
   const err = e1 || L.err
-  if (err) return <div style={{ padding: 24 }}><PageHeader eyebrow="Email Senders" title="Events" description="" /><Card padded>{err}</Card></div>
-  if (!reg || !L.data) return <div style={{ padding: 24 }}><PageHeader eyebrow="Email Senders" title="Events" description="" /><Card padded>Loading…</Card></div>
+  if (err) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing · Email Senders" title="Events" description="" /><Card padded>{err}</Card></div>
+  if (!reg || !L.data) return <div style={{ padding: 24 }}><PageHeader eyebrow="Marketing · Email Senders" title="Events" description="" /><Card padded>Loading…</Card></div>
   const { links, events } = L.data
   const byEvent = events.map(e => ({ e, ls: links.filter(l => l.event_id === e.id) }))
   const finished = byEvent.filter(x => x.ls.length && ['completed', 'cancelled'].includes(x.e.status))
   const live = byEvent.filter(x => !['completed', 'cancelled'].includes(x.e.status))
   return (
     <div style={{ padding: '24px', maxWidth: '1100px' }}>
-      <PageHeader eyebrow="Email Senders" title="Events" description="Which domains and mailboxes serve each event, and whether they are ready. One sender can serve several events." />
+      <PageHeader eyebrow="Marketing · Email Senders" title="Events" description="Which domains and mailboxes serve each event, and whether they are ready. One sender can serve several events." />
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
         {finished.length > 0 && <Card padded color="amber">
           <div style={{ fontWeight: 700 }}>Finished events still holding senders</div>

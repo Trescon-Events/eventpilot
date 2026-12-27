@@ -1,63 +1,81 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Card, Badge, Button } from '@/app/components/ui'
+import { Card, Badge, StatCard } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
-import GodaddyPanel from './GodaddyPanel'
-import GodaddyWritePanel from './GodaddyWritePanel'
-import { useLevel } from '@/app/lib/email-senders/useLevel'
 import { costLabel } from '@/app/lib/email-senders/types'
 
-/* Domain renewals: every domain's renewal date, auto-renew status and whether anything uses it, so none lapses by accident and none is renewed for nothing. */
-type Row = { id: string; domain: string; kind: string; tracking: 'sending' | 'portfolio'; registrar: string | null; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; lifecycle: string; notes: string | null; used: boolean; admin_decision: 'stop' | 'keep' | null; admin_decision_note: string | null; admin_decision_name: string | null }
-export default function RenewalsPage() {
-  const level = useLevel('domains'); const [today] = useState(() => Date.now())
-  const [rows0, setRows0] = useState<Row[] | null>(null); const [err, setErr] = useState('')
-  const [openId, setOpenId] = useState<string | null>(null); const [note, setNote] = useState(''); const [aerr, setAerr] = useState('')
-  const [q, setQ] = useState(''); const [only, setOnly] = useState<'all' | 'sending' | 'portfolio' | 'off' | 'soon' | 'decided'>('all')
-  useEffect(() => { fetch('/api/marketing/email-senders/domains-all').then(r => r.json()).then(d => d.error ? setErr(d.error) : setRows0(d.domains)).catch(() => setErr('Could not load.')) }, [])
-  const load = () => fetch('/api/marketing/email-senders/domains-all').then(r => r.json()).then(d => d.error ? setErr(d.error) : setRows0(d.domains))
-  async function decide(id: string, decision: 'stop' | 'keep' | 'clear') { const r = await fetch('/api/marketing/email-senders/domain-decision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ domain_id: id, decision, note }) }).then(x => x.json()).catch(() => ({ error: 'Network error.' })); if (r.error) setAerr(r.error); else { setAerr(''); setOpenId(null); setNote(''); load() } }
-  const head = <PageHeader eyebrow="Domains" title="Domains" description="Every domain we own or manage: when it expires, what it costs, whether it renews itself, and whether anything uses it. Nothing here changes anything at GoDaddy." />
+/* Domains overview: the landing page. It leads with what needs a person (open tasks, onboardings in progress, a renewal review waiting for my answer, domains about to expire),
+   then the portfolio numbers and the next expiries. The full table lives in All domains. Each source loads on its own, so one slow call never blanks the page. */
+type Dom = { id: string; domain: string; kind: string; tracking: 'sending' | 'portfolio'; expiry_date: string | null; auto_renew: boolean | null; renewal_cost: number | string | null; renewal_currency: string | null; lifecycle: string }
+type Cycle = { id: string; cycle_month: string; reviewer_ids: string[]; final_sent_at: string | null; due_at: string; submissions: { staff_id: string }[] }
+type Item = { key: string; tone: 'red' | 'amber' | 'teal'; title: string; detail: string; href: string; cta: string }
+const DAY = 86_400_000
+export default function DomainsOverview() {
+  const [now] = useState(() => Date.now())
+  const [doms, setDoms] = useState<Dom[] | null>(null); const [err, setErr] = useState('')
+  const [tasks, setTasks] = useState<number | null>(null); const [onb, setOnb] = useState<number | null>(null)
+  const [review, setReview] = useState<{ waiting: Cycle[] } | null>(null)
+  useEffect(() => {
+    fetch('/api/marketing/email-senders/domains-all').then(r => r.json()).then(d => d.error ? setErr(d.error) : setDoms(d.domains)).catch(() => setErr('Could not load.'))
+    fetch('/api/marketing/email-senders/tasks?scope=domains').then(r => r.json()).then(d => setTasks(d.error ? null : (d.open ?? []).length)).catch(() => {})
+    fetch('/api/marketing/email-senders/onboarding').then(r => r.json()).then(d => setOnb(d.error ? null : (d.open ?? []).length)).catch(() => {})
+    fetch('/api/marketing/email-senders/renewal-review').then(r => r.json()).then(d => { if (d.error) return; const me = d.me?.id; setReview({ waiting: (d.cycles as Cycle[]).filter(c => !c.final_sent_at && c.reviewer_ids.includes(me) && !c.submissions.some(s => s.staff_id === me)) }) }).catch(() => {})
+  }, [])
+  const head = <PageHeader eyebrow="Marketing · Domains" title="Domains" description="Every domain we own or manage: what needs a person today, what expires soon, and where to go next. Nothing here changes anything at GoDaddy." />
   if (err) return <div style={{ padding: 24 }}>{head}<Card padded>{err}</Card></div>
-  if (!rows0) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
-  const all = rows0.filter(d => d.lifecycle !== 'retired').map(d => {
-    const days = d.expiry_date ? Math.floor((new Date(d.expiry_date + 'T00:00:00Z').getTime() - today) / 86_400_000) : null
-    const inUse = d.used || d.kind === 'main_event' || d.kind === 'transactional'
-    return { d, days, inUse }
-  })
-  const rows = all.filter(r => (only === 'all' || (only === 'sending' && r.d.tracking === 'sending') || (only === 'portfolio' && r.d.tracking === 'portfolio') || (only === 'off' && r.d.auto_renew === false) || (only === 'soon' && r.days !== null && r.days <= 60) || (only === 'decided' && !!r.d.admin_decision)) && r.d.domain.includes(q.trim().toLowerCase()))
-  const off = all.filter(r => r.d.auto_renew === false).length, soon = all.filter(r => r.days !== null && r.days <= 60).length, noDate = all.filter(r => r.days === null).length
-  const sums = new Map<string, number>(); for (const r of all) if (r.d.renewal_cost != null) sums.set(r.d.renewal_currency ?? '?', (sums.get(r.d.renewal_currency ?? '?') ?? 0) + Number(r.d.renewal_cost))
-  const chip = (k: typeof only, label: string) => <button key={k} onClick={() => setOnly(k)} style={{ padding: '4px 10px', borderRadius: 14, border: '1px solid var(--border, #d1d5db)', background: only === k ? 'var(--teal)' : 'transparent', color: only === k ? 'var(--bg, white)' : 'inherit', fontSize: 12, cursor: 'pointer' }}>{label}</button>
+  if (!doms) return <div style={{ padding: 24 }}>{head}<Card padded>Loading…</Card></div>
+  const live = doms.filter(d => d.lifecycle !== 'retired')
+  const withDays = live.map(d => ({ d, days: d.expiry_date ? Math.floor((new Date(d.expiry_date + 'T00:00:00Z').getTime() - now) / DAY) : null }))
+  const expired = withDays.filter(x => x.days !== null && x.days < 0)
+  const soon = withDays.filter(x => x.days !== null && x.days >= 0 && x.days <= 30)
+  const manual = withDays.filter(x => x.days !== null && x.days > 30 && x.days <= 60 && x.d.auto_renew === false)
+  const noDate = withDays.filter(x => x.days === null)
+  const items: Item[] = []
+  if (expired.length) items.push({ key: 'exp', tone: 'red', title: `${expired.length} domain${expired.length > 1 ? 's have' : ' has'} expired`, detail: expired.slice(0, 4).map(x => x.d.domain).join(', '), href: '/admin/domains/all', cta: 'Open list' })
+  if (soon.length) items.push({ key: 'soon', tone: 'amber', title: `${soon.length} expire${soon.length > 1 ? '' : 's'} within 30 days`, detail: soon.slice(0, 4).map(x => `${x.d.domain} (${x.days}d)`).join(', '), href: '/admin/domains/all', cta: 'See them' })
+  if (manual.length) items.push({ key: 'man', tone: 'amber', title: `${manual.length} with auto-renew off expire in 31 to 60 days`, detail: manual.slice(0, 4).map(x => `${x.d.domain} (${x.days}d)`).join(', '), href: '/admin/domains/review', cta: 'Renewal review' })
+  for (const c of review?.waiting ?? []) items.push({ key: 'rv' + c.id, tone: 'amber', title: 'A renewal review is waiting for your answers', detail: `Due ${c.due_at.slice(0, 10)}. Mark each domain keep or discard.`, href: '/admin/domains/review', cta: 'Answer now' })
+  if (tasks) items.push({ key: 'tk', tone: 'amber', title: `${tasks} task${tasks > 1 ? 's need' : ' needs'} a person`, detail: 'Step-by-step; EventPilot closes each one itself when it can verify the result.', href: '/admin/domains/tasks', cta: 'Open tasks' })
+  if (onb) items.push({ key: 'ob', tone: 'teal', title: `${onb} domain${onb > 1 ? 's are' : ' is'} being onboarded`, detail: 'Pick up where the checklist stopped.', href: '/admin/domains/onboarding', cta: 'Continue' })
+  if (noDate.length) items.push({ key: 'nd', tone: 'teal', title: `${noDate.length} with no expiry date yet`, detail: 'A GoDaddy sync fills these in; domains held elsewhere need the date entered by hand.', href: '/admin/domains/all', cta: 'Open list' })
+  const sums = new Map<string, number>(); for (const x of live) if (x.renewal_cost != null) sums.set(x.renewal_currency ?? '?', (sums.get(x.renewal_currency ?? '?') ?? 0) + Number(x.renewal_cost))
+  const next = withDays.filter(x => x.days !== null && x.days >= 0).sort((a, b) => a.days! - b.days!).slice(0, 8)
+  const tone = { red: 'red', amber: 'amber', teal: 'teal' } as const
   return (
-    <div style={{ padding: '24px', maxWidth: '1150px' }}>
+    <div style={{ padding: '24px', maxWidth: 1100 }}>
       {head}
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-        <Card padded><Link href="/admin/domains/review" style={{ color: 'var(--teal)', fontWeight: 700 }}>Open the monthly renewal review →</Link><span style={{ fontSize: 13, color: 'var(--ink3)' }}> (each month the team decides keep or discard for the domains expiring next month)</span></Card>
-        {level === 'admin' && <GodaddyPanel onDone={() => window.location.reload()} />}
-        {level === 'admin' && <GodaddyWritePanel />}
-        <Card padded>
-          <div style={{ fontSize: 13, marginBottom: 8 }}>{all.length} domains · <b>{soon}</b> expire within 60 days · <b>{off}</b> have auto-renew off · <b>{noDate}</b> with no date · yearly renewal total {sums.size ? [...sums].map(([c, v]) => `${c} ${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`).join(' + ') : 'not entered'}</div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-            {chip('all', 'All')}{chip('sending', 'Sending domains')}{chip('portfolio', 'Other domains')}{chip('soon', 'Expiring ≤ 60 days')}{chip('off', 'Auto-renew off')}{chip('decided', 'Decided by an admin')}
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search" style={{ marginLeft: 'auto', padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border, #d1d5db)' }} />
-          </div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ textAlign: 'left', color: 'var(--ink3)' }}>{['Domain', 'Expires', 'Auto-renew', 'Yearly cost', 'Used by', ...(level === 'admin' ? ['Admin action'] : [])].map(h => <th key={h} style={{ padding: 8 }}>{h}</th>)}</tr></thead>
-            <tbody>{rows.map(({ d, days, inUse }) => (
-              <tr key={d.id} style={{ borderTop: '1px solid var(--border, #eee)' }}>
-                <td style={{ padding: 8 }}>{d.tracking === 'sending' ? <Link href={`/admin/marketing/email-senders/domains/${d.id}`} style={{ fontWeight: 700, color: 'var(--teal)' }}>{d.domain}</Link> : <b>{d.domain}</b>}{d.notes?.startsWith('GoDaddy status') && <div style={{ fontSize: 11, color: 'crimson' }}>{d.notes}</div>}<div><Link href={`/admin/domains/onboarding/${d.id}`} style={{ fontSize: 11, color: 'var(--ink3)' }}>Setup checklist</Link></div></td>
-                <td style={{ padding: 8 }}>{d.expiry_date ? <>{d.expiry_date} <Badge color={days! <= 7 ? 'red' : days! <= 30 ? 'amber' : 'grey'}>{days! < 0 ? 'expired' : `${days} days`}</Badge></> : <Badge color="grey">unknown</Badge>}</td>
-                <td style={{ padding: 8 }}>{d.auto_renew === null ? <Badge color="grey">unknown</Badge> : d.auto_renew ? <Badge color="teal">on</Badge> : <Badge color="amber">off</Badge>}</td>
-                <td style={{ padding: 8 }}>{costLabel(d) ?? <span style={{ color: 'var(--ink3)' }}>not entered</span>}</td>
-                <td style={{ padding: 8 }}>{d.tracking === 'portfolio' ? <span style={{ color: 'var(--ink3)' }}>Not a sending domain</span> : inUse ? (d.kind === 'main_event' ? 'Event website' : d.kind === 'transactional' ? 'System email' : 'Mailboxes / events') : <Badge color="amber">Nothing: consider letting it lapse</Badge>}</td>
-                {level === 'admin' && <td style={{ padding: 8, minWidth: 210 }}>{d.admin_decision ? <div><Badge color={d.admin_decision === 'stop' ? 'red' : 'teal'}>{d.admin_decision === 'stop' ? 'Stopped' : 'Always keep'}</Badge> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{d.admin_decision_name ? `by ${d.admin_decision_name}` : ''}{d.admin_decision_note ? `: ${d.admin_decision_note}` : ''}</span>{d.admin_decision === 'stop' && d.auto_renew && <div style={{ fontSize: 12, color: 'crimson' }}>Auto-renew is still ON at GoDaddy: switch it off.</div>}<div><button onClick={() => decide(d.id, 'clear')} style={{ fontSize: 12, color: 'var(--teal)', background: 'none', border: 0, cursor: 'pointer', padding: 0 }}>Put back into review</button></div></div>
-                  : openId === d.id ? <div style={{ display: 'grid', gap: 4 }}><input autoFocus value={note} onChange={e => setNote(e.target.value)} placeholder="Reason (needed for Stop)" style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border, #d1d5db)' }} /><div style={{ display: 'flex', gap: 4 }}><Button variant="ghost" onClick={() => decide(d.id, 'stop')}>Stop</Button><Button variant="ghost" onClick={() => decide(d.id, 'keep')}>Always keep</Button><Button variant="ghost" onClick={() => { setOpenId(null); setAerr('') }}>Cancel</Button></div>{aerr && <div style={{ fontSize: 12, color: 'crimson' }}>{aerr}</div>}</div>
-                  : <Button variant="ghost" onClick={() => { setOpenId(d.id); setNote(''); setAerr('') }}>Decide…</Button>}</td>}
-              </tr>))}</tbody>
-          </table>
+        <Card padded color={items.some(i => i.tone === 'red') ? 'red' : undefined}>
+          <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8 }}>Needs attention</div>
+          {items.length === 0 ? <div style={{ fontSize: 14 }}>All clear. Nothing needs a person right now; EventPilot is handling the rest.</div> : items.map((i, n) => (
+            <div key={i.key} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '9px 0', borderTop: n ? '1px solid var(--border-light, #eee)' : 'none' }}>
+              <Badge color={tone[i.tone]}>{i.tone === 'red' ? 'Urgent' : i.tone === 'amber' ? 'To do' : 'FYI'}</Badge>
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, fontSize: 14 }}>{i.title}</div><div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>{i.detail}</div></div>
+              <Link href={i.href} style={{ color: 'var(--teal)', fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap' }}>{i.cta} →</Link>
+            </div>))}
         </Card>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+          <StatCard color="teal"><div style={{ fontSize: 26, fontWeight: 800 }}>{live.length}</div><div>Domains</div></StatCard>
+          <StatCard color="indigo"><div style={{ fontSize: 26, fontWeight: 800 }}>{live.filter(d => d.tracking === 'sending').length}</div><div>Used for sending email</div></StatCard>
+          <StatCard color="amber"><div style={{ fontSize: 26, fontWeight: 800 }}>{withDays.filter(x => x.days !== null && x.days >= 0 && x.days <= 60).length}</div><div>Expire within 60 days</div></StatCard>
+          <StatCard color="purple"><div style={{ fontSize: 26, fontWeight: 800 }}>{live.filter(d => d.auto_renew === false).length}</div><div>Auto-renew off</div></StatCard>
+          <StatCard color="lime"><div style={{ fontSize: 18, fontWeight: 800, lineHeight: '34px' }}>{sums.size ? [...sums].map(([c, v]) => `${c} ${v.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`).join(' + ') : 'not entered'}</div><div>Renewals a year</div></StatCard>
+        </div>
+        <Card padded>
+          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}><div style={{ fontWeight: 800, fontSize: 15, flex: 1 }}>Next expiries</div><Link href="/admin/domains/all" style={{ color: 'var(--teal)', fontWeight: 700, fontSize: 13 }}>All domains →</Link></div>
+          {next.length === 0 ? <div style={{ fontSize: 13, color: 'var(--ink3)' }}>No upcoming expiry dates recorded.</div> : next.map(({ d, days }) => (
+            <div key={d.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '7px 0', borderTop: '1px solid var(--border-light, #eee)', fontSize: 13.5 }}>
+              <b style={{ flex: 1 }}>{d.domain}</b><span style={{ color: 'var(--ink3)' }}>{d.expiry_date}</span>
+              <Badge color={days! <= 7 ? 'red' : days! <= 30 ? 'amber' : 'grey'}>{days} days</Badge>
+              <Badge color={d.auto_renew === false ? 'amber' : d.auto_renew ? 'teal' : 'grey'}>{d.auto_renew === null ? 'auto-renew ?' : d.auto_renew ? 'auto-renew on' : 'renew by hand'}</Badge>
+              <span style={{ width: 110, textAlign: 'right', color: 'var(--ink3)' }}>{costLabel(d) ?? ''}</span>
+            </div>))}
+        </Card>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+          {[{ t: 'Onboard a new domain', d: 'Guided setup: DNS, DKIM, tenant, event, mailboxes.', h: '/admin/domains/onboarding' }, { t: 'Monthly renewal review', d: 'Keep or discard the domains expiring next month.', h: '/admin/domains/review' }, { t: 'Email Senders', d: 'Mailboxes, warmup, health scores and alerts for the domains we send from.', h: '/admin/marketing/email-senders' }].map(c => (
+            <Link key={c.h} href={c.h} style={{ textDecoration: 'none' }}><Card padded><div style={{ fontWeight: 800, color: 'var(--ink)' }}>{c.t} →</div><div style={{ fontSize: 12.5, color: 'var(--ink3)', marginTop: 3 }}>{c.d}</div></Card></Link>))}
+        </div>
       </div>
     </div>
   )

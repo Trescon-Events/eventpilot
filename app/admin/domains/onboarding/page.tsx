@@ -22,7 +22,7 @@ export default function OnboardingListPage() {
   }
   return (
     <div style={{ padding: 24, maxWidth: 900 }}>
-      <PageHeader eyebrow="Domains" title="Onboarding" description="Set a new domain up step by step. EventPilot does what it can, shows what is left for a person, and ticks items off by itself." />
+      <PageHeader eyebrow="Marketing · Domains" title="Onboarding" description="Set a new domain up step by step. EventPilot does what it can, shows what is left for a person, and ticks items off by itself." />
       <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
         <Card padded>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>Start onboarding a domain</div>

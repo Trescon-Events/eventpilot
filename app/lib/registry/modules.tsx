@@ -174,6 +174,9 @@ const I = {
   browser: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>,
 }
 
+/** Brand colour of the Marketing area (Email Senders + Domains); the shared left-panel shell reads it from here. */
+export const MARKETING_COLOR = '#0291DB'
+
 export function getModuleRegistry(): ModuleDef[] {
   return [
     /* ── Learning ── */
@@ -1269,7 +1272,7 @@ export function getModuleRegistry(): ModuleDef[] {
     },
     {
       key: 'marketing', label: 'Marketing',
-      description: 'The Marketing workspace: email sending domains and mailboxes, health, warmup and approvals.',
+      description: 'The Marketing workspace: Email Senders (mailboxes, warmup, health, approvals) and Domains (registry, renewals, DNS, onboarding).',
       icon: I.message, color: '#0291DB',
       href: '/dashboard/marketing',
       breadcrumbPattern: '/dashboard/marketing', breadcrumbParent: 'admin',
@@ -1339,9 +1342,17 @@ export function getModuleRegistry(): ModuleDef[] {
       description: 'Every domain we own or manage: expiry, renewals, DNS health fixes and onboarding. Email Senders uses these domains for sending.',
       icon: I.message, color: '#0291DB',
       href: '/admin/domains',
-      breadcrumbPattern: '/admin/domains', breadcrumbParent: 'admin',
+      breadcrumbPattern: '/admin/domains', breadcrumbParent: 'marketing',
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'domains' },
       sidebar: { section: 'home', order: 9.8 },
+    },
+    {
+      key: 'domains-all', label: 'All Domains',
+      description: 'The full table of every domain: expiry, auto-renew, yearly cost, what uses it, and the admin Stop or Keep decision.',
+      icon: I.message, color: '#0291DB',
+      href: '/admin/domains/all',
+      breadcrumbPattern: '/admin/domains/all', breadcrumbParent: 'domains',
+      access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'domains' },
     },
     {
       key: 'domains-settings', label: 'Domains Settings',

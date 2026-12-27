@@ -5,14 +5,15 @@ import PageHeader from '@/app/components/PageHeader'
 import { useNavData } from '@/app/lib/nav/NavDataContext'
 import { useLevel } from '@/app/lib/email-senders/useLevel'
 
-/* Marketing hub: the home for every marketing tool. Today: Email Senders (admins only). Each tile appears only if the person can open it. */
+/* Marketing hub: the home for every marketing tool: Email Senders and Domains, two separate modules with their own access. Each tile appears only if the person can open that module. */
 const TOOLS = [
   { key: 'email-senders', href: '/admin/marketing/email-senders', title: 'Email Senders', description: 'Every domain and mailbox we send email from: health checks, warmup, which sender serves which event, and approvals for changes.' },
+  { key: 'domains', href: '/admin/domains', title: 'Domains', description: 'Every domain we own: expiry and renewals, DNS fixes, and step-by-step onboarding of a new domain. Email Senders uses these domains.' },
 ]
 export default function MarketingHub() {
   const { sidebarKeys } = useNavData()
-  const level = useLevel()
-  const tools = level ? TOOLS : []
+  const esLevel = useLevel('email-senders'); const dLevel = useLevel('domains')
+  const tools = TOOLS.filter(t => (t.key === 'domains' ? dLevel : esLevel))
   return (
     <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '8px 32px 48px' }}>
       <PageHeader eyebrow="Marketing" title="Marketing" description="The tools behind our email marketing and outreach." />
