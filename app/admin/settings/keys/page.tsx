@@ -112,7 +112,12 @@ export default function KeysAndCredentialsPage() {
             <div style={{ fontSize: '14px', fontWeight: 800, color: 'var(--amber)', marginBottom: '6px' }}>Needs renewing ({attention.length})</div>
             {attention.map(c => {
               const n = daysLeft(dates[c.id].expiresOn!, new Date())
-              return <div key={c.id} style={{ fontSize: '12.5px', lineHeight: 1.7 }}><strong>{c.platform}</strong>: {n < 0 ? 'expired' : `${n} day${n === 1 ? '' : 's'} left`} · {(usage[c.id] ?? []).join(', ')}</div>
+              return (
+                <div key={c.id} style={{ fontSize: '12.5px', lineHeight: 1.7, display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span><strong>{c.platform}</strong>: {n < 0 ? 'expired' : `${n} day${n === 1 ? '' : 's'} left`} · {(usage[c.id] ?? []).join(', ')}</span>
+                  <Button variant="teal" onClick={() => setWiz({ c, startAt: 0 })}>Renew</Button>
+                </div>
+              )
             })}
           </Card>
         )}
