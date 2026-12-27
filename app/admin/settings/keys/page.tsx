@@ -5,6 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { Card, Button, Badge, Input, Select, Toast } from '@/app/components/ui'
 import type { BadgeColor } from '@/app/components/ui'
 import { CREDENTIALS, RETIRED_VARS, type RotateMode, type CredentialStore } from '@/app/lib/registry/credentials'
+import { pasteTargets } from '@/app/lib/registry/credential-paste'
 import { statusOf, daysLeft, type ExpiryStatus } from '@/app/lib/registry/expiry'
 import { SUBSCRIPTIONS, BILLING_WARNINGS } from '@/app/lib/registry/subscriptions'
 
@@ -203,14 +204,17 @@ export default function KeysAndCredentialsPage() {
               </div>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginTop: '14px' }}>
-                <Button variant="teal" href={c.consoleUrl} target="_blank" rel="noopener noreferrer">Open console ↗</Button>
+                <Button variant="teal" href={c.consoleUrl} target="_blank" rel="noopener noreferrer">1. Get a new token ↗</Button>
+                {pasteTargets(c).map(t => (
+                  <Button key={t.url + t.label} variant="teal" href={t.url} target={t.url.startsWith('/') ? undefined : '_blank'} rel="noopener noreferrer" title={t.note}>2. Paste it: {t.label.length > 44 ? t.label.slice(0, 42) + '…' : t.label} ↗</Button>
+                ))}
                 {historyAvailable && (
                   <Button variant="ghost" onClick={() => markRotated(c.id)} disabled={saving === c.id}>
-                    {saving === c.id ? 'Saving…' : 'Mark rotated'}
+                    {saving === c.id ? 'Saving…' : '3. Mark rotated'}
                   </Button>
                 )}
                 <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                  {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
+                  After pasting, set the new expiry date above, press Save date, then Mark rotated. {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
                 </span>
               </div>
             </Card>
