@@ -5,6 +5,17 @@
 
 ---
 
+## HubSpot Social publishing + Shorts YouTube settings + DocuHub fixes — 27 Dec 2026 — Madhu + Claude Code (Sonnet 5.5). ALL PUSHED to main (CI green). Handed off to: next session (Session Videos / YouTube)
+
+Full detail is in the section **"Social publishing moved from Postiz to HubSpot Social (27 Dec 2026)"** near the bottom of this file. Short version:
+- Postiz is gone (code removed, Railway vars deleted). Shorts and speaker/partner announcements publish through HubSpot as the person who clicks Publish.
+- Shorts: ONE playlist per event + tags/category/language/audience/license/embedding set in **Session Videos → YouTube → Shorts**; a per-short first comment (with the full-session link) is written next to the description in the Shorts editor. A 10-minute GitHub Actions job (`/api/cron/shorts-publications`) applies them once a short is live and emails anyone whose HubSpot sign-in lapsed. Proven live with a real DFS clip (deleted afterwards).
+- 65 stale Postiz-era 'scheduled' announcements were marked published with a "status not confirmed" note.
+- DocuHub: replace file, drop-anywhere, event search, link-copied, dashboard card, edit for any DocuHub user (delete admin-only), permanent link streams the file (no redirect).
+- **What's next:** speaker/partner announcement through HubSpot is untested live; delete HubSpot test drafts 392812902/393414294 + `/EventPilotTest/` file in HubSpot; narrow the HubSpot connector scopes; then Session Videos / YouTube work.
+
+---
+
 ## Marketing area: Domains split out, Microsoft + Google connected, left-panel UI — 27 Dec 2026 — Claude Code with Madhu. PUSHED to main
 
 **Navigation redesign:** Email Senders and Domains now share one left-panel shell (`app/components/marketing/MarketingShell.tsx`, built on `ModuleSidebar`). Grouped sections, a module switcher (only offers modules the person can open), live count badges (open alerts, open tasks), and on screens under 900px the panel folds behind a Menu button. The old `SubNav.tsx` tab bars are deleted. Brand colour is `MARKETING_COLOR` in `modules.tsx`. Email Senders groups: Monitor / Senders / Deliverability / Governance. Domains groups: Portfolio / Upkeep / Admin.
