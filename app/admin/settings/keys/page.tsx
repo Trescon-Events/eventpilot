@@ -210,11 +210,11 @@ export default function KeysAndCredentialsPage() {
                 ))}
                 {historyAvailable && (
                   <Button variant="ghost" onClick={() => markRotated(c.id)} disabled={saving === c.id}>
-                    {saving === c.id ? 'Saving…' : 'Mark rotated'}
+                    {saving === c.id ? 'Saving…' : '3. Mark rotated'}
                   </Button>
                 )}
                 <span style={{ fontSize: '12px', color: 'var(--ink4)' }}>
-                  {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
+                  After pasting, set the new expiry date above, press Save date, then Mark rotated. {rot ? `Last rotated ${new Date(rot.at).toLocaleDateString()}${rot.by ? ` by ${rot.by}` : ''}` : 'Never recorded'}
                 </span>
               </div>
             </Card>

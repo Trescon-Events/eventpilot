@@ -14,8 +14,8 @@ const INTEGRATIONS = '/admin/settings/integrations'
 export const PASTE_OVERRIDES: Record<string, PasteTarget[]> = {
   'signals-github-trescon': [{ label: 'Signals > Settings > Action access (GitHub)', url: SIGNALS }],
   'signals-github-difc': [{ label: 'Signals > Settings > Action access (GitHub)', url: SIGNALS }],
-  'signals-cloudflare-trescon': [{ label: 'Signals > Settings > Cloudflare access', url: SIGNALS }],
-  'signals-cloudflare-difc': [{ label: 'Signals > Settings > Cloudflare access', url: SIGNALS }],
+  'signals-cloudflare-trescon': [{ label: 'Signals > Settings > Action access (Cloudflare)', url: SIGNALS }],
+  'signals-cloudflare-difc': [{ label: 'Signals > Settings > Action access (Cloudflare)', url: SIGNALS }],
   godaddy: [{ label: 'Domains > All domains (Replace token)', url: DOMAINS }],
   'godaddy-write': [{ label: 'Domains > All domains (Replace token)', url: DOMAINS }],
   'cloudflare-dns': [{ label: 'Domains > DNS fixes (Replace token)', url: '/admin/domains/dns-fixes' }],
