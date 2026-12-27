@@ -29,8 +29,8 @@ export function summarise(items: DItem[], now: Date): SectionSummary[] {
 
 const label = (k: string) => SECTIONS.find(s => s.key === k)?.label ?? k
 const block = (x: SectionSummary) => `<h3 style="margin:16px 0 4px">${esc(label(x.section))}</h3>`
-  + (x.open.length ? `<ul>${x.open.map(o => `<li>${o.overdue ? '<b style="color:#b00020">Overdue</b> · ' : ''}${esc(o.title)} <span style="color:#667">(open ${o.ageDays} day${o.ageDays === 1 ? '' : 's'})</span></li>`).join('')}</ul>` : '<p style="margin:0">Nothing waiting on a person.</p>')
-  + (x.handledAuto ? `<p style="margin:4px 0 0;color:#667">${x.handledAuto} handled automatically this week.</p>` : '')
+  + (x.open.length ? `<ul>${x.open.map(o => `<li>${o.overdue ? '<b>OVERDUE</b> · ' : ''}${esc(o.title)} <i>(open ${o.ageDays} day${o.ageDays === 1 ? '' : 's'})</i></li>`).join('')}</ul>` : '<p style="margin:0">Nothing waiting on a person.</p>')
+  + (x.handledAuto ? `<p style="margin:4px 0 0">${x.handledAuto} handled automatically this week.</p>` : '')
 const wrap = (name: string, inner: string) => `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5"><p>Hi ${esc(name)}, here is your weekly Signals summary.</p>${inner}<p style="margin-top:16px"><a href="${BASE}">Open Signals</a></p></div>`
 
 export async function sendWeeklyDigest(now = new Date()): Promise<{ sent: number }> {
