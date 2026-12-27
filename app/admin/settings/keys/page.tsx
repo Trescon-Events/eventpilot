@@ -40,6 +40,8 @@ export default function KeysAndCredentialsPage() {
   const [dates, setDates] = useState<Record<string, Expiry>>({})
   const [usage, setUsage] = useState<Record<string, string[]>>({})
   const [mod, setMod] = useState('all')
+  const [mk, setMk] = useState<Record<string, { stored: boolean; updatedAt: string | null; hasPrevious: boolean; railwaySet: boolean }>>({})
+  const [paste, setPaste] = useState<Record<string, string>>({})
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('all')
@@ -56,6 +58,19 @@ export default function KeysAndCredentialsPage() {
   useEffect(() => {
     fetch('/api/admin/credentials/expiry').then(r => r.json()).then(d => { setDates(d.dates ?? {}); setUsage(d.usage ?? {}) }).catch(() => {})
   }, [])
+
+  const loadMk = () => fetch('/api/admin/credentials/key').then(r => r.json()).then(d => setMk(d.status ?? {})).catch(() => {})
+  useEffect(() => { loadMk() }, [])
+
+  async function keyCall(id: string, method: 'PUT' | 'POST', body: Record<string, string>) {
+    setSaving(id); setMsg(null)
+    try {
+      const res = await fetch('/api/admin/credentials/key', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Could not save.')
+      setPaste(p => ({ ...p, [id]: '' })); setMsg({ text: data.message || 'Saved.', ok: true }); await loadMk()
+    } catch (e) { setMsg({ text: e instanceof Error ? e.message : 'Could not save.', ok: false }) } finally { setSaving(null) }
+  }
 
   async function saveDate(id: string) {
     setSaving(id); setMsg(null)
@@ -203,9 +218,28 @@ export default function KeysAndCredentialsPage() {
                 )}
               </div>
 
+              {mk[c.id] !== undefined && (
+                <div style={{ marginTop: '14px', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--card-hi)' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--ink)', marginBottom: '6px' }}>
+                    2. Paste the new key here
+                    <span style={{ fontWeight: 500, color: 'var(--ink3)' }}> · {mk[c.id].stored ? `Using the key stored in EventPilot (saved ${mk[c.id].updatedAt ? new Date(mk[c.id].updatedAt!).toLocaleDateString() : ''})` : mk[c.id].railwaySet ? 'Using the key from Railway' : 'No key set'}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                      <Input type="password" autoComplete="off" value={paste[c.id] ?? ''} onChange={e => setPaste(p => ({ ...p, [c.id]: e.target.value }))} placeholder="Paste the new key (stored encrypted, never shown again)" />
+                    </div>
+                    <Button variant="teal" onClick={() => keyCall(c.id, 'PUT', { value: paste[c.id] ?? '' })} disabled={saving === c.id || !(paste[c.id] ?? '').trim()}>{saving === c.id ? 'Checking…' : 'Save and check'}</Button>
+                    {mk[c.id].hasPrevious && <Button variant="ghost" onClick={() => keyCall(c.id, 'POST', { action: 'restore' })} disabled={saving === c.id}>Restore previous key</Button>}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--ink4)', marginTop: '6px', lineHeight: 1.5 }}>
+                    Takes effect immediately, with no Railway change and no redeploy. The Railway value stays as a backup. Parts of the app that keep a connection open switch at the next restart; the video worker and GitHub Actions keep using their own copy.
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginTop: '14px' }}>
                 <Button variant="teal" href={c.consoleUrl} target="_blank" rel="noopener noreferrer">1. Get a new token ↗</Button>
-                {pasteTargets(c).map(t => (
+                {pasteTargets(c).filter(() => mk[c.id] === undefined).map(t => (
                   <Button key={t.url + t.label} variant="teal" href={t.url} target={t.url.startsWith('/') ? undefined : '_blank'} rel="noopener noreferrer" title={t.note}>2. Paste it: {t.label.length > 44 ? t.label.slice(0, 42) + '…' : t.label} ↗</Button>
                 ))}
                 {historyAvailable && (
