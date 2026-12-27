@@ -12,6 +12,7 @@ export const CREDENTIAL_USAGE: Record<string, string[]> = {
   'google-site-ops': ['Website Admin'], 'github-app-dfs-website-admin': ['Website Admin'], 'google-ads-reporting': ['Website Admin'], 'hubspot-dfs-summary': ['Website Admin'], 'hubspot-forms': ['Website Admin'], 'hubspot-webhook': ['Website Admin'],
   'google-drive-picker': ['Documents'], 'youtube-oauth': ['Session Videos'], 'hubspot-social': ['Session Videos', 'Social publishing'], 'hubspot-crm': ['CRM'],
   'signals-cloudflare-trescon': ['Signals'], 'signals-cloudflare-difc': ['Signals'], 'signals-github-trescon': ['Signals'], 'signals-github-difc': ['Signals'],
+  'dfs-summary-ms-secret': ['Website Admin'], 'dfs-summary-cf-token': ['Website Admin'],
   'github-buildlog': ['Admin dashboard'], 'github-approver': ['PR Approvals'], 'github-pr-webhook': ['PR Approvals'],
   'teams-alerts': ['Task Manager'], 'staff-portal': ['People'], 'hrms-supabase': ['People', 'HR'], konfhub: ['Events'],
 }
