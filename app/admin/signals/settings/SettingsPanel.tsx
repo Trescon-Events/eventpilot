@@ -6,13 +6,13 @@ type Staff = { id: string; name: string; email: string }
 type Section = { key: string; label: string; owner_staff_id: string | null; backup_staff_id: string | null; effective_owner: { id: string; name: string } | null }
 type Playbook = { kind: string; label: string; autoLevel: number; enabled: boolean }
 type Tok = { configured: boolean; updatedAt: string | null; updatedByName: string | null }
-type Data = { managedDomains: { domain: string; note: string | null }[]; cloudflare: { trescon: Tok; difc: Tok }; sections: Section[]; admins: string[]; staff: Staff[]; playbooks: Playbook[]; mailboxes: { mailbox: string; last_scan_at: string | null; last_error: string | null; kind_of_mailbox: string | null }[] }
+type Data = { managedDomains: { domain: string; note: string | null }[]; cloudflare: { trescon: Tok; difc: Tok }; github: { trescon: Tok; difc: Tok }; sections: Section[]; admins: string[]; staff: Staff[]; playbooks: Playbook[]; mailboxes: { mailbox: string; last_scan_at: string | null; last_error: string | null; kind_of_mailbox: string | null }[] }
 type Test = { kind: string; readable: boolean; detail: string; next_step: string | null }
 
 async function put(body: unknown) { const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? null : ((await r.json().catch(() => ({}))).error ?? 'Failed') as string }
 
 export default function SettingsPanel() {
-  const [tok, setTok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [dom, setDom] = useState(''); const [box, setBox] = useState(''); const [changing, setChanging] = useState(false)
+  const [tok, setTok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [gtok, setGtok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [dom, setDom] = useState(''); const [box, setBox] = useState(''); const [changing, setChanging] = useState(false)
   const [d, setD] = useState<Data | null>(null); const [msg, setMsg] = useState(''); const [test, setTest] = useState<Test | null>(null); const [busy, setBusy] = useState(false)
   const load = () => fetch('/api/signals/settings').then(r => r.json()).then(setD)
   useEffect(() => { load() }, [])
@@ -22,6 +22,12 @@ export default function SettingsPanel() {
   const save = async (body: unknown) => { const e = await put(body); setMsg(e ?? 'Saved.'); load() }
   const call = async (action: 'test' | 'scan', mailbox?: string) => { setBusy(true); setTest(null); const r = await fetch('/api/signals/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, mailbox }) }); const j = await r.json().catch(() => ({})); setBusy(false); if (action === 'test') { setTest(j); if (mailbox && j.readable) { await save({ mailbox }); setChanging(false); setBox('') } } else setMsg(`Scan finished: ${JSON.stringify(j.runs?.[0] ?? j)}`); load() }
   const cfSave = async (acct: 'trescon' | 'difc', value?: string) => { setBusy(true); const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cfAccount: acct, cfValue: value }) }); const j = await r.json().catch(() => ({})); setBusy(false); setMsg(j.verify ? `${acct === 'trescon' ? 'Trescon' : 'DIFC'}: ${j.verify.ok ? 'OK. ' : 'Problem. '}${j.verify.detail}${j.verify.zones?.length ? ' Domains: ' + j.verify.zones.join(', ') : ''}` : j.error ?? 'Failed'); if (value) setTok(t => ({ ...t, [acct]: '' })); load() }
+  const ghSave = async (acct: 'trescon' | 'difc', value?: string) => { setBusy(true); const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ghAccount: acct, ghValue: value }) }); const j = await r.json().catch(() => ({})); setBusy(false); setMsg(j.verify ? `${acct === 'trescon' ? 'Trescon' : 'DIFC'} GitHub: ${j.verify.ok ? 'OK. ' : 'Problem. '}${j.verify.detail}` : j.error ?? 'Failed'); if (value) setGtok(t => ({ ...t, [acct]: '' })); load() }
+  const ghCard = (acct: 'trescon' | 'difc', name: string) => { const t = d.github[acct]; return (
+    <div key={acct} style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+      <div><b>{name}</b> {t.configured ? <Badge color="teal">Saved{t.updatedAt ? ` ${new Date(t.updatedAt).toLocaleDateString()}` : ''}{t.updatedByName ? ` by ${t.updatedByName}` : ''}</Badge> : <Badge color="amber">Not saved</Badge>}</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><input type="password" autoComplete="off" placeholder={t.configured ? 'Paste a new token to replace it' : 'Paste the token here'} value={gtok[acct]} onChange={e => setGtok(x => ({ ...x, [acct]: e.target.value }))} style={{ flex: 1, minWidth: 260, padding: 6 }} /><Button variant="teal" disabled={busy || !gtok[acct].trim()} onClick={() => ghSave(acct, gtok[acct])}>Save and check</Button>{t.configured && <Button variant="ghost" disabled={busy} onClick={() => ghSave(acct)}>Check saved token</Button>}</div>
+    </div>) }
   const tokCard = (acct: 'trescon' | 'difc', name: string) => { const t = d.cloudflare[acct]; return (
     <div key={acct} style={{ fontSize: 13, display: 'grid', gap: 6 }}>
       <div><b>{name}</b> {t.configured ? <Badge color="teal">Saved{t.updatedAt ? ` ${new Date(t.updatedAt).toLocaleDateString()}` : ''}{t.updatedByName ? ` by ${t.updatedByName}` : ''}</Badge> : <Badge color="amber">Not saved</Badge>}</div>
@@ -34,6 +40,11 @@ export default function SettingsPanel() {
         <h3 style={{ margin: '0 0 6px' }}>Action access (Cloudflare)</h3>
         <p style={{ fontSize: 13, margin: '0 0 10px' }}>Lets Signals add a www to main-address redirect by itself when a Google notice calls for it. Create one token per Cloudflare account with only <b>Zone: Read</b> and <b>Single Redirects: Edit</b> (no DNS), and paste it here. It is stored encrypted and never shown again. Every change is logged and can be undone from the log.</p>
         <div style={{ display: 'grid', gap: 14 }}>{tokCard('trescon', 'Trescon account')}{tokCard('difc', 'DIFC IH Events account')}</div>
+      </Card>
+      <Card padded>
+        <h3 style={{ margin: '0 0 6px' }}>Action access (GitHub)</h3>
+        <p style={{ fontSize: 13, margin: '0 0 10px' }}>Lets Signals fix a missing or wrong canonical tag by itself, through a pull request that it merges once the repo&apos;s checks pass, verifies on the live site, and reverts if it is not right. Create one fine-grained token per GitHub organisation with <b>Contents: Read and write</b> and <b>Pull requests: Read and write</b> only, on all repositories of that organisation. It only ever edits the repo and page file set for a managed domain. Stored encrypted and never shown again.</p>
+        <div style={{ display: 'grid', gap: 14 }}>{ghCard('trescon', 'Trescon-Events organisation')}{ghCard('difc', 'DIFC-Innovation-Hub-Events organisation')}</div>
       </Card>
       <Card padded>
         <h3 style={{ margin: '0 0 6px' }}>Domains Signals may act on</h3>

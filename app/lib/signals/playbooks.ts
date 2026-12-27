@@ -7,7 +7,7 @@ import type { Classified, Level, Link, Status, Step } from './types'
    Level 1 here means a read-only re-check of a registered site; nothing is changed on any site. */
 
 export type Decision = { level: Level; status: Status; handled: { action: string; ok: boolean; detail: string }[]; steps: Step[]; links: Link[]; recheck?: Recheck }
-export type Ctx = { registered: Set<string>; enabled: (kind: string) => boolean; actions?: { wwwRedirect: (domain: string) => Promise<{ ok: boolean; detail: string; changeId?: string }> } }
+export type Ctx = { registered: Set<string>; enabled: (kind: string) => boolean; actions?: { wwwRedirect: (domain: string) => Promise<{ ok: boolean; detail: string; changeId?: string }>; canonicalFix?: (domain: string) => Promise<{ ok: boolean; detail: string; changeId?: string }> } }
 
 const GSC = 'https://search.google.com/search-console'
 const scLink = (site: string | null, path = ''): Link => ({ label: 'Open Search Console', url: `${GSC}${path}${site ? `?resource_id=${encodeURIComponent('sc-domain:' + site)}` : ''}` })
@@ -19,6 +19,7 @@ export const PLAYBOOK_KINDS: { kind: string; label: string; autoLevel: Level; de
   { kind: 'gsc_index_duplicate_canonical', label: 'Duplicate without canonical: re-check the live page', autoLevel: 1, default: true },
   { kind: 'gsc_index_noindex', label: 'Excluded by noindex', autoLevel: 0, default: true },
   { kind: 'cf_www_redirect', label: 'Add a www to main-address redirect in Cloudflare (needs a saved token)', autoLevel: 2, default: true },
+  { kind: 'gh_canonical_fix', label: 'Fix a missing or wrong canonical tag through a pull request (automatic merge, verified, auto-revert)', autoLevel: 2, default: true },
   { kind: 'gsc_index_other', label: 'Other indexing reasons', autoLevel: 3, default: true },
   { kind: 'gcp_workspace_policy', label: 'Google Cloud Workspace policy change', autoLevel: 3, default: true },
 ]
@@ -67,6 +68,11 @@ export async function decide(c: Classified, ctx: Ctx): Promise<Decision> {
         const a = await ctx.actions.wwwRedirect(site!)
         acted.push({ action: 'cf_www_redirect', ok: a.ok, detail: a.detail, ...(a.changeId ? { changeId: a.changeId } : {}) } as Decision['handled'][number])
         if (a.ok) { r = await recheckCanonical(site!); if (r.fixed) return { ...done([...acted, { action: 'recheck', ok: true, detail: r.detail + ' Google clears the notice after its next crawl.' }], 2), recheck: r } }
+      }
+      if (!r.fixed && r.selfCanonicalOk === false && ctx.actions?.canonicalFix && ctx.enabled('gh_canonical_fix')) {
+        const a = await ctx.actions.canonicalFix(site!)
+        acted.push({ action: 'gh_canonical_fix', ok: a.ok, detail: a.detail, ...(a.changeId ? { changeId: a.changeId } : {}) } as Decision['handled'][number])
+        if (a.ok && a.changeId) return { ...done([...acted, { action: 'recheck', ok: true, detail: 'Waiting for the site to deploy; the live page is verified automatically next.' }], 2), recheck: r }
       }
       return r.fixed ? { ...done([...acted, { action: 'recheck', ok: true, detail: r.detail + ' Google clears the notice after its next crawl.' }], 1), recheck: r } : human(steps, [scLink(site, '/index'), { label: 'Live page', url: `https://${site}/` }], [...acted, { action: 'recheck', ok: true, detail: r.detail }], r)
     }

@@ -20,6 +20,8 @@ export const GLOBAL_SECRET_IDS = {
   hubspotSocialClientId: 'hubspot_social_client_id',
   hubspotSocialClientSecret: 'hubspot_social_client_secret',
   cloudflareRedirectTokenTrescon: 'cloudflare_redirect_token_trescon',   // Signals: Single Redirects edit + Zone read on the Trescon account (no DNS)
+  githubFixTokenTrescon: 'github_fix_token_trescon',   // Signals: Contents + Pull requests write on the Trescon-Events GitHub org
+  githubFixTokenDifc: 'github_fix_token_difc',         // same, on the DIFC-Innovation-Hub-Events GitHub org
   cloudflareRedirectTokenDifc: 'cloudflare_redirect_token_difc',         // same, on the DIFC IH Events account
 } as const
 

@@ -3,7 +3,7 @@ import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 import { classifyByRules } from './classify'
-import { ensureWwwRedirect } from './actions'
+import { ensureWwwRedirect, ensureCanonicalFix, verifyPendingFixes } from './actions'
 import { classifyWithAi } from './ai-classify'
 import { ensureTask } from './tasks'
 import { readNewMail, type RawMail } from './intake'
@@ -66,7 +66,7 @@ async function fileOne(mailbox: string, m: RawMail, ctx: { reg: Awaited<ReturnTy
   if (!c && ctx.aiLeft.n <= 0) return 'deferred'      // out of AI budget for this run: stop here and pick this email up next run
   if (!c) { ctx.aiLeft.n--; usedAi = true; c = await classifyWithAi(input).catch(() => null) }
   if (!c) return 'skipped'
-  const d = await decide(c, { registered: ctx.reg.domains, enabled: ctx.enabled, actions: { wwwRedirect: ensureWwwRedirect } })
+  const d = await decide(c, { registered: ctx.reg.domains, enabled: ctx.enabled, actions: { wwwRedirect: ensureWwwRedirect, canonicalFix: ensureCanonicalFix } })
   const assignee = d.status === 'needs_human' ? await ownerOf(c.section) : null
   const { data: row, error } = await supabaseAdmin.from('signal_items').insert({
     message_id: m.id, mailbox, section: c.section, source: c.source, kind: c.kind, level: d.level, status: d.status, title: c.title, summary: c.summary,
@@ -119,8 +119,20 @@ export async function remindAndEscalate(now = new Date()): Promise<{ reminded: n
   return { reminded, escalated }
 }
 
+/** An automatic fix was reverted because it did not work live: the signal goes back to its owner as a normal needs-human item, with an email. */
+async function backToPerson(itemId: string): Promise<void> {
+  const { data: it } = await supabaseAdmin.from('signal_items').select('id, section, title').eq('id', itemId).maybeSingle(); if (!it) return
+  const to = await ownerOf(it.section as SectionKey)
+  const steps = [{ title: 'Add the canonical tag by hand', detail: 'The automatic fix was reverted because the live page did not show the right tag in time. In the site repo, put <link rel="canonical" href="https://YOUR-DOMAIN/"> in the shared head.' }, { title: 'Mark this signal resolved', detail: 'Once the live page shows it.' }]
+  await supabaseAdmin.from('signal_items').update({ status: 'needs_human', level: 3, steps, assignee_staff_id: to?.id ?? null, alerted_at: new Date().toISOString() }).eq('id', itemId)
+  await audit(itemId, 'auto_revert', true, 'The automatic canonical fix did not work live and was reverted; sent back to a person.')
+  if (to?.email) await sendSystemMail({ to: to.email, subject: `Action needed: ${it.title}`.slice(0, 150), html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>An automatic fix was <b>reverted</b> because the live page did not show it. This one needs a person now.</p><p><a href="${BASE}/${it.section}">Open it in Signals</a></p></div>` }).catch(() => undefined)
+}
+
 export async function runSignals(opts: { budgetMs?: number; sinceDays?: number } = {}): Promise<RunResult[]> {
   const t0 = Date.now(); const budget = opts.budgetMs ?? 45_000
+  const vf = await verifyPendingFixes().catch(() => null)      // fixes made earlier: confirm them live, or revert
+  for (const id of vf?.revertedItems ?? []) await backToPerson(id)
   const { data: states } = await supabaseAdmin.from('signal_mailbox_state').select('*')
   if (!states?.length) return [] // no mailbox chosen yet in Signals → Settings
   const boxes = states
