@@ -1,4 +1,4 @@
-import { applyOutstandingShortsSettings } from './shorts-youtube-settings'
+import { applyOutstandingShortsSettings, asShortsUrl } from './shorts-youtube-settings'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { importMedia, createPost, cancelPost, readPosts, postAnalytics } from '@/app/lib/hubspot/social/publisher'
 import { publishableEventChannels } from '@/app/lib/hubspot/social/event-channels'
@@ -151,7 +151,7 @@ async function syncHubspot(videoId: string): Promise<void> {
         let url: string | null = null
         const an = await postAnalytics(staff, { guids: [x.guid] })
         if (an.ok) url = an.posts[0]?.url ?? null
-        await supabaseAdmin.from('short_publications').update({ status: 'published', url: url ?? x.hubspotUrl, published_at: now(), error: null, updated_at: now() }).eq('id', p.id)
+        await supabaseAdmin.from('short_publications').update({ status: 'published', url: p.platform === 'youtube' ? asShortsUrl(url ?? x.hubspotUrl) : (url ?? x.hubspotUrl), published_at: now(), error: null, updated_at: now() }).eq('id', p.id)
       } else if (x.status === 'failed') {
         await supabaseAdmin.from('short_publications').update({ status: 'failed', error: `HubSpot could not publish this post. Open it in HubSpot to see why${x.hubspotUrl ? `: ${x.hubspotUrl}` : '.'} Most often the channel needs reconnecting in HubSpot.`, updated_at: now() }).eq('id', p.id)
       } else if (x.status === 'canceled' || (x.status === 'draft' && p.status === 'scheduled')) {

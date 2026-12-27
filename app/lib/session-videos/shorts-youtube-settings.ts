@@ -40,6 +40,12 @@ export function videoIdFromUrl(url: string | null): string | null {
   return m ? m[1] : null
 }
 
+/** A YouTube watch link as the Shorts link (youtube.com/shorts/<id>); anything else is returned as it came. */
+export function asShortsUrl(url: string | null): string | null {
+  const id = videoIdFromUrl(url)
+  return id ? `https://www.youtube.com/shorts/${id}` : url
+}
+
 /** Applies the event's Shorts settings to a published short. Returns the note to show the team ('' = everything applied). */
 export async function applyShortsSettings(pubId: string): Promise<void> {
   const { data: p } = await supabaseAdmin.from('short_publications').select('id, event_id, short_id, url, yt_video_id, yt_settings_applied_at').eq('id', pubId).maybeSingle()
@@ -78,7 +84,7 @@ export async function applyOutstandingShortsSettings(shortIds: string[]): Promis
     if (!videoIdFromUrl(r.url as string | null) && r.hubspot_guid && r.created_by_staff_id) {
       const an = await postAnalytics(r.created_by_staff_id as string, { guids: [r.hubspot_guid as string] }).catch(() => null)
       const url = an && an.ok ? an.posts[0]?.url ?? null : null
-      if (url) await supabaseAdmin.from('short_publications').update({ url }).eq('id', r.id)
+      if (url) await supabaseAdmin.from('short_publications').update({ url: asShortsUrl(url) }).eq('id', r.id)
     }
     await applyShortsSettings(r.id as string).catch(() => {})
   }
