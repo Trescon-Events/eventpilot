@@ -69,6 +69,8 @@ export async function PUT(req: NextRequest) {
   if (b.removeDomain) { await supabaseAdmin.from('signal_managed_domains').delete().eq('domain', b.removeDomain); return NextResponse.json({ ok: true }) }
   if (b.mailbox) {
     if (!/^[^\s@]+@tresconglobal\.com$/i.test(b.mailbox)) return NextResponse.json({ error: 'Enter a tresconglobal.com address.' }, { status: 400 })
+    // One mailbox only: saving a new one replaces whatever was there.
+    await supabaseAdmin.from('signal_mailbox_state').delete().neq('mailbox', b.mailbox.toLowerCase())
     await supabaseAdmin.from('signal_mailbox_state').upsert({ mailbox: b.mailbox.toLowerCase() })
     return NextResponse.json({ ok: true })
   }

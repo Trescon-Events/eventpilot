@@ -13,6 +13,6 @@ export async function POST(req: NextRequest) {
   let box = b.mailbox
   if (!box) { const { data } = await supabaseAdmin.from('signal_mailbox_state').select('mailbox').order('mailbox').limit(1); box = data?.[0]?.mailbox }
   const t = await testConnection(box || SIGNALS_MAILBOX)
-  await supabaseAdmin.from('signal_mailbox_state').upsert({ mailbox: t.mailbox, kind_of_mailbox: t.kind })
+  if (!b.mailbox) await supabaseAdmin.from('signal_mailbox_state').update({ kind_of_mailbox: t.kind }).eq('mailbox', t.mailbox)
   return NextResponse.json(t)
 }

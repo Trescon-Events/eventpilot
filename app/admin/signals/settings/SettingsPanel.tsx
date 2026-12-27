@@ -12,7 +12,7 @@ type Test = { kind: string; readable: boolean; detail: string; next_step: string
 async function put(body: unknown) { const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? null : ((await r.json().catch(() => ({}))).error ?? 'Failed') as string }
 
 export default function SettingsPanel() {
-  const [tok, setTok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [dom, setDom] = useState(''); const [box, setBox] = useState('')
+  const [tok, setTok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [dom, setDom] = useState(''); const [box, setBox] = useState(''); const [changing, setChanging] = useState(false)
   const [d, setD] = useState<Data | null>(null); const [msg, setMsg] = useState(''); const [test, setTest] = useState<Test | null>(null); const [busy, setBusy] = useState(false)
   const load = () => fetch('/api/signals/settings').then(r => r.json()).then(setD)
   useEffect(() => { load() }, [])
@@ -20,7 +20,7 @@ export default function SettingsPanel() {
   const people = d.staff.map(p => ({ id: p.id, label: p.name, sublabel: p.email }))
   const nameOf = (id: string) => d.staff.find(p => p.id === id)?.name ?? 'Unknown'
   const save = async (body: unknown) => { const e = await put(body); setMsg(e ?? 'Saved.'); load() }
-  const call = async (action: 'test' | 'scan', mailbox?: string) => { setBusy(true); setTest(null); const r = await fetch('/api/signals/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, mailbox }) }); const j = await r.json().catch(() => ({})); setBusy(false); if (action === 'test') setTest(j); else setMsg(`Scan finished: ${JSON.stringify(j.runs?.[0] ?? j)}`); load() }
+  const call = async (action: 'test' | 'scan', mailbox?: string) => { setBusy(true); setTest(null); const r = await fetch('/api/signals/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, mailbox }) }); const j = await r.json().catch(() => ({})); setBusy(false); if (action === 'test') { setTest(j); if (mailbox && j.readable) { await save({ mailbox }); setChanging(false); setBox('') } } else setMsg(`Scan finished: ${JSON.stringify(j.runs?.[0] ?? j)}`); load() }
   const cfSave = async (acct: 'trescon' | 'difc', value?: string) => { setBusy(true); const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cfAccount: acct, cfValue: value }) }); const j = await r.json().catch(() => ({})); setBusy(false); setMsg(j.verify ? `${acct === 'trescon' ? 'Trescon' : 'DIFC'}: ${j.verify.ok ? 'OK. ' : 'Problem. '}${j.verify.detail}${j.verify.zones?.length ? ' Domains: ' + j.verify.zones.join(', ') : ''}` : j.error ?? 'Failed'); if (value) setTok(t => ({ ...t, [acct]: '' })); load() }
   const tokCard = (acct: 'trescon' | 'difc', name: string) => { const t = d.cloudflare[acct]; return (
     <div key={acct} style={{ fontSize: 13, display: 'grid', gap: 6 }}>
@@ -43,12 +43,26 @@ export default function SettingsPanel() {
       </Card>
       <Card padded>
         <h3 style={{ margin: '0 0 6px' }}>Mailbox</h3>
-        {d.mailboxes.map(m => <div key={m.mailbox} style={{ fontSize: 13 }}><b>{m.mailbox}</b> · {m.last_scan_at ? `last read ${new Date(m.last_scan_at).toLocaleString()}` : 'not read yet'}{m.kind_of_mailbox ? ` · ${m.kind_of_mailbox.replace(/_/g, ' ')}` : ''}{m.last_error ? <Badge color="red">{m.last_error}</Badge> : null} <a href="#" onClick={e => { e.preventDefault(); save({ removeMailbox: m.mailbox }) }}>Stop reading</a></div>)}
-        {!d.mailboxes.length && <div style={{ fontSize: 13 }}>digital@tresconglobal.com will be read on the first scan.</div>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}><input placeholder="signals@tresconglobal.com" value={box} onChange={e => setBox(e.target.value)} style={{ padding: 6, minWidth: 240 }} /><Button variant="teal" disabled={busy || !box.trim()} onClick={async () => { await save({ mailbox: box.trim() }); await call('test', box.trim()) }}>Add this mailbox and test it</Button><Button variant="ghost" disabled={busy} onClick={() => call('test')}>Test the connection</Button><Button variant="ghost" disabled={busy} onClick={() => call('scan')}>Check now</Button></div>
-        {test && <div style={{ marginTop: 10, fontSize: 13 }}><Badge color={test.readable ? 'teal' : 'amber'}>{test.readable ? 'Readable' : 'Cannot read yet'}</Badge> {test.detail}{test.next_step && <div><b>Next step:</b> {test.next_step}</div>}</div>}
+        <p style={{ fontSize: 13, margin: '0 0 10px' }}>The shared mailbox Signals reads vendor notices from. Checked automatically every 3 hours.</p>
+        {d.mailboxes[0] && !changing ? (
+          <div style={{ fontSize: 14 }}>
+            <Badge color={d.mailboxes[0].last_error ? 'red' : 'teal'}>{d.mailboxes[0].last_error ? 'Problem' : 'Connected'}</Badge> <b>{d.mailboxes[0].mailbox}</b>
+            {d.mailboxes[0].last_scan_at ? <span style={{ color: 'var(--ink3)' }}> · last checked {new Date(d.mailboxes[0].last_scan_at).toLocaleString()}</span> : null}
+            {d.mailboxes[0].last_error ? <div style={{ fontSize: 13, marginTop: 6 }}>{d.mailboxes[0].last_error}</div> : null}
+            <div style={{ marginTop: 6 }}><a href="#" onClick={e => { e.preventDefault(); setChanging(true); setTest(null) }}>Change mailbox</a></div>
+          </div>
+        ) : (
+          <div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input placeholder="signals@tresconglobal.com" value={box} onChange={e => setBox(e.target.value)} style={{ padding: 6, minWidth: 260 }} />
+              <Button variant="teal" disabled={busy || !box.trim()} onClick={async () => { const m = box.trim().toLowerCase(); await call('test', m); }}>Save and test</Button>
+              {d.mailboxes[0] && <Button variant="ghost" onClick={() => { setChanging(false); setTest(null) }}>Cancel</Button>}
+            </div>
+            {test && !test.readable && <div style={{ marginTop: 10, fontSize: 13 }}><Badge color="amber">Not saved</Badge> {test.detail}{test.next_step && <div><b>Next step:</b> {test.next_step}</div>}</div>}
+          </div>
+        )}
       </Card>
-      <Card padded>
+      <Card padded style={{ overflow: 'visible', paddingBottom: 190 }}>
         <h3 style={{ margin: '0 0 6px' }}>Section owners</h3>
         <p style={{ fontSize: 13, margin: '0 0 10px' }}>Each section has one accountable owner. Alerts go by email to that person only. The backup is reminded after 3 days; the Super Admin after 6. Until you choose someone, alerts go to the person shown in grey.</p>
         <div style={{ display: 'grid', gap: 10 }}>
@@ -60,7 +74,7 @@ export default function SettingsPanel() {
             </div>))}
         </div>
       </Card>
-      <Card padded>
+      <Card padded style={{ overflow: 'visible', paddingBottom: 190 }}>
         <h3 style={{ margin: '0 0 6px' }}>Module admins</h3>
         <p style={{ fontSize: 13, margin: '0 0 10px' }}>Admins see every section and change these settings. Search for a person to add them; click the x on a name to remove them.</p>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>

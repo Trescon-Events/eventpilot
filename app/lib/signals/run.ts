@@ -5,7 +5,7 @@ import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 import { classifyByRules } from './classify'
 import { ensureWwwRedirect } from './actions'
 import { classifyWithAi } from './ai-classify'
-import { readNewMail, SIGNALS_MAILBOX, type RawMail } from './intake'
+import { readNewMail, type RawMail } from './intake'
 import { decide, PLAYBOOK_KINDS } from './playbooks'
 import { SECTIONS, type Classified, type SectionKey } from './types'
 
@@ -120,8 +120,8 @@ export async function remindAndEscalate(now = new Date()): Promise<{ reminded: n
 export async function runSignals(opts: { budgetMs?: number; sinceDays?: number } = {}): Promise<RunResult[]> {
   const t0 = Date.now(); const budget = opts.budgetMs ?? 45_000
   const { data: states } = await supabaseAdmin.from('signal_mailbox_state').select('*')
-  if (!states?.length) await supabaseAdmin.from('signal_mailbox_state').insert({ mailbox: SIGNALS_MAILBOX })
-  const boxes = states?.length ? states : [{ mailbox: SIGNALS_MAILBOX, last_received_at: null }]
+  if (!states?.length) return [] // no mailbox chosen yet in Signals → Settings
+  const boxes = states
   const reg = await registeredDomains(); const enabled = await playbookFlags(); const aiLeft = { n: AI_CAP_PER_RUN }
   const out: RunResult[] = []; const startedIso = new Date().toISOString()
   for (const b of boxes) {
