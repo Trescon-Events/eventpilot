@@ -4309,9 +4309,9 @@ Tables `fp_budget_sets` / `fp_budget_lines` (`supabase/finance_portal_06_budgets
 - **Migrations applied:** `hubspot_social_connections`, `hubspot_event_channels`, `shorts_youtube_settings`.
 - **Known gaps:** 65 old 'scheduled' announcements from the Postiz era are skipped by the status cron; HubSpot has no delete (cancelled posts stay as drafts); no reconnect-nudge email when someone's HubSpot sign-in lapses; real public publish + the post-publish YouTube settings step not yet proven live.
 
-## Signals module (branch feat/signals, NOT deployed) - 2026-12-27, Claude with Madhu
+## Signals module (merged to main and deployed 2026-12-27 on Madhu's say) - Claude with Madhu
 Reads the shared digital@ mailbox via Microsoft Graph, files vendor notices as signals (type + extracted facts only, never email text), applies playbooks, alerts ONE owner per section by email.
 - Code: app/lib/signals/* (classify rules, Gemini Flash fallback, playbooks, live-page re-checks, intake, run), app/api/signals/*, app/api/cron/signals, app/admin/signals/*, .github/workflows/signals-scan.yml, supabase/signals_migration.sql (RUN IT FIRST in Supabase; not run yet).
-- Levels: 0 log, 1 automatic read-only re-check + report, 2 guarded PR (NOT built: phase 2), 3 human (alert with steps + log entry). AI can only choose section/needs_human, never a level.
-- Before use after deploy: run the migration, open Signals > Settings > "Test the connection" (tells us if digital@ is a shared mailbox, M365 group or distribution list), set owners (default Fouzan).
-- Phase 2: Level 2 PR automation (allow-listed paths, CI, auto-revert, daily cap), more vendor playbooks (Cloudflare, GitHub, HubSpot, Ads, billing, expiry), Task Manager link, weekly digest.
+- Levels: 0 log, 1 automatic read-only re-check + report, 2 automatic guarded change (BUILT for one action: Cloudflare www->main 301 redirect via scoped redirect-only tokens pasted at Signals > Settings > Action access; verified after, auto-reverted if it fails, undo link, cap 10/day, only domains in the managed list; PR-based fixes NOT built yet), 3 human (alert with steps + log entry). AI can only choose section/needs_human, never a level.
+- Migration supabase/signals_migration.sql applied by Claude in the Supabase SQL editor 2026-12-27 (idempotent). Next: open Signals > Settings > "Test the connection" (tells us if digital@ is a shared mailbox, M365 group or distribution list), set owners (default Fouzan).
+- Phase 2: PR-based Level 2 fixes (canonical tag, sitemap) (allow-listed paths, CI, auto-revert, daily cap), more vendor playbooks (Cloudflare, GitHub, HubSpot, Ads, billing, expiry), Task Manager link, weekly digest.
