@@ -11,3 +11,11 @@ export const DASHBOARD_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Tools & knowledge', keys: ['toolkit', 'kb', 'knowledge-assistant', 'insights', 'admin-reviews', 'docs', 'pilot-ai'] },
   { title: 'Parked (AI Learning)', keys: ['my-learning', 'course-library', 'ai-community', 'leaderboard', 'course-manager', 'ai-course-gen'] },
 ]
+
+/** Modules deliberately not shown as dashboard tiles, with the reason. */
+export const DASHBOARD_EXEMPT: Record<string, string> = {
+  dashboard: 'the dashboard itself',
+  eventpilot: 'points back at the dashboard',
+  admin: 'old combined admin page; /admin now opens the dashboard',
+  'bc-home': 'shown as the Brand & Content quick card',
+}

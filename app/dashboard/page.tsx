@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { getModuleRegistry } from '@/app/lib/registry/modules'
 import { useNavData } from '@/app/lib/nav/NavDataContext'
 import { resolveSectionEntries, type ResolvedEntry } from '@/app/components/nav/AppSidebarSection'
-import { DASHBOARD_GROUPS } from '@/app/lib/registry/dashboard-groups'
+import { DASHBOARD_GROUPS, DASHBOARD_EXEMPT } from '@/app/lib/registry/dashboard-groups'
 import { useEffect, useState } from 'react'
 
 /* My Dashboard (2026-10-01; redesigned 2026-10-17 as a modern SaaS home: quick-access cards on top, then every workspace the person can open,
@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react'
 const LEARNING_KEYS = ['my-learning', 'course-library', 'ai-community', 'pilot-ai', 'leaderboard']
 const SKIP_KEYS = ['dashboard', ...LEARNING_KEYS]
 // Never listed as tiles: the home page itself, pages that only exist inside an event/umbrella/site, and the old combined admin entry.
-const NEVER_TILE = new Set(['dashboard', 'eventpilot', 'admin', 'bc-home'])
+const NEVER_TILE = new Set(Object.keys(DASHBOARD_EXEMPT))
 
 type Card = { key: string; label: string; description: string; href: string; icon: React.ReactNode; color: string; meta?: string }
 

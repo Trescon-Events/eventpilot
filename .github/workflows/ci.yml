@@ -57,6 +57,9 @@ jobs:
       - name: Credentials registry completeness
         run: npm run check:keys
 
+      - name: My Dashboard groups (every module placed)
+        run: npm run check:dashboard
+
       - name: Event dates (no new raw reads of project dates)
         run: npm run check:dates
 

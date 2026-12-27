@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "check:nav": "tsx .github/scripts/check-nav-branding.ts",
     "check:keys": "tsx .github/scripts/check-credentials.ts",
+    "check:dashboard": "tsx .github/scripts/check-dashboard-groups.ts",
     "check:dates": "tsx .github/scripts/check-event-dates.ts"
   },
   "dependencies": {
