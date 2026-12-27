@@ -3,6 +3,7 @@ import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 import { classifyByRules } from './classify'
+import { ensureWwwRedirect } from './actions'
 import { classifyWithAi } from './ai-classify'
 import { readNewMail, SIGNALS_MAILBOX, type RawMail } from './intake'
 import { decide, PLAYBOOK_KINDS } from './playbooks'
@@ -37,6 +38,8 @@ export async function ownerOf(section: SectionKey, which: 'owner' | 'backup' = '
 async function registeredDomains(): Promise<{ domains: Set<string>; byDomain: Map<string, string> }> {
   const { data } = await supabaseAdmin.from('event_sites').select('event_id, live_url, registrable_domain')
   const domains = new Set<string>(); const byDomain = new Map<string, string>()
+  const { data: managed } = await supabaseAdmin.from('signal_managed_domains').select('domain')
+  for (const m of managed ?? []) domains.add((m.domain as string).toLowerCase())
   for (const r of data ?? []) {
     const ds = [r.registrable_domain as string | null, /^https?:\/\/(?:www\.)?([^/]+)/i.exec(r.live_url ?? '')?.[1] ?? null].filter(Boolean).map(d => d!.toLowerCase())
     for (const d of ds) { domains.add(d); if (r.event_id) byDomain.set(d, r.event_id as string) }
@@ -62,7 +65,7 @@ async function fileOne(mailbox: string, m: RawMail, ctx: { reg: Awaited<ReturnTy
   if (!c && ctx.aiLeft.n <= 0) return 'deferred'      // out of AI budget for this run: stop here and pick this email up next run
   if (!c) { ctx.aiLeft.n--; usedAi = true; c = await classifyWithAi(input).catch(() => null) }
   if (!c) return 'skipped'
-  const d = await decide(c, { registered: ctx.reg.domains, enabled: ctx.enabled })
+  const d = await decide(c, { registered: ctx.reg.domains, enabled: ctx.enabled, actions: { wwwRedirect: ensureWwwRedirect } })
   const assignee = d.status === 'needs_human' ? await ownerOf(c.section) : null
   const { data: row, error } = await supabaseAdmin.from('signal_items').insert({
     message_id: m.id, mailbox, section: c.section, source: c.source, kind: c.kind, level: d.level, status: d.status, title: c.title, summary: c.summary,
@@ -70,7 +73,7 @@ async function fileOne(mailbox: string, m: RawMail, ctx: { reg: Awaited<ReturnTy
     links: d.links, steps: d.steps, handled: d.handled.map(h => ({ ...h, at: new Date().toISOString() })), assignee_staff_id: assignee?.id ?? null, deadline: c.deadline, received_at: m.receivedAt,
   }).select('id').single()
   if (error) return error.code === '23505' ? 'duplicate' : 'skipped'
-  for (const h of d.handled) await audit(row.id, h.action, h.ok, h.detail)
+  for (const h of d.handled) { await audit(row.id, h.action, h.ok, h.detail); const cid = (h as { changeId?: string }).changeId; if (cid) await supabaseAdmin.from('signal_changes').update({ item_id: row.id }).eq('id', cid) }
   return 'filed'
 }
 

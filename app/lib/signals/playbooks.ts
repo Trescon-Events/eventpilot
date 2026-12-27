@@ -7,7 +7,7 @@ import type { Classified, Level, Link, Status, Step } from './types'
    Level 1 here means a read-only re-check of a registered site; nothing is changed on any site. */
 
 export type Decision = { level: Level; status: Status; handled: { action: string; ok: boolean; detail: string }[]; steps: Step[]; links: Link[]; recheck?: Recheck }
-export type Ctx = { registered: Set<string>; enabled: (kind: string) => boolean }
+export type Ctx = { registered: Set<string>; enabled: (kind: string) => boolean; actions?: { wwwRedirect: (domain: string) => Promise<{ ok: boolean; detail: string; changeId?: string }> } }
 
 const GSC = 'https://search.google.com/search-console'
 const scLink = (site: string | null, path = ''): Link => ({ label: 'Open Search Console', url: `${GSC}${path}${site ? `?resource_id=${encodeURIComponent('sc-domain:' + site)}` : ''}` })
@@ -18,6 +18,7 @@ export const PLAYBOOK_KINDS: { kind: string; label: string; autoLevel: Level; de
   { kind: 'gsc_events_noncritical', label: 'Event data suggestion', autoLevel: 0, default: true },
   { kind: 'gsc_index_duplicate_canonical', label: 'Duplicate without canonical: re-check the live page', autoLevel: 1, default: true },
   { kind: 'gsc_index_noindex', label: 'Excluded by noindex', autoLevel: 0, default: true },
+  { kind: 'cf_www_redirect', label: 'Add a www to main-address redirect in Cloudflare (needs a saved token)', autoLevel: 2, default: true },
   { kind: 'gsc_index_other', label: 'Other indexing reasons', autoLevel: 3, default: true },
   { kind: 'gcp_workspace_policy', label: 'Google Cloud Workspace policy change', autoLevel: 3, default: true },
 ]
@@ -60,8 +61,14 @@ export async function decide(c: Classified, ctx: Ctx): Promise<Decision> {
         { title: 'Mark this signal resolved', detail: 'Optionally click "Validate fix" in the indexing report.' },
       ]
       if (!canCheck) return human(steps, [scLink(site, '/index')], [{ action: 'recheck', ok: false, detail: site ? 'Not re-checked: this site is not in the Site Registry.' : 'No site named in the email.' }])
-      const r = await recheckCanonical(site!)
-      return r.fixed ? { ...done([{ action: 'recheck', ok: true, detail: r.detail + ' Google clears the notice after its next crawl.' }], 1), recheck: r } : human(steps, [scLink(site, '/index'), { label: 'Live page', url: `https://${site}/` }], [{ action: 'recheck', ok: true, detail: r.detail }], r)
+      let r = await recheckCanonical(site!)
+      const acted: Decision['handled'] = []
+      if (!r.fixed && r.selfCanonicalOk && r.www === 'separate_copy' && ctx.actions && ctx.enabled('cf_www_redirect')) {
+        const a = await ctx.actions.wwwRedirect(site!)
+        acted.push({ action: 'cf_www_redirect', ok: a.ok, detail: a.detail, ...(a.changeId ? { changeId: a.changeId } : {}) } as Decision['handled'][number])
+        if (a.ok) { r = await recheckCanonical(site!); if (r.fixed) return { ...done([...acted, { action: 'recheck', ok: true, detail: r.detail + ' Google clears the notice after its next crawl.' }], 2), recheck: r } }
+      }
+      return r.fixed ? { ...done([...acted, { action: 'recheck', ok: true, detail: r.detail + ' Google clears the notice after its next crawl.' }], 1), recheck: r } : human(steps, [scLink(site, '/index'), { label: 'Live page', url: `https://${site}/` }], [...acted, { action: 'recheck', ok: true, detail: r.detail }], r)
     }
 
     case 'gcp_workspace_policy':

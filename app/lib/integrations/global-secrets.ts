@@ -19,6 +19,8 @@ export const GLOBAL_SECRET_IDS = {
   googleAdsRefreshToken: 'google_ads_refresh_token',            // read-only (adwords scope) grant by digital@tresconglobal.com
   hubspotSocialClientId: 'hubspot_social_client_id',
   hubspotSocialClientSecret: 'hubspot_social_client_secret',
+  cloudflareRedirectTokenTrescon: 'cloudflare_redirect_token_trescon',   // Signals: Single Redirects edit + Zone read on the Trescon account (no DNS)
+  cloudflareRedirectTokenDifc: 'cloudflare_redirect_token_difc',         // same, on the DIFC IH Events account
 } as const
 
 export async function getGlobalSecret(id: string): Promise<string | null> {

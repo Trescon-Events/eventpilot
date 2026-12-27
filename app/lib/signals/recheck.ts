@@ -30,7 +30,7 @@ async function get(url: string, manual = false): Promise<{ status: number; locat
   } catch { return null }
 }
 
-export type Recheck = { fixed: boolean; detail: string }
+export type Recheck = { fixed: boolean; detail: string; selfCanonicalOk?: boolean; www?: 'redirects' | 'canonical_ok' | 'separate_copy' | 'down' }
 
 export async function recheckEventData(domain: string): Promise<Recheck> {
   const r = await get(`https://${domain}/`)
@@ -50,5 +50,6 @@ export async function recheckCanonical(domain: string): Promise<Recheck> {
   let wwwOk = true
   if (www && www.status < 300) { const w = await get(`https://www.${domain}/`); const wc = w ? canonicalOf(w.html) : null; wwwOk = !!wc && wc.toLowerCase().startsWith(`https://${domain}`) }
   const wwwDetail = !www ? 'www did not answer' : www.status >= 300 && www.status < 400 ? 'www redirects to the main address' : wwwOk ? 'www page points its canonical to the main address' : 'www serves the page as a separate copy'
-  return { fixed: selfOk && wwwOk, detail: `Home page canonical: ${canon ?? 'missing'}. ${wwwDetail}.` }
+  const wwwState: NonNullable<Recheck['www']> = !www ? 'down' : www.status >= 300 && www.status < 400 ? 'redirects' : wwwOk ? 'canonical_ok' : 'separate_copy'
+  return { fixed: selfOk && wwwOk, selfCanonicalOk: selfOk, www: wwwState, detail: `Home page canonical: ${canon ?? 'missing'}. ${wwwDetail}.` }
 }

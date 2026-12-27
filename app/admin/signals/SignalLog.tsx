@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Badge, Button, Card } from '@/app/components/ui'
 import type { BadgeColor } from '@/app/components/ui'
 
-type Item = { id: string; section: string; kind: string; source: string; level: number; status: string; title: string; summary: string | null; site_domain: string | null; links: { label: string; url: string }[]; steps: { title: string; detail: string; link?: string }[]; handled: { at: string; action: string; ok: boolean; detail: string }[]; assignee_name: string | null; deadline: string | null; received_at: string; alerted_at: string | null; snoozed_until: string | null }
+type Item = { id: string; section: string; kind: string; source: string; level: number; status: string; title: string; summary: string | null; site_domain: string | null; links: { label: string; url: string }[]; steps: { title: string; detail: string; link?: string }[]; handled: { at: string; action: string; ok: boolean; detail: string; changeId?: string }[]; assignee_name: string | null; deadline: string | null; received_at: string; alerted_at: string | null; snoozed_until: string | null }
 const STATUS: Record<string, { label: string; color: BadgeColor }> = { needs_human: { label: 'Needs a person', color: 'red' }, acknowledged: { label: 'Acknowledged', color: 'amber' }, snoozed: { label: 'Snoozed', color: 'grey' }, done_auto: { label: 'Handled automatically', color: 'teal' }, resolved: { label: 'Resolved', color: 'grey' }, ignored: { label: 'Ignored', color: 'grey' } }
 const LEVEL = ['Logged only', 'Checked automatically', 'Changed automatically', 'Needs a person']
 
@@ -33,7 +33,7 @@ export default function SignalLog({ section, canAdmin }: { section?: string; can
           {i.summary && <div style={{ fontSize: 13, marginTop: 4 }}>{i.summary}</div>}
           {isOpen && <div style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 13 }}>
             <div style={{ color: 'var(--ink3)' }}>{LEVEL[i.level]}{i.site_domain ? ` · ${i.site_domain}` : ''}{i.source ? ` · ${i.source.replace(/_/g, ' ')}` : ''}</div>
-            {i.handled.length > 0 && <div><b>What EventPilot did</b><ul style={{ margin: '4px 0 0 18px' }}>{i.handled.map((h, n) => <li key={n}>{h.detail}</li>)}</ul></div>}
+            {i.handled.length > 0 && <div><b>What EventPilot did</b><ul style={{ margin: '4px 0 0 18px' }}>{i.handled.map((h, n) => <li key={n}>{h.detail}{h.changeId && canAdmin && <> <a href="#" style={{ color: 'var(--teal)' }} onClick={async e => { e.preventDefault(); const r = await fetch('/api/signals/changes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: h.changeId }) }); const j = await r.json().catch(() => ({})); setErr(r.ok ? '' : j.detail ?? j.error ?? 'Could not undo'); load() }}>Undo</a></>}</li>)}</ul></div>}
             {i.steps.length > 0 && <div><b>What to do</b><ol style={{ margin: '4px 0 0 18px' }}>{i.steps.map((s, n) => <li key={n}><b>{s.title}</b>. {s.detail}{s.link && <> <a href={s.link} target="_blank" rel="noreferrer" style={{ color: 'var(--teal)' }}>Open</a></>}</li>)}</ol></div>}
             {i.links.length > 0 && <div>{i.links.map(l => <a key={l.url} href={l.url} target="_blank" rel="noreferrer" style={{ color: 'var(--teal)', marginRight: 12 }}>{l.label}</a>)}</div>}
           </div>}

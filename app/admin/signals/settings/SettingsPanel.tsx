@@ -5,12 +5,14 @@ import { Badge, Button, Card, Select } from '@/app/components/ui'
 type Staff = { id: string; name: string; email: string }
 type Section = { key: string; label: string; owner_staff_id: string | null; backup_staff_id: string | null; effective_owner: { id: string; name: string } | null }
 type Playbook = { kind: string; label: string; autoLevel: number; enabled: boolean }
-type Data = { sections: Section[]; admins: string[]; staff: Staff[]; playbooks: Playbook[]; mailboxes: { mailbox: string; last_scan_at: string | null; last_error: string | null; kind_of_mailbox: string | null }[] }
+type Tok = { configured: boolean; updatedAt: string | null; updatedByName: string | null }
+type Data = { managedDomains: { domain: string; note: string | null }[]; cloudflare: { trescon: Tok; difc: Tok }; sections: Section[]; admins: string[]; staff: Staff[]; playbooks: Playbook[]; mailboxes: { mailbox: string; last_scan_at: string | null; last_error: string | null; kind_of_mailbox: string | null }[] }
 type Test = { kind: string; readable: boolean; detail: string; next_step: string | null }
 
 async function put(body: unknown) { const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? null : ((await r.json().catch(() => ({}))).error ?? 'Failed') as string }
 
 export default function SettingsPanel() {
+  const [tok, setTok] = useState<{ trescon: string; difc: string }>({ trescon: '', difc: '' }); const [dom, setDom] = useState('')
   const [d, setD] = useState<Data | null>(null); const [msg, setMsg] = useState(''); const [test, setTest] = useState<Test | null>(null); const [busy, setBusy] = useState(false)
   const load = () => fetch('/api/signals/settings').then(r => r.json()).then(setD)
   useEffect(() => { load() }, [])
@@ -18,9 +20,26 @@ export default function SettingsPanel() {
   const staffOpts = [{ id: '', name: '— none —' }, ...d.staff]
   const save = async (body: unknown) => { const e = await put(body); setMsg(e ?? 'Saved.'); load() }
   const call = async (action: 'test' | 'scan') => { setBusy(true); setTest(null); const r = await fetch('/api/signals/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) }); const j = await r.json().catch(() => ({})); setBusy(false); if (action === 'test') setTest(j); else setMsg(`Scan finished: ${JSON.stringify(j.runs?.[0] ?? j)}`); load() }
+  const cfSave = async (acct: 'trescon' | 'difc', value?: string) => { setBusy(true); const r = await fetch('/api/signals/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cfAccount: acct, cfValue: value }) }); const j = await r.json().catch(() => ({})); setBusy(false); setMsg(j.verify ? `${acct === 'trescon' ? 'Trescon' : 'DIFC'}: ${j.verify.ok ? 'OK. ' : 'Problem. '}${j.verify.detail}${j.verify.zones?.length ? ' Domains: ' + j.verify.zones.join(', ') : ''}` : j.error ?? 'Failed'); if (value) setTok(t => ({ ...t, [acct]: '' })); load() }
+  const tokCard = (acct: 'trescon' | 'difc', name: string) => { const t = d.cloudflare[acct]; return (
+    <div key={acct} style={{ fontSize: 13, display: 'grid', gap: 6 }}>
+      <div><b>{name}</b> {t.configured ? <Badge color="teal">Saved{t.updatedAt ? ` ${new Date(t.updatedAt).toLocaleDateString()}` : ''}{t.updatedByName ? ` by ${t.updatedByName}` : ''}</Badge> : <Badge color="amber">Not saved</Badge>}</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><input type="password" autoComplete="off" placeholder={t.configured ? 'Paste a new token to replace it' : 'Paste the token here'} value={tok[acct]} onChange={e => setTok(x => ({ ...x, [acct]: e.target.value }))} style={{ flex: 1, minWidth: 260, padding: 6 }} /><Button variant="teal" disabled={busy || !tok[acct].trim()} onClick={() => cfSave(acct, tok[acct])}>Save and check</Button>{t.configured && <Button variant="ghost" disabled={busy} onClick={() => cfSave(acct)}>Check saved token</Button>}</div>
+    </div>) }
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {msg && <Card padded>{msg}</Card>}
+      <Card padded>
+        <h3 style={{ margin: '0 0 6px' }}>Action access (Cloudflare)</h3>
+        <p style={{ fontSize: 13, margin: '0 0 10px' }}>Lets Signals add a www to main-address redirect by itself when a Google notice calls for it. Create one token per Cloudflare account with only <b>Zone: Read</b> and <b>Single Redirects: Edit</b> (no DNS), and paste it here. It is stored encrypted and never shown again. Every change is logged and can be undone from the log.</p>
+        <div style={{ display: 'grid', gap: 14 }}>{tokCard('trescon', 'Trescon account')}{tokCard('difc', 'DIFC IH Events account')}</div>
+      </Card>
+      <Card padded>
+        <h3 style={{ margin: '0 0 6px' }}>Domains Signals may act on</h3>
+        <p style={{ fontSize: 13, margin: '0 0 10px' }}>Re-checks and automatic changes only ever touch these domains (and sites in the Site Registry), never a domain named in an email.</p>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>{d.managedDomains.map(m => <Badge key={m.domain} color="grey">{m.domain} <a href="#" onClick={e => { e.preventDefault(); save({ removeDomain: m.domain }) }} aria-label={`Remove ${m.domain}`}>×</a></Badge>)}</div>
+        <div style={{ display: 'flex', gap: 8 }}><input placeholder="example.com" value={dom} onChange={e => setDom(e.target.value)} style={{ padding: 6 }} /><Button variant="ghost" disabled={!dom.trim()} onClick={async () => { await save({ addDomain: dom }); setDom('') }}>Add domain</Button></div>
+      </Card>
       <Card padded>
         <h3 style={{ margin: '0 0 6px' }}>Mailbox</h3>
         {d.mailboxes.map(m => <div key={m.mailbox} style={{ fontSize: 13 }}><b>{m.mailbox}</b> · {m.last_scan_at ? `last read ${new Date(m.last_scan_at).toLocaleString()}` : 'not read yet'}{m.kind_of_mailbox ? ` · ${m.kind_of_mailbox.replace(/_/g, ' ')}` : ''}{m.last_error ? <Badge color="red">{m.last_error}</Badge> : null}</div>)}

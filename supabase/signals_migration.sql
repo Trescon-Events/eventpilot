@@ -79,3 +79,32 @@ alter table signal_actions enable row level security;
 alter table signal_mailbox_state enable row level security;
 alter table signal_playbook_flags enable row level security;
 -- no policies: only the service role (server code) reads or writes these tables.
+
+-- Domains the system may act on (re-checks and automatic changes). Sites in the Site Registry count too. Edited on Signals > Settings.
+create table if not exists signal_managed_domains (
+  domain     text primary key,
+  note       text,
+  added_at   timestamptz not null default now()
+);
+insert into signal_managed_domains (domain, note) values
+  ('aiinfranext.com', 'AI InfraNext series + editions'),
+  ('worldaishow.com', 'World AI Show'),
+  ('dubaifintechsummit.com', 'Dubai FinTech Summit')
+on conflict (domain) do nothing;
+alter table signal_managed_domains enable row level security;
+
+-- Every change the system made to an outside service, with what it replaced, so a person can undo it with one click.
+create table if not exists signal_changes (
+  id          uuid primary key default gen_random_uuid(),
+  item_id     uuid references signal_items(id) on delete set null,
+  kind        text not null,                       -- cf_www_redirect
+  domain      text not null,
+  detail      text,
+  undo_info   jsonb not null default '{}'::jsonb,  -- e.g. {zone_id, account, rule_id}; never a secret
+  applied_at  timestamptz not null default now(),
+  verified_ok boolean,
+  reverted_at timestamptz,
+  reverted_why text
+);
+create index if not exists signal_changes_recent on signal_changes (applied_at desc);
+alter table signal_changes enable row level security;
