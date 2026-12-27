@@ -237,6 +237,8 @@ function AdminPageInner() {
   // setTab() call.
   const searchParams = useSearchParams()
   const searchParamsTab = searchParams.get('tab') as AdminTab | null
+  // 2026-12-27: the old AI-learning "Overview" is retired. /admin with no tab opens My Dashboard, which lists every module.
+  useEffect(() => { if (!new URLSearchParams(window.location.search).get('tab')) window.location.replace('/dashboard') }, [])
   const [lastSyncedTab, setLastSyncedTab] = useState(searchParamsTab)
   if (searchParamsTab !== lastSyncedTab) {
     setLastSyncedTab(searchParamsTab)
@@ -875,13 +877,13 @@ function AdminPageInner() {
             finance: '/finance',
             hr: '/hr',
             branding: '/brand-content',
+            overview: '/dashboard',
           }
           return (
             <div id="tour-tabs" style={{ display: 'flex', gap: '6px', marginBottom: '28px', flexWrap: 'wrap' }}>
               {([
-                ['overview',     'Overview'],
+                ['overview',     'All modules'],
                 ['people',       'People'],
-                ['ai-learning',  'AI Learning'],
                 ['events',       'Events'],
                 ['finance',      'Finance'],
                 ['hr',           'HR Portal'],
@@ -889,6 +891,7 @@ function AdminPageInner() {
                 ...(isSuperAdmin ? [['review', 'Review Queue']] : []),
                 ...(isSuperAdmin ? [['security', 'Security']] : []),
                 ...(isSuperAdmin ? [['super-admin', 'Super Admin']] : []),
+                ['ai-learning',  'AI Learning (parked)'],
               ] as [typeof tab, string][]).map(([t, label]) => {
                 const accent  = TAB_ACCENT[t] ?? '#12C9BD'
                 const active  = tab === t

@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { getModuleRegistry } from '@/app/lib/registry/modules'
 import { useNavData } from '@/app/lib/nav/NavDataContext'
 import { resolveSectionEntries, type ResolvedEntry } from '@/app/components/nav/AppSidebarSection'
+import { DASHBOARD_GROUPS } from '@/app/lib/registry/dashboard-groups'
+import { useEffect, useState } from 'react'
 
 /* My Dashboard (2026-10-01; redesigned 2026-10-17 as a modern SaaS home: quick-access cards on top, then every workspace the person can open,
    grouped, in a responsive grid that uses the full width). Original note:
@@ -16,6 +18,8 @@ import { resolveSectionEntries, type ResolvedEntry } from '@/app/components/nav/
 
 const LEARNING_KEYS = ['my-learning', 'course-library', 'ai-community', 'pilot-ai', 'leaderboard']
 const SKIP_KEYS = ['dashboard', ...LEARNING_KEYS]
+// Never listed as tiles: the home page itself, pages that only exist inside an event/umbrella/site, and the old combined admin entry.
+const NEVER_TILE = new Set(['dashboard', 'eventpilot', 'admin', 'bc-home'])
 
 type Card = { key: string; label: string; description: string; href: string; icon: React.ReactNode; color: string; meta?: string }
 
@@ -38,7 +42,9 @@ const sectionTitle: React.CSSProperties = { fontSize: '13px', fontWeight: 800, l
 
 export default function DashboardPage() {
   const { session, sidebarKeys, eventsData } = useNavData()
-  const loading = sidebarKeys === null || eventsData === null
+  const [allKeys, setAllKeys] = useState<string[] | null>(null)
+  useEffect(() => { fetch('/api/modules/accessible').then(r => r.json()).then(d => setAllKeys(Array.isArray(d.keys) ? d.keys : [])).catch(() => setAllKeys([])) }, [])
+  const loading = sidebarKeys === null || eventsData === null || allKeys === null
 
   const registry = getModuleRegistry()
   const accessible = new Set(sidebarKeys ?? [])
@@ -48,13 +54,23 @@ export default function DashboardPage() {
     .filter(e => !SKIP_KEYS.includes(e.key) && e.key !== 'docuhub')
   const descriptionFor = (key: string) => registry.find(m => m.key === key)?.description ?? ''
 
-  // The full directory: the same entries the sidebar shows, grouped by its sections ("Brand & Content" split into Brand and Content).
-  const SECTIONS: { title: string; section: 'home' | 'toolkit' | 'pilots' | 'brand' | 'admin' }[] = [
-    { title: 'Brand & Content', section: 'brand' }, { title: 'Toolkit', section: 'toolkit' }, { title: 'Pilot Projects', section: 'pilots' },
-    { title: 'Everyday tools', section: 'home' }, { title: 'Admin', section: 'admin' },
-  ]
-  const directory = SECTIONS.map(sec => ({ ...sec, entries: resolveSectionEntries(registry, accessible, sec.section, ctx).filter(e => !SKIP_KEYS.includes(e.key)) }))
-    .filter(d => d.entries.length > 0)
+  // The full directory: every module this person can open (not only sidebar-tagged ones), grouped by DASHBOARD_GROUPS.
+  // Anything not listed in a group falls into "More" so a new module cannot go missing.
+  const allowed = new Set(allKeys ?? [])
+  type Tile = { key: string; label: string; href: string; icon: React.ReactNode; color: string }
+  const tileFor = (key: string): Tile | null => {
+    const m = registry.find(x => x.key === key)
+    if (!m || NEVER_TILE.has(key) || !allowed.has(key) || m.needsEvent) return null
+    const href = typeof m.href === 'function' ? m.href(ctx) : m.href
+    if (!href || href.includes(':') && !href.startsWith('http')) return null
+    return { key, label: m.label, href, icon: m.icon, color: m.color }
+  }
+  const listed = new Set(DASHBOARD_GROUPS.flatMap(g => g.keys))
+  const more = registry.filter(m => !listed.has(m.key) && !m.breadcrumbParent && !m.sidebar?.parent).map(m => tileFor(m.key)).filter((t): t is Tile => !!t)
+  const directory = [
+    ...DASHBOARD_GROUPS.map(g => ({ title: g.title, entries: g.keys.map(tileFor).filter((t): t is Tile => !!t) })),
+    { title: 'More', entries: more },
+  ].filter(d => d.entries.length > 0)
 
   const eventCount = eventsData?.events.length ?? 0
   const cards: Card[] = [
@@ -122,7 +138,7 @@ export default function DashboardPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                     <h2 style={sectionTitle}>{d.title}</h2>
                     <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', padding: '1px 8px', borderRadius: '999px', border: '1px solid var(--border)' }}>{d.entries.length}</span>
-                    {d.section === 'brand' && <Link href="/brand-content" style={{ marginLeft: 'auto', fontSize: '12.5px', fontWeight: 700, color: 'var(--teal-mid)', textDecoration: 'none' }}>Open workspace →</Link>}
+                    {d.title === 'Brand & content' && <Link href="/brand-content" style={{ marginLeft: 'auto', fontSize: '12.5px', fontWeight: 700, color: 'var(--teal-mid)', textDecoration: 'none' }}>Open workspace →</Link>}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
                     {d.entries.map(e => (
