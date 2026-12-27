@@ -1,23 +1,23 @@
 // Cancel / reschedule a still-future scheduled post (2026-10-07, per Madhu — "what if the producer decides to
-// reschedule it? or cancel it?"). Postiz's public API can create and delete posts but not edit them, so:
-//   cancel     = delete the scheduled post group in Postiz, put the announcement back to ready-to-publish
-//                (copy, creative and approvals untouched — nothing to re-approve);
-//   reschedule = cancel, then schedule again at the new time on the same channels. Deleting FIRST means a failure
-//                can never leave two live schedules (a double post); the worst case is "old one gone, new one failed",
-//                which is reported plainly and leaves the announcement ready to schedule again.
-// Only possible while the time is still comfortably in the future — once Postiz is delivering (or has delivered)
+// reschedule it? or cancel it?"). Through HubSpot:
+//   cancel     = unschedule every channel's post (HubSpot keeps them as drafts — it has no delete) and put the announcement
+//                back to ready-to-publish (copy, creative and approvals untouched — nothing to re-approve);
+//   reschedule = move every channel's post to the new time in place (HubSpot can edit a scheduled post, so no cancel-and-recreate).
+// Only possible while the time is still comfortably in the future — once HubSpot is delivering (or has delivered)
 // a post it can't be recalled through the API (see remove-post/route.ts for what "Clear This Post" really does).
+// Runs as the person making the change; if HubSpot says they lack access to a post another person scheduled, the scheduler's sign-in is tried.
 import { Resend } from 'resend'
 import { systemFrom } from '@/app/lib/email/system-mail'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { deletePostizPost, listPostizIntegrations, PostizError } from '@/app/lib/postiz'
-import { publishAnnouncementToPostiz, PublishValidationError } from '@/app/lib/events/postiz-publish'
+import { cancelPost, reschedulePost, type Fail } from '@/app/lib/hubspot/social/publisher'
+import { getEventChannels } from '@/app/lib/hubspot/social/event-channels'
+import { PublishValidationError } from '@/app/lib/events/social-publish'
 
 type ChannelResult = { success: boolean; postId: string; state?: string; url?: string }
 
 // A post this close to its time may already be on its way — don't pretend we can stop it.
 export const CANCEL_LEAD_MS = 2 * 60 * 1000
-// A new schedule must be at least this far ahead (Postiz needs a moment to queue it).
+// A new schedule must be at least this far ahead (HubSpot needs a moment to queue it).
 export const RESCHEDULE_MIN_LEAD_MS = 5 * 60 * 1000
 
 type Row = {
@@ -35,21 +35,26 @@ async function loadRow(id: string): Promise<Row> {
 
 function assertChangeable(row: Row) {
   if (row.status !== 'scheduled' || !row.scheduled_for || !row.publish_results) throw new PublishValidationError(`This announcement isn't scheduled (it's '${row.status}').`, 409)
-  if (new Date(row.scheduled_for).getTime() - Date.now() < CANCEL_LEAD_MS) throw new PublishValidationError('This post is due to go out now, so it can no longer be changed here — Postiz is delivering it.', 409)
+  if (new Date(row.scheduled_for).getTime() - Date.now() < CANCEL_LEAD_MS) throw new PublishValidationError('This post is due to go out now, so it can no longer be changed here — HubSpot is delivering it.', 409)
   const live = Object.values(row.publish_results).find(r => r.state && r.state !== 'QUEUE' && r.state !== 'DRAFT')
   if (live) throw new PublishValidationError('At least one channel has already been delivered, so the schedule can no longer be changed.', 409)
 }
 
-async function deleteScheduledGroup(row: Row) {
-  const postIds = Object.values(row.publish_results ?? {}).map(r => r.postId).filter(Boolean)
-  if (postIds.length === 0) throw new PublishValidationError('No Postiz post id on file for this announcement.', 422)
-  // The first success removes the whole group (see deletePostizPost); later ids 404 harmlessly.
-  const errors: string[] = []
-  for (const postId of postIds) {
-    try { await deletePostizPost(postId); return } catch (e) { errors.push(e instanceof PostizError ? e.message : String(e)) }
+/** Runs `fn` as the person making the change, then (if HubSpot says they have no access to that post) as whoever scheduled it. */
+async function asEither<T extends { ok: boolean }>(row: Row, actorSid: string | undefined, fn: (staffId: string) => Promise<T | Fail>): Promise<T | Fail> {
+  const tries = [...new Set([actorSid, row.scheduled_by].filter((x): x is string => !!x && x !== 'super-admin'))]
+  if (tries.length === 0) return { ok: false, code: 'not_connected', message: 'Connect your HubSpot account first.' }
+  let last: T | Fail = { ok: false, code: 'failed', message: 'unknown error' }
+  for (const staff of tries) {
+    last = await fn(staff)
+    if (last.ok) return last
+    const code = (last as Fail).code
+    if (code !== 'no_permission' && code !== 'not_found') return last
   }
-  throw new PostizError(`Could not cancel the scheduled post in Postiz: ${errors[0] ?? 'unknown error'}`)
+  return last
 }
+
+const postIdsOf = (row: Row) => Object.values(row.publish_results ?? {}).map(r => r.postId).filter(Boolean)
 
 const unscheduledPatch = () => ({
   // Back to ready-to-publish — same reset as "Clear This Post". (Scheduling required internal approval or its bypass, and either satisfies the publish check as 'approved'.)
@@ -61,9 +66,17 @@ const unscheduledPatch = () => ({
 export async function cancelScheduledPost(id: string, actorSid: string | undefined) {
   const row = await loadRow(id)
   assertChangeable(row)
-  await deleteScheduledGroup(row)
+  const ids = postIdsOf(row)
+  if (ids.length === 0) throw new PublishValidationError('No HubSpot post id on file for this announcement.', 422)
+  const failed: string[] = []
+  for (const guid of ids) {
+    const r = await asEither(row, actorSid, staff => cancelPost(staff, guid))
+    if (!r.ok) failed.push((r as Fail).message)
+  }
+  if (failed.length === ids.length) throw new PublishValidationError(`Could not unschedule the post in HubSpot: ${failed[0]}`, 502)
+  if (failed.length) throw new PublishValidationError(`Some channels could not be unscheduled in HubSpot (${failed[0]}). Open the post in HubSpot to finish, then clear it here.`, 502)
   const { data, error } = await supabaseAdmin.from('stakeholder_announcements').update(unscheduledPatch()).eq('id', id).select().single()
-  if (error || !data) throw new PublishValidationError(error?.message ?? 'Cancelled in Postiz, but could not reset the announcement record.', 500)
+  if (error || !data) throw new PublishValidationError(error?.message ?? 'Unscheduled in HubSpot, but could not reset the announcement record.', 500)
   await notifyScheduleChange('cancelled', row, actorSid, null).catch(e => console.error('Cancel-schedule notification failed:', e))
   return data
 }
@@ -74,22 +87,23 @@ export async function rescheduleAnnouncement(id: string, newIso: string, actorSi
   if (when.getTime() - Date.now() < RESCHEDULE_MIN_LEAD_MS) throw new PublishValidationError('Pick a time at least 5 minutes from now.', 400)
   const row = await loadRow(id)
   assertChangeable(row)
-  const channelIds = row.postiz_channel_ids ?? []
-  if (channelIds.length === 0) throw new PublishValidationError('No channels on file for this schedule — cancel it and schedule again.', 422)
-
-  await deleteScheduledGroup(row)
-  try {
-    const data = await publishAnnouncementToPostiz(id, channelIds, when.toISOString())
-    // publishAnnouncementToPostiz doesn't touch scheduled_by; whoever reschedules is who gets the "gone live" email.
-    if (actorSid && actorSid !== 'super-admin') await supabaseAdmin.from('stakeholder_announcements').update({ scheduled_by: actorSid }).eq('id', id)
-    await notifyScheduleChange('rescheduled', row, actorSid, when.toISOString()).catch(e => console.error('Reschedule notification failed:', e))
-    return data
-  } catch (e) {
-    // The old schedule is gone and the new one didn't take — leave the announcement ready to schedule again, and say so.
-    await supabaseAdmin.from('stakeholder_announcements').update(unscheduledPatch()).eq('id', id)
-    const why = e instanceof PostizError || e instanceof PublishValidationError ? e.message : 'unknown error'
-    throw new PublishValidationError(`The old schedule was removed but the new time could not be set (${why}). The post is ready to schedule again — nothing will go out until you do.`, 502)
+  const ids = postIdsOf(row)
+  if (ids.length === 0) throw new PublishValidationError('No HubSpot post on file for this schedule — cancel it and schedule again.', 422)
+  const failed: string[] = []
+  for (const guid of ids) {
+    const r = await asEither(row, actorSid, staff => reschedulePost(staff, guid, when.toISOString()))
+    if (!r.ok) failed.push((r as Fail).message)
   }
+  if (failed.length) {
+    throw new PublishValidationError(`The new time could not be set on ${failed.length === ids.length ? 'any channel' : 'every channel'} (${failed[0]}). ${failed.length === ids.length ? 'The old schedule is unchanged.' : 'Some channels moved and some did not — open the post in HubSpot to check, or cancel and schedule again.'}`, 502)
+  }
+  // Same posts, new time: the row keeps its channels and results; only the time and the person who is now responsible change.
+  const patch: Record<string, unknown> = { scheduled_for: when.toISOString(), updated_at: new Date().toISOString() }
+  if (actorSid && actorSid !== 'super-admin') patch.scheduled_by = actorSid
+  const { data, error } = await supabaseAdmin.from('stakeholder_announcements').update(patch).eq('id', id).select('id, status, scheduled_for, publish_results').single()
+  if (error || !data) throw new PublishValidationError(error?.message ?? 'Rescheduled in HubSpot, but could not update the record.', 500)
+  await notifyScheduleChange('rescheduled', row, actorSid, when.toISOString()).catch(e => console.error('Reschedule notification failed:', e))
+  return data
 }
 
 /* "Since it won't happen immediately, at least the producer will know when it's happened" (Madhu): an email to the
@@ -101,13 +115,12 @@ async function notifyScheduleChange(kind: 'cancelled' | 'rescheduled', row: Row,
   if (ids.length === 0) return
   const [{ data: staff }, { data: event }] = await Promise.all([
     supabaseAdmin.from('staff_members').select('id, email, name').in('id', ids),
-    supabaseAdmin.from('events').select('name, public_name, postiz_profile_key').eq('id', row.event_id).single(),
+    supabaseAdmin.from('events').select('name, public_name').eq('id', row.event_id).single(),
   ])
   const actor = staff?.find(s => s.id === actorSid)
-  const channels = await listPostizIntegrations(event?.postiz_profile_key || undefined).then(all => {
-    const byId = new Map(all.map(i => [i.id, i.name || i.identifier]))
-    return (row.postiz_channel_ids ?? []).map(c => byId.get(c) ?? 'a channel')
-  }).catch(() => [] as string[])
+  const evChannels = await getEventChannels(row.event_id).catch(() => [])
+  const byId = new Map(evChannels.map(c => [c.id, c.name]))
+  const channels = (row.postiz_channel_ids ?? []).map(c => byId.get(c) ?? 'a channel')
 
   const eventName = event?.public_name || event?.name || 'this event'
   const fmt = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'

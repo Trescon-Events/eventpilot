@@ -381,6 +381,16 @@ export const CREDENTIALS: Credential[] = [
     note: 'Needs the YouTube Data API v3 enabled, and redirect URIs https://eventpilot.tresconglobal.com/api/admin/youtube/callback + http://localhost:3000/api/admin/youtube/callback. While the consent screen is in Testing mode, refresh tokens expire after 7 days and only listed test users can connect — publish the app (Google verification for the youtube.upload scope) for permanent connections. API quota: an upload costs 1,600 of the default 10,000 units/day (~6 uploads/day) until a quota extension is approved.',
   },
   {
+    id: 'hubspot-social', platform: 'HubSpot — Social publishing (MCP connector "EventPilot Publisher")', group: 'CRM, social & marketing',
+    what: 'Posts, schedules and analytics for every social channel go through HubSpot Social (replaces Postiz). The connector client ID/secret are pasted at Admin → Settings → Global Integrations (stored encrypted in the DB, no env var); each poster (marketing manager / producer) connects their own HubSpot account once and their encrypted refresh token is kept in hubspot_social_connections. HubSpot posts as the person who connected.',
+    vars: [], stores: ['database'],
+    consoleUrl: 'https://app.hubspot.com/mcp-connectors/2953901/app/67003303',
+    login: 'HubSpot portal 2953901 → Development → MCP Connectors → "EventPilot Publisher" (app 67003303), created 2026-12-15 under md@tresconglobal.com. Redirect URLs registered there must include https://eventpilot.tresconglobal.com/api/integrations/hubspot-social/callback (+ http://localhost:3000/api/integrations/hubspot-social/callback for local testing).',
+    rotate: 'Rotate the client secret on the connector page, paste id + secret again in Global Integrations. Each poster\'s sign-in survives a secret change only if HubSpot allows it — otherwise they click Reconnect HubSpot.',
+    mode: 'old-stays',
+    note: 'HubSpot refuses unattended (client_credentials) sign-in, so a lapsed sign-in shows "Reconnect HubSpot" instead of failing silently.',
+  },
+  {
     id: 'hubspot-crm', platform: 'HubSpot — CRM Sync service key', group: 'CRM, social & marketing',
     what: 'Speaker/sponsor sync to HubSpot (service key "EventPilot CRM Sync"). Can ALSO be pasted at Admin → Settings → Global Integrations (stored encrypted in the DB).',
     vars: ['HUBSPOT_CRM_SERVICE_KEY'], stores: ['railway', 'database'],
@@ -417,15 +427,6 @@ export const CREDENTIALS: Credential[] = [
     rotate: 'Set the new value in Railway and deploy. Then copy it from Railway\'s copy icon (NOT from a note: pbcopy adds a hidden newline that breaks the match) and paste after "Bearer " in the HubSpot secret. Test: submit a fresh fake contact on a connected form; it must appear as New Submission in the Stakeholder Hub.',
     mode: 'must-match',
     note: 'The "Set Up Automatic Sync" button only shows when no workflow exists, so it cannot rewrite the header — edit the HubSpot secret instead. Verified working 22 Oct 2026.',
-  },
-  {
-    id: 'postiz', platform: 'Postiz', group: 'CRM, social & marketing',
-    what: 'Social scheduling. Whoever holds the key can publish to the connected channels.',
-    vars: ['POSTIZ_API_KEY', 'POSTIZ_API_URL'], stores: ['railway'],
-    consoleUrl: 'https://platform.postiz.com/settings',
-    login: 'confirm',
-    rotate: 'Settings → Agents / Dev → API Key → Rotate Key (old dies at once).',
-    mode: 'old-dies',
   },
 
   /* ── Source control & CI ──────────────────────────────────────────── */
@@ -528,6 +529,8 @@ export const NOT_SECRET_VARS: Record<string, string> = {
 
 /** Vars removed from the platform — listed so nobody re-adds them by accident. */
 export const RETIRED_VARS: Record<string, string> = {
+  POSTIZ_API_KEY: 'Postiz replaced by HubSpot Social publishing (Dec 2026). Delete from Railway, and cancel the Postiz subscription.',
+  POSTIZ_API_URL: 'Postiz replaced by HubSpot Social publishing (Dec 2026). Delete from Railway.',
   SUPER_ADMIN_PASSWORD: 'Password sign-in removed 22 Oct 2026 — Microsoft SSO only. Delete from Railway.',
   STAFF_DEFAULT_PASSWORD: 'Password sign-in removed 22 Oct 2026. Delete from Railway.',
   APOLLO_API_KEY: 'Lead enrichment / Smart Data module removed 22 Oct 2026. Delete from Railway.',

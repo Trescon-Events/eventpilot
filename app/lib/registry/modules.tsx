@@ -1455,7 +1455,7 @@ export function getModuleRegistry(): ModuleDef[] {
     },
     {
       key: 'admin-event-integrations', label: 'Integrations',
-      description: 'KonfHub, HubSpot Forms, Postiz, and Client Approval Contacts config for this event.',
+      description: 'KonfHub, HubSpot Forms, social channels, and Client Approval Contacts config for this event.',
       icon: I.gear, color: '#009C89',
       href: ctx => `/admin/events/${ctx.eventId}/integrations`,
       needsEvent: true,

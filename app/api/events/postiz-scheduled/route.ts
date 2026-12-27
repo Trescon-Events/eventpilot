@@ -1,70 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/app/lib/supabase'
-import { listPostizPostsInRange } from '@/app/lib/postiz'
+import { getSession } from '@/app/lib/access/session'
+import { listPosts } from '@/app/lib/hubspot/social/publisher'
+import { NETWORK_IDENTIFIER } from '@/app/lib/events/social-publish'
 
 /* GET /api/events/postiz-scheduled?event_id=X&channel_ids=id1,id2
-   "What else is already scheduled on these channels" (2026-08-27, per
-   Madhu — a real producer-flagged need: avoid clashing with other posts
-   when picking a time to schedule a new one). Read-only, no write path.
-
-   Window is fixed at "now minus 14 days through +90 days" rather than
-   centered on whatever date the producer has typed so far — a
-   datetime-local input has no default value, so there's nothing to center
-   on until they've already picked something, and showing the fuller
-   landscape up front is more useful for actually choosing a good time
-   than only reacting after a pick.
-
-   Fixed 2026-08-28 (real bug, caught live): the start bound used to be
-   exactly "now" — a post published earlier THIS SAME morning already has
-   a publishDate before "now" by the time this loads, so Postiz's own
-   date-range filter silently excluded it even though the week-calendar's
-   own Today column should show it (confirmed live: Postiz's own calendar
-   showed the post, EventPilot's didn't). The 14-day lookback comfortably
-   covers "this week, including earlier today" and one page-back on the
-   calendar's prev-week button, without turning this into an unbounded
-   historical query. Channel filtering happens client-side against
-   `integration.id`, since Postiz's own GET /posts has no per-channel
-   filter param (only date range + `customer`, confirmed against their
-   public docs). */
+   "What else is already scheduled on these channels" — read-only, so a producer can avoid clashing with other posts when picking a time.
+   (Name kept so the screens did not change — it now reads the HubSpot social calendar, with the signed-in person's HubSpot sign-in.)
+   Window: now minus 14 days through +90 days, so "this week, including earlier today" and a page back are covered. */
 export async function GET(req: NextRequest) {
-  const eventId = req.nextUrl.searchParams.get('event_id')
   const channelIdsParam = req.nextUrl.searchParams.get('channel_ids')
-  if (!eventId || !channelIdsParam) return NextResponse.json({ error: 'event_id and channel_ids required' }, { status: 400 })
-  const channelIds = new Set(channelIdsParam.split(',').map(s => s.trim()).filter(Boolean))
-  if (channelIds.size === 0) return NextResponse.json({ posts: [] })
+  if (!req.nextUrl.searchParams.get('event_id') || !channelIdsParam) return NextResponse.json({ error: 'event_id and channel_ids required' }, { status: 400 })
+  const channelIds = [...new Set(channelIdsParam.split(',').map(s => s.trim()).filter(Boolean))]
+  if (channelIds.length === 0) return NextResponse.json({ posts: [] })
+  const session = getSession(req)
+  if (!session?.sid || session.sid === 'super-admin') return NextResponse.json({ posts: [], error: 'Sign in with your own account to see other scheduled posts.' })
 
-  const { data: event } = await supabaseAdmin.from('events').select('postiz_profile_key').eq('id', eventId).single()
+  const r = await listPosts(session.sid, {
+    channelIds, startDate: new Date(Date.now() - 14 * 86400_000).toISOString(), endDate: new Date(Date.now() + 90 * 86400_000).toISOString(),
+  })
+  // Best-effort — a HubSpot hiccup (or no connection yet) must not block the scheduling UI; it just means "can't show other posts right now".
+  if (!r.ok) return NextResponse.json({ posts: [], error: r.code === 'not_connected' || r.code === 'needs_reconnect' ? 'Connect HubSpot to see other scheduled posts.' : 'Could not load other scheduled posts right now.', code: r.code })
 
-  const startDate = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString()
-  const endDate = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString()
-
-  let posts
-  try {
-    posts = await listPostizPostsInRange(startDate, endDate, event?.postiz_profile_key || undefined)
-  } catch (e) {
-    // Best-effort — a Postiz hiccup shouldn't block the scheduling UI from
-    // rendering, it just means "can't show other scheduled posts right now."
-    console.error('[postiz-scheduled] listPostizPostsInRange failed:', e)
-    return NextResponse.json({ posts: [], error: 'Could not load other scheduled posts right now.' })
-  }
-
-  const relevant = posts
-    .filter(p => p.integration?.id && channelIds.has(p.integration.id) && p.state !== 'ERROR')
+  const posts = r.posts
+    .filter(p => p.status === 'scheduled' || p.status === 'published' || p.status === 'publishing')
     .map(p => ({
-      id: p.id,
-      channel_id: p.integration!.id,
-      channel_name: p.integration!.name,
-      // 2026-08-28 — the calendar renders a stable per-platform icon/color
-      // instead of an arbitrary index-based color (see PostizCalendar.tsx's
-      // own comment for the bug that caused), which needs the actual
-      // platform type, not just the channel's display name.
-      channel_identifier: p.integration!.providerIdentifier,
-      channel_picture: p.integration!.picture ?? null,
-      state: p.state,
-      publish_date: p.publishDate ?? null,
-      content_preview: (p.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      id: p.guid, channel_id: p.channelId, channel_name: p.channelName,
+      channel_identifier: NETWORK_IDENTIFIER[p.network] ?? p.network.toLowerCase(), channel_picture: null as string | null,
+      state: p.status === 'published' ? 'PUBLISHED' : 'QUEUE', publish_date: p.publishAt,
+      content_preview: (p.content ?? p.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 140),
     }))
     .sort((a, b) => (a.publish_date ?? '').localeCompare(b.publish_date ?? ''))
-
-  return NextResponse.json({ posts: relevant })
+  return NextResponse.json({ posts })
 }

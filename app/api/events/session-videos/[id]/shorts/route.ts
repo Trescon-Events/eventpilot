@@ -86,9 +86,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       }
     }))
     await advancePublications(eventId, id).catch(() => undefined)
-    const [approval, pubs, pc] = await Promise.all([shortsApprovalState(eventId, id), publicationsFor(id), publishChannels(eventId)])
+    const [approval, pubs, pc] = await Promise.all([shortsApprovalState(eventId, id), publicationsFor(id), publishChannels(eventId, a.session.sid)])
     return NextResponse.json({
-      approval, publish: { channels: pc.channels, problems: pc.problems, publications: pubs },
+      approval, publish: { channels: pc.channels, problems: pc.problems, hubspot: pc.hubspot, publications: pubs },
       status: (v.shorts_status as string | null) ?? null, error: (v.shorts_error as string | null) ?? null, not_ready: await readiness(v),
       draft: v.shorts_status === 'teasers' && v.shorts_draft ? v.shorts_draft : null,
       plan_job: planJob ? { status: planJob.status, error: planJob.error, created_at: planJob.created_at, started_at: planJob.started_at ?? null, log: ((planJob.log as Array<{ at: string; line: string }> | null) ?? []).slice(-40) } : null,
@@ -158,7 +158,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       await supabaseAdmin.from('session_videos').update({ shorts_status: count ? 'ready' : null, shorts_error: null, updated_at: now }).eq('id', id)
       return NextResponse.json({ ok: true, stopped_renders: ids.length })
     }
-    if (b.action === 'cancel_publication') { await cancelPublication(eventId, String(b.publication_id ?? '')); return NextResponse.json({ ok: true }) }
+    if (b.action === 'cancel_publication') { await cancelPublication(eventId, String(b.publication_id ?? ''), a.session.sid); return NextResponse.json({ ok: true }) }
     const layer: Layer | null = b.layer === 'internal' || b.layer === 'client' ? b.layer : null
     if (b.action === 'send_round') {
       if (!layer) throw new VideoError('layer required')
@@ -191,7 +191,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return NextResponse.json({ ok: true, short: { ...out, text_findings: checkShortText(String(out?.title ?? ''), (out?.summary as string | null) ?? null, rules) } })
     }
     if (b.action === 'publish') {
-      const r = await publishShort(eventId, id, String(b.short_id ?? ''), { channels: b.channels as PublishInput['channels'], scheduleAt: typeof b.schedule_at === 'string' ? b.schedule_at : null }, (await senderFor(a.session.sid)).name ?? null)
+      const r = await publishShort(eventId, id, String(b.short_id ?? ''), { channels: b.channels as PublishInput['channels'], scheduleAt: typeof b.schedule_at === 'string' ? b.schedule_at : null }, (await senderFor(a.session.sid)).name ?? null, a.session.sid)
       return NextResponse.json({ ok: true, ...r })
     }
     if (b.action === 'export') {

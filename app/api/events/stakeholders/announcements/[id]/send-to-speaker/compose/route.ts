@@ -4,7 +4,7 @@ import { getSession } from '@/app/lib/access/session'
 import { hasEventPermission } from '@/app/lib/access/event-access'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
 import { resolveSenderIdentity } from '@/app/lib/email/sender-identity'
-import { listPostizIntegrations } from '@/app/lib/postiz'
+import { getEventChannels } from '@/app/lib/hubspot/social/event-channels'
 import { formatChannelHandles } from '@/app/lib/announcements/channel-handles'
 
 /* POST /api/events/stakeholders/announcements/[id]/send-to-speaker/compose
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const [{ data: event }, { data: speaker }, { data: template }] = await Promise.all([
-    supabaseAdmin.from('events').select('name, public_name, postiz_profile_key').eq('id', announcement.event_id).single(),
+    supabaseAdmin.from('events').select('name, public_name').eq('id', announcement.event_id).single(),
     supabaseAdmin.from('event_speakers').select('name, public_name, salutation, producer_staff_id').eq('id', announcement.speaker_id).single(),
     supabaseAdmin.from('email_templates').select('*').eq('slug', 'speaker_self_promo_request').eq('is_active', true).single(),
   ])
@@ -45,14 +45,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const sender = await resolveSenderIdentity(session, template, speaker.producer_staff_id)
 
-  // Event channel handles come from the event's connected Postiz channels,
-  // never a per-speaker field (product decision) — a Postiz outage
-  // shouldn't block composing this email, so it degrades to a generic line
-  // instead of failing the whole compose.
+  // Event channel handles come from the event's own chosen social channels (event_hubspot_channels), never a per-speaker
+  // field (product decision) — always accurate to whatever the event posts to, with zero producer upkeep.
   let channelHandles = '(channel list unavailable right now — add manually before sending)'
   try {
-    const integrations = await listPostizIntegrations(event.postiz_profile_key || undefined)
-    channelHandles = formatChannelHandles(integrations)
+    channelHandles = formatChannelHandles(await getEventChannels(announcement.event_id))
   } catch {
     // fall through to the generic line above
   }

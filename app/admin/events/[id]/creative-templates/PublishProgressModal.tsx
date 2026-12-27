@@ -41,6 +41,7 @@ export default function PublishProgressModal({ announcementId, channelIds, posti
   const [results, setResults] = useState<Record<string, ChannelResult>>({})
   const [status, setStatus] = useState<AnnouncementStatus | null>(null)
   const [startError, setStartError] = useState<string | null>(null)
+  const [startErrorCode, setStartErrorCode] = useState<string | null>(null)
   const [timedOut, setTimedOut] = useState(false)
   const pollCount = useRef(0)
   const onDoneRef = useRef(onDone)
@@ -57,6 +58,7 @@ export default function PublishProgressModal({ announcementId, channelIds, posti
     if (unmountedRef.current) return
     if (!res.ok) {
       setStartError(data.error || 'Could not publish this announcement.')
+      setStartErrorCode(data.code ?? null)
       setPhase('settled')
       return
     }
@@ -144,7 +146,11 @@ export default function PublishProgressModal({ announcementId, channelIds, posti
         )}
 
         {startError && (
-          <div style={{ fontSize: '13.5px', color: 'var(--red)', marginTop: '12px', lineHeight: 1.5 }}>{startError}</div>
+          <div style={{ fontSize: '13.5px', color: 'var(--red)', marginTop: '12px', lineHeight: 1.5 }}>{startError}
+            {startErrorCode && ['not_connected', 'needs_reconnect'].includes(startErrorCode) && (
+            <a href={`/api/integrations/hubspot-social/connect?return=${encodeURIComponent(typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search)}`} style={{ display: 'inline-block', marginTop: '8px', fontSize: '13px', fontWeight: 700, color: 'var(--teal)' }}>{startErrorCode === 'needs_reconnect' ? 'Reconnect HubSpot →' : 'Connect HubSpot →'}</a>
+          )}
+          </div>
         )}
 
         {(phase === 'polling' || (phase === 'settled' && !startError)) && (

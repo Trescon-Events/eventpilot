@@ -79,7 +79,8 @@ export default function AnnouncementsTab({
     setPostizChannels(Array.isArray(chData.channels) ? chData.channels : [])
     const evData = await evRes.json().catch(() => null)
     const ev = Array.isArray(evData) ? evData[0] : evData
-    setDefaultChannelIds(ev?.postiz_default_channel_ids ?? [])
+    // The event's own channel list (Integrations → Social channels) is already the restriction; the old Postiz default ids no longer apply.
+    setDefaultChannelIds([])
     setEventName(ev?.name ?? null)
     const stData = await stRes.json().catch(() => [])
     setEventStaff(Array.isArray(stData) ? stData : [])

@@ -96,8 +96,8 @@ export const FEATURE_REGISTRY: FeatureDef[] = [
   },
   {
     key: 'integration-postiz',
-    label: 'Postiz (Social Publishing)',
-    description: 'Schedule and publish stakeholder announcements to social channels via Postiz.',
+    label: 'Social publishing (HubSpot)',
+    description: 'Schedule and publish stakeholder announcements to social channels via HubSpot. (Key kept as integration-postiz so saved settings still apply.)',
     group: 'integrations',
     defaultForNewEvent: () => false,
   },

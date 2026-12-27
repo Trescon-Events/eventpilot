@@ -17,6 +17,8 @@ export const GLOBAL_SECRET_IDS = {
   googleAdsOauthClientId: 'google_ads_oauth_client_id',          // OAuth client in Cloud project dfs-daily-summary (where Google Ads API access is granted)
   googleAdsOauthClientSecret: 'google_ads_oauth_client_secret',
   googleAdsRefreshToken: 'google_ads_refresh_token',            // read-only (adwords scope) grant by digital@tresconglobal.com
+  hubspotSocialClientId: 'hubspot_social_client_id',
+  hubspotSocialClientSecret: 'hubspot_social_client_secret',
 } as const
 
 export async function getGlobalSecret(id: string): Promise<string | null> {

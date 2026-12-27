@@ -90,7 +90,7 @@ export const ACCESS_REGISTRY: AccessModule[] = [
       // allowed. Deliberately admin-only: the approve route checks the platform-admin session, not this key, so it is granted to
       // nobody; it exists so the Access screen documents the rule.
       { key: 'sae.setup.approve',          label: 'Approve an event’s SAE setup (platform admins only — not delegatable)', enforced: true },
-      { key: 'sae.integrations.manage',    label: 'Manage KonfHub/HubSpot/Postiz integration settings for this event', enforced: true },
+      { key: 'sae.integrations.manage',    label: 'Manage KonfHub/HubSpot/social channel integration settings for this event', enforced: true },
       // Agenda Builder (2026-09-15) — the new track/session editor with a
       // real speaker-picker, replacing the old free-text event_agenda tab.
       // Separate key from sae.integrations.manage: that one gates the

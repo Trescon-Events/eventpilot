@@ -1,34 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/app/lib/supabase'
-import { listPostizIntegrations, PostizError } from '@/app/lib/postiz'
+import { getEventChannels } from '@/app/lib/hubspot/social/event-channels'
+import { NETWORK_IDENTIFIER } from '@/app/lib/events/social-publish'
 
 /* GET /api/events/postiz-channels?event_id=X
-   Thin wrapper around listPostizIntegrations — powers both the event
-   settings' "Connected Channels" default-selection UI and the
-   per-announcement channel picker, so neither has to know the Postiz
-   client directly.
-
-   2026-08-16 fix, made against Trescon's real live Postiz workspace: the
-   real /integrations response has no "customer"/group data on it at all —
-   this is a single flat workspace, not Postiz's multi-customer setup — so
-   gating on postiz_profile_key blocked every event from ever seeing its
-   channels (confirmed live: World AI Show Malaysia has no profile key set
-   and returned []). Now calls listPostizIntegrations() unscoped by
-   default and only passes `group` when an event actually has a profile
-   key set, so this still works automatically if/when Trescon's Postiz
-   plan adds real per-customer scoping later. */
+   (Name kept so the announcement screens did not need to change — it now returns the event's HubSpot social channels,
+   chosen on the event's Integrations page.) Same shape the pickers always used: { id, name, identifier, picture, disabled }.
+   Whether the signed-in person may post to each one is checked when they publish. */
 export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get('event_id')
   if (!eventId) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
-
-  const { data: event, error } = await supabaseAdmin.from('events').select('postiz_profile_key').eq('id', eventId).single()
-  if (error || !event) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
-
-  try {
-    const channels = await listPostizIntegrations(event.postiz_profile_key || undefined)
-    return NextResponse.json({ channels })
-  } catch (e) {
-    const message = e instanceof PostizError ? e.message : 'Failed to fetch Postiz channels'
-    return NextResponse.json({ error: message }, { status: 502 })
-  }
+  const chans = await getEventChannels(eventId)
+  return NextResponse.json({
+    channels: chans.map(c => ({ id: c.id, name: c.name, identifier: NETWORK_IDENTIFIER[c.network] ?? c.network.toLowerCase(), picture: null, disabled: false, profile: c.handle || null })),
+  })
 }

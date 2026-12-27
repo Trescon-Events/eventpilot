@@ -2,26 +2,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { systemFrom } from '@/app/lib/email/system-mail'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { listPostizPostsInRange, type PostizPostSummary } from '@/app/lib/postiz'
-import { resolveChannelResults, buildPlatformLinksHtml } from '@/app/lib/events/postiz-publish'
+import { refreshResults, buildPlatformLinksHtml, type ChannelResult } from '@/app/lib/events/social-publish'
 
 /* GET /api/cron/announcements/sync-status
-   cron-job.org, every 15 minutes, Authorization: Bearer CRON_SECRET.
-   For every 'scheduled' announcement past its scheduled_for, checks Postiz
-   and marks published/failed. Matches this repo's existing cron auth
-   convention (see app/api/cron/content-analytics/route.ts).
+   GitHub Actions / cron, every 15 minutes, Authorization: Bearer CRON_SECRET.
+   For every 'scheduled' announcement past its scheduled_for, reads its posts back from HubSpot and marks published/failed.
+   Matches this repo's existing cron auth convention (see app/api/cron/content-analytics/route.ts).
 
-   2026-08-16 rewrite: the real Postiz public API has no per-post status
-   lookup, only GET /posts?from=&to= (a date-range LIST) — and a 30
-   requests/hour rate limit, which the original one-call-per-due-row design
-   would blow through with more than a few posts in flight. Batches instead:
-   one listPostizPostsInRange call per EVENT per run (grouped by
-   postiz_profile_key), covering every due announcement for that event in
-   a single request. A post can target several channels at once (see
-   publish_results, keyed by Postiz integration id) — the announcement only
-   flips to a terminal status once every one of its channels has resolved
-   (no channel still 'QUEUE'), matching the real multi-channel shape rather
-   than the old single-postiz_post_id assumption. */
+   HubSpot posts AS a person, so each announcement is read with the HubSpot sign-in of whoever scheduled it (scheduled_by). If that
+   person's sign-in has lapsed the row simply stays 'scheduled' (counted as `skipped` in the response) until they reconnect HubSpot — the live status check or their next visit then resolves it. A post can
+   target several channels at once (see publish_results, keyed by HubSpot channel id) — the announcement only flips to a terminal
+   status once every one of its channels has resolved (no channel still 'QUEUE'). */
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization')
   const cronSecret = process.env.CRON_SECRET
@@ -31,7 +22,7 @@ export async function GET(req: NextRequest) {
 
   const { data: due, error } = await supabaseAdmin
     .from('stakeholder_announcements')
-    .select('id, scheduled_for, publish_results, speaker_id, partner_id, event:event_id(id, name, postiz_profile_key), creator:created_by(email), scheduler:scheduled_by(email)')
+    .select('id, scheduled_for, scheduled_by, publish_results, speaker_id, partner_id, event:event_id(id, name), creator:created_by(email), scheduler:scheduled_by(email)')
     .eq('status', 'scheduled')
     .lte('scheduled_for', new Date().toISOString())
     .not('publish_results', 'is', null)
@@ -39,76 +30,40 @@ export async function GET(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!due || due.length === 0) return NextResponse.json({ checked: 0, published: 0, failed: 0 })
 
-  // Group due rows by event so each event's Postiz workspace is queried
-  // exactly once this run, regardless of how many announcements are due.
-  const byEvent = new Map<string, { profileKey: string; id: string; name: string; rows: typeof due }>()
-  for (const row of due) {
-    const event = Array.isArray(row.event) ? row.event[0] : row.event
-    if (!event?.postiz_profile_key) continue
-    const bucket = byEvent.get(event.postiz_profile_key) ?? { profileKey: event.postiz_profile_key, id: event.id, name: event.name, rows: [] as typeof due }
-    bucket.rows.push(row)
-    byEvent.set(event.postiz_profile_key, bucket)
-  }
-
   let publishedCount = 0
   let failedCount = 0
+  let skipped = 0
 
-  for (const { profileKey, id: eventId, name, rows } of byEvent.values()) {
-    const earliestScheduled = rows.reduce((min, r) => (r.scheduled_for! < min ? r.scheduled_for! : min), rows[0].scheduled_for!)
-    // 5-minute lookback buffer past earliestScheduled (2026-09-21, real bug
-    // found live — a Postiz post's actual publishDate can land a few
-    // seconds BEFORE the scheduled_for we requested, e.g. an immediate
-    // "Post Now" stamps scheduled_for at the moment schedulePostizPost was
-    // called but Postiz's own publishDate rounds to the second/minute
-    // slightly earlier. Postiz's date-range filter excludes anything
-    // before startDate, so without this buffer a post landing even 1
-    // second early NEVER appears in this query, ever, on any future run —
-    // the row is stuck in 'scheduled' permanently, confirmed live
-    // (AI InfraNext Indonesia 2026, announcement c2bec2ce...) by querying
-    // Postiz directly with and without this exact buffer. Matches the
-    // buffer checkAnnouncementPublishStatus already had — this cron just
-    // never got it applied when that fix was made.
-    const rangeStart = new Date(new Date(earliestScheduled).getTime() - 5 * 60 * 1000).toISOString()
-    let posts: PostizPostSummary[]
-    try {
-      posts = await listPostizPostsInRange(rangeStart, new Date().toISOString(), profileKey)
-    } catch (e) {
-      console.error(`Postiz posts list failed for event "${name}":`, e)
+  for (const row of due) {
+    const event = Array.isArray(row.event) ? row.event[0] : row.event
+    const results = (row.publish_results ?? {}) as Record<string, ChannelResult>
+    if (!event || Object.keys(results).length === 0) continue
+    if (!row.scheduled_by) { skipped++; continue }   // nobody to read it with — an older row; leave it for a person to open
+    // Rows scheduled through Postiz (before the HubSpot move) hold Postiz ids (uuids); HubSpot post ids are numeric — leave the old ones alone.
+    if (Object.values(results).some(r => !/^\d+$/.test(String(r.postId)))) { skipped++; continue }
+
+    const res = await refreshResults(row.scheduled_by as string, results)
+    if ('error' in res && res.error) { skipped++; continue }   // sign-in lapsed / HubSpot unreachable — stays 'scheduled'
+    const { updatedResults, anyQueue, anyError } = res as { updatedResults: Record<string, ChannelResult>; anyQueue: boolean; anyError: boolean }
+
+    if (anyQueue) {
+      // Still in flight on at least one channel — leave as 'scheduled', just refresh the per-channel state detail for the UI.
+      await supabaseAdmin.from('stakeholder_announcements').update({ publish_results: updatedResults, updated_at: new Date().toISOString() }).eq('id', row.id)
       continue
     }
-    for (const row of rows) {
-      const results = (row.publish_results ?? {}) as Record<string, { success: boolean; postId: string; state?: string; url?: string }>
-      const channelIds = Object.keys(results)
-      if (channelIds.length === 0) continue
 
-      const { updatedResults, anyQueue, anyError } = resolveChannelResults(results, posts)
-
-      if (anyQueue) {
-        // Still in flight on at least one channel — leave as 'scheduled',
-        // just refresh the per-channel state detail for the UI.
-        await supabaseAdmin.from('stakeholder_announcements').update({ publish_results: updatedResults, updated_at: new Date().toISOString() }).eq('id', row.id)
-        continue
-      }
-
-      if (anyError) {
-        await supabaseAdmin
-          .from('stakeholder_announcements')
-          .update({ status: 'failed', publish_results: updatedResults, updated_at: new Date().toISOString() })
-          .eq('id', row.id)
-        failedCount++
-        await notifyMMOfFailure(row, { id: eventId, name }).catch(e => console.error('Failure notification failed:', e))
-      } else {
-        await supabaseAdmin
-          .from('stakeholder_announcements')
-          .update({ status: 'published', published_at: new Date().toISOString(), publish_results: updatedResults, updated_at: new Date().toISOString() })
-          .eq('id', row.id)
-        publishedCount++
-        await notifySchedulerOfPublish(row, { id: eventId, name }, updatedResults, profileKey).catch(e => console.error('Publish notification failed:', e))
-      }
+    if (anyError) {
+      await supabaseAdmin.from('stakeholder_announcements').update({ status: 'failed', publish_results: updatedResults, updated_at: new Date().toISOString() }).eq('id', row.id)
+      failedCount++
+      await notifyMMOfFailure(row, { id: event.id, name: event.name }).catch(e => console.error('Failure notification failed:', e))
+    } else {
+      await supabaseAdmin.from('stakeholder_announcements').update({ status: 'published', published_at: new Date().toISOString(), publish_results: updatedResults, updated_at: new Date().toISOString() }).eq('id', row.id)
+      publishedCount++
+      await notifySchedulerOfPublish(row, { id: event.id, name: event.name }, updatedResults).catch(e => console.error('Publish notification failed:', e))
     }
   }
 
-  return NextResponse.json({ checked: due.length, published: publishedCount, failed: failedCount })
+  return NextResponse.json({ checked: due.length, published: publishedCount, failed: failedCount, skipped })
 }
 
 type DueRow = {
@@ -133,7 +88,6 @@ type EventInfo = { id: string; name: string }
 async function notifySchedulerOfPublish(
   row: DueRow, event: EventInfo,
   publishResults: Record<string, { success: boolean; postId: string; state?: string; url?: string }>,
-  profileKey: string,
 ) {
   if (!process.env.RESEND_API_KEY) return
   const scheduler = Array.isArray(row.scheduler) ? row.scheduler[0] : row.scheduler
@@ -153,7 +107,7 @@ async function notifySchedulerOfPublish(
   // start tagging companies/people on it. buildPlatformLinksHtml is the
   // same helper the notify-internal/notify-external templates already
   // use for exactly this list, just never wired into THIS email before.
-  const platformLinksHtml = await buildPlatformLinksHtml(publishResults, profileKey).catch(() => '')
+  const platformLinksHtml = await buildPlatformLinksHtml(publishResults, event.id).catch(() => '')
 
   await resend.emails.send({
     from,
@@ -184,7 +138,7 @@ async function notifyMMOfFailure(row: DueRow, event: EventInfo) {
     subject: `Publish failed: announcement for ${event.name}`,
     /* eslint-disable no-restricted-syntax -- email HTML; clients can't render CSS custom properties, literal colors required (matches app/api/content/posts/[id]/approve/route.ts's existing convention) */
     html: `<p style="font-family:sans-serif;font-size:14px;color:#2D3E50">
-             Postiz reported a publishing failure for an announcement scheduled for ${event.name}. Please check the post and try again.
+             HubSpot reported a publishing failure for an announcement scheduled for ${event.name}. Please check the post and try again.
            </p>
            <p><a href="${siteUrl}/admin/events/${event.id}/creative-templates" style="color:#00695C">Review in EventPilot →</a></p>`,
     /* eslint-enable no-restricted-syntax */

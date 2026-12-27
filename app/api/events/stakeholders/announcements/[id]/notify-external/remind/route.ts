@@ -5,7 +5,7 @@ import { hasEventPermission } from '@/app/lib/access/event-access'
 import { sendMaybeSpeakerThreadMail } from '@/app/lib/email/speaker-thread'
 import { resolveSenderIdentity, getSpeakerProducerId } from '@/app/lib/email/sender-identity'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
-import { buildPlatformLinksHtml } from '@/app/lib/events/postiz-publish'
+import { buildPlatformLinksHtml } from '@/app/lib/events/social-publish'
 
 /* POST /api/events/stakeholders/announcements/[id]/notify-external/remind
    Body (optional): { template_id?, recipient_email?, cc_emails?, subject?,
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const ccEmailsOverride = body?.cc_emails?.map(e => e.trim()).filter(Boolean)
 
   const { data: announcement } = await supabaseAdmin.from('stakeholder_announcements')
-    .select('*, event:event_id(name, public_name, postiz_profile_key)')
+    .select('*, event:event_id(name, public_name)')
     .eq('id', id).single()
   if (!announcement) return NextResponse.json({ error: 'Announcement not found' }, { status: 404 })
 
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const { data: partner } = await supabaseAdmin.from('event_sponsors').select('name').eq('id', announcement.partner_id).single()
       stakeholderName = partner?.name || ''
     }
-    const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, event?.postiz_profile_key || undefined)
+    const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, announcement.event_id)
     const rendered = renderEmailTemplate(template, {
       recipient_name: announcement.external_notification_recipient_name || '',
       stakeholder_name: stakeholderName,

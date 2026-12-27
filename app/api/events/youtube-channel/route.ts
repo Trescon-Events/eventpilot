@@ -4,6 +4,7 @@ import { getSession } from '@/app/lib/access/session'
 import { hasEventPermission } from '@/app/lib/access/event-access'
 import { createPlaylist, listPlaylists, tokenFor } from '@/app/lib/session-videos/youtube'
 import { setChannel } from '@/app/lib/session-videos/playlists'
+import { getShortsSettings, cleanShortsSettings } from '@/app/lib/session-videos/shorts-youtube-settings'
 
 /* GET  /api/events/youtube-channel?event_id=X — the event's chosen channel + the connected channels it can choose from + that channel's playlists.
    PUT  /api/events/youtube-channel?event_id=X { connection_id | null } — choose / clear (changing it clears the event's playlist choices).
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
     try { playlists = await listPlaylists(await tokenFor(sel.connection_id as string)) } catch (e) { playlistsError = e instanceof Error ? e.message : 'Could not read the channel’s playlists.' }
   }
   return NextResponse.json({ connectionId: sel?.connection_id ?? null, defaultPrivacy: sel?.default_privacy ?? 'private', connections: conns ?? [],
-    defaultPlaylistId: sel?.default_playlist_id ?? null, defaultPlaylistTitle: sel?.default_playlist_title ?? null, playlists, playlistsError })
+    defaultPlaylistId: sel?.default_playlist_id ?? null, defaultPlaylistTitle: sel?.default_playlist_title ?? null, playlists, playlistsError, shortsSettings: await getShortsSettings(eventId) })
 }
 
 export async function PUT(req: NextRequest) {
@@ -39,8 +40,15 @@ export async function PUT(req: NextRequest) {
   if (!eventId) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
   const session = await allowed(req, eventId)
   if (!session) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
-  const body = await req.json().catch(() => null) as { connection_id?: string | null } | null
+  const body = await req.json().catch(() => null) as { connection_id?: string | null; shorts_settings?: unknown } | null
   if (!body) return NextResponse.json({ error: 'body required' }, { status: 400 })
+  if (body.shorts_settings !== undefined) {
+    const { data: sel } = await supabaseAdmin.from('event_youtube_channel').select('connection_id').eq('event_id', eventId).maybeSingle()
+    if (!sel?.connection_id) return NextResponse.json({ error: 'Choose and save the channel first.' }, { status: 409 })
+    const { error } = await supabaseAdmin.from('event_youtube_channel').update({ shorts_settings: cleanShortsSettings(body.shorts_settings), updated_by: session.sid, updated_at: new Date().toISOString() }).eq('event_id', eventId)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
   try { await setChannel(eventId, body.connection_id || null, session.sid ?? null) } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 500 }) }
   return NextResponse.json({ connectionId: body.connection_id || null })
 }

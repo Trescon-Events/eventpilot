@@ -4,7 +4,7 @@ import { getSession } from '@/app/lib/access/session'
 import { hasEventPermission } from '@/app/lib/access/event-access'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
 import { resolveSenderIdentity, getSpeakerProducerId } from '@/app/lib/email/sender-identity'
-import { buildPlatformLinksHtml } from '@/app/lib/events/postiz-publish'
+import { buildPlatformLinksHtml } from '@/app/lib/events/social-publish'
 
 /* POST /api/events/stakeholders/announcements/[id]/notify-external/compose
    Body: { recipient_name, recipient_email, cc_emails?: string[] }
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { data: announcement } = await supabaseAdmin.from('stakeholder_announcements')
-    .select('*, event:event_id(name, public_name, postiz_profile_key)')
+    .select('*, event:event_id(name, public_name)')
     .eq('id', id).single()
   if (!announcement) return NextResponse.json({ error: 'Announcement not found' }, { status: 404 })
 
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const sender = await resolveSenderIdentity(session, template, await getSpeakerProducerId(announcement.speaker_id))
-  const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, event?.postiz_profile_key || undefined)
+  const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, announcement.event_id)
 
   const { subject, html } = renderEmailTemplate(template, {
     recipient_name: body.recipient_name,

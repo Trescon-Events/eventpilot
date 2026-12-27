@@ -5,7 +5,7 @@ import { hasEventPermission } from '@/app/lib/access/event-access'
 import { sendGraphMail } from '@/app/lib/email/graph-mail'
 import { resolveSenderIdentity, getSpeakerProducerId } from '@/app/lib/email/sender-identity'
 import { renderEmailTemplate } from '@/app/lib/email/render-template'
-import { buildPlatformLinksHtml } from '@/app/lib/events/postiz-publish'
+import { buildPlatformLinksHtml } from '@/app/lib/events/social-publish'
 
 /* POST /api/events/stakeholders/announcements/[id]/notify-internal
    No body — the entire event staff roster gets it, no picking (per
@@ -19,7 +19,7 @@ import { buildPlatformLinksHtml } from '@/app/lib/events/postiz-publish'
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const { data: announcement } = await supabaseAdmin.from('stakeholder_announcements')
-    .select('*, event:event_id(name, public_name, postiz_profile_key)')
+    .select('*, event:event_id(name, public_name)')
     .eq('id', id).single()
   if (!announcement) return NextResponse.json({ error: 'Announcement not found' }, { status: 404 })
 
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!template) return NextResponse.json({ error: '"Publish Notification — Internal" template not found' }, { status: 404 })
 
   const sender = await resolveSenderIdentity(session, template, await getSpeakerProducerId(announcement.speaker_id))
-  const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, event?.postiz_profile_key || undefined)
+  const platformLinks = await buildPlatformLinksHtml(announcement.publish_results, announcement.event_id)
 
   const { subject, html } = renderEmailTemplate(template, {
     stakeholder_name: stakeholderName,

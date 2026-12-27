@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { hasEventPermission } from '@/app/lib/access/event-access'
-import { PostizError } from '@/app/lib/postiz'
-import { PublishValidationError } from '@/app/lib/events/postiz-publish'
-import { rescheduleAnnouncement } from '@/app/lib/events/postiz-unschedule'
+import { PublishValidationError } from '@/app/lib/events/social-publish'
+import { rescheduleAnnouncement } from '@/app/lib/events/social-unschedule'
 
 /* POST /api/events/stakeholders/announcements/[id]/reschedule   Body: { scheduled_for: ISO datetime }
    Moves a still-future scheduled post to a new time on the same channels (cancel, then schedule again — Postiz can't
@@ -22,6 +21,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json(await rescheduleAnnouncement(id, body.scheduled_for, session?.sid))
   } catch (e) {
     if (e instanceof PublishValidationError) return NextResponse.json({ error: e.message }, { status: e.status })
-    return NextResponse.json({ error: e instanceof PostizError ? e.message : 'Could not reschedule.' }, { status: 502 })
+    return NextResponse.json({ error: 'Could not reschedule.' }, { status: 502 })
   }
 }

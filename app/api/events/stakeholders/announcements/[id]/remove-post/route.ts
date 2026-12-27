@@ -4,7 +4,7 @@ import { systemFrom } from '@/app/lib/email/system-mail'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { hasEventPermission } from '@/app/lib/access/event-access'
-import { deletePostizPost, PostizError } from '@/app/lib/postiz'
+import { cancelPost } from '@/app/lib/hubspot/social/publisher'
 
 type ChannelResult = { success: boolean; postId: string; state?: string; url?: string }
 
@@ -60,29 +60,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const results = (announcement.publish_results ?? {}) as Record<string, ChannelResult>
   const postIds = Object.values(results).map(r => r.postId).filter(Boolean)
-  if (postIds.length === 0) return NextResponse.json({ error: 'No Postiz post id on file for this announcement.' }, { status: 422 })
+  if (postIds.length === 0) return NextResponse.json({ error: 'No HubSpot post id on file for this announcement.' }, { status: 422 })
 
-  // Try each channel's postId — the first success removes the whole
-  // group (see deletePostizPost's own comment), so this loop is a
-  // fallback for the rare case a post predates the `group` field, not
-  // the expected path. Only fail the whole request if every attempt
-  // fails; an already-deleted group 404ing on a later attempt is
-  // expected, not an error worth surfacing.
-  let deleted = false
-  const errors: string[] = []
-  for (const postId of postIds) {
-    try {
-      await deletePostizPost(postId)
-      deleted = true
-      break
-    } catch (e) {
-      errors.push(e instanceof PostizError ? e.message : String(e))
-    }
-  }
-  if (!deleted) {
-    return NextResponse.json({ error: `Could not remove the post from Postiz: ${errors[0] ?? 'unknown error'}` }, { status: 502 })
-  }
-
+  // A published post cannot be taken back through HubSpot (or any API) — and HubSpot has no delete. Nothing is called on HubSpot
+  // here: this only clears EventPilot's own record so the announcement can be posted again. (A still-scheduled post is changed
+  // with Cancel schedule, not this.)
   const { data: updated, error: updateErr } = await supabaseAdmin
     .from('stakeholder_announcements')
     .update({
@@ -92,7 +74,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .eq('id', id)
     .select()
     .single()
-  if (updateErr || !updated) return NextResponse.json({ error: updateErr?.message ?? 'Removed from Postiz, but could not reset the announcement record.' }, { status: 500 })
+  if (updateErr || !updated) return NextResponse.json({ error: updateErr?.message ?? 'Could not reset the announcement record.' }, { status: 500 })
 
   await notifyOfRemoval(session?.sid, announcement.event_id, updated).catch(e => console.error('Remove-post notification failed:', e))
 
@@ -121,7 +103,7 @@ async function notifyOfRemoval(sid: string | undefined, eventId: string, announc
     subject: `Cleared: your announcement for ${event?.name ?? 'this event'} is ready to post again`,
     /* eslint-disable no-restricted-syntax -- email HTML; clients can't render CSS custom properties, literal colors required (matches this codebase's other cron/system notification emails) */
     html: `<p style="font-family:sans-serif;font-size:14px;color:#2D3E50">
-             The post you cleared for ${event?.name ?? 'this event'} has been removed from Postiz and this announcement is ready to publish again — no approval steps to redo.
+             The post you cleared for ${event?.name ?? 'this event'} has been cleared in EventPilot and this announcement is ready to publish again — no approval steps to redo.
            </p>
            <p style="font-family:sans-serif;font-size:13px;color:#8A94A3">Note: this does not remove the original post from the platform it was published to — if you need it actually taken down, delete it there directly.</p>
            <p><a href="${pageUrl}" style="color:#00695C">Open it in EventPilot →</a> to post a fresh one.</p>`,

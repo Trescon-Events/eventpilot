@@ -24,6 +24,7 @@ type Props = {
 export default function ScheduleConfirmModal({ announcementId, channelIds, postizChannels, scheduledForIso, scheduledForLabel, onClose, onDone }: Props) {
   const [phase, setPhase] = useState<'confirm' | 'sending' | 'done' | 'error'>('confirm')
   const [error, setError] = useState<string | null>(null)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
 
   async function confirm() {
     setPhase('sending')
@@ -34,6 +35,7 @@ export default function ScheduleConfirmModal({ announcementId, channelIds, posti
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       setError(data.error || 'Could not schedule this announcement.')
+      setErrorCode(data.code ?? null)
       setPhase('error')
       return
     }
@@ -69,7 +71,11 @@ export default function ScheduleConfirmModal({ announcementId, channelIds, posti
         )}
 
         {phase === 'error' && (
-          <div style={{ fontSize: '13.5px', color: 'var(--red)', marginTop: '12px', lineHeight: 1.5 }}>{error}</div>
+          <div style={{ fontSize: '13.5px', color: 'var(--red)', marginTop: '12px', lineHeight: 1.5 }}>{error}
+            {errorCode && ['not_connected', 'needs_reconnect'].includes(errorCode) && (
+            <a href={`/api/integrations/hubspot-social/connect?return=${encodeURIComponent(typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search)}`} style={{ display: 'inline-block', marginTop: '8px', fontSize: '13px', fontWeight: 700, color: 'var(--teal)' }}>{errorCode === 'needs_reconnect' ? 'Reconnect HubSpot →' : 'Connect HubSpot →'}</a>
+          )}
+          </div>
         )}
 
         {phase === 'done' && (

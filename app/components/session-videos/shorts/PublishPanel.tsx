@@ -4,13 +4,14 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/app/components/ui'
 import { defaultCaption, PLATFORM_LABEL, youtubeTitle, type PubStatus } from '@/app/lib/session-videos/shorts-publish-logic'
 
-/* Publish an approved clip (HD 9:16) to the event's channels: Instagram, LinkedIn, X (via Postiz) and YouTube. Manual: pick channels, edit the
+/* Publish an approved clip (HD 9:16) to the event's channels (Instagram, LinkedIn, X, YouTube…) through HubSpot Social, as the person who presses Publish. Manual: pick channels, edit the
    text, post now or schedule (in the event's clock). Nothing goes out without the button. */
 
 export type PublishData = {
-  channels: Array<{ key: string; kind: 'postiz' | 'youtube'; id: string; platform: string; label: string; name: string }>
+  channels: Array<{ key: string; kind: 'postiz' | 'youtube' | 'hubspot'; id: string; platform: string; label: string; name: string }>
   problems: string[]
-  publications: Record<string, Array<{ id: string; short_id: string; channel_kind: 'postiz' | 'youtube'; channel_id: string; platform: string; channel_name: string | null; format: '9x16' | '16x9'; status: PubStatus; scheduled_for: string | null; url: string | null; error: string | null; caption: string }>>
+  hubspot?: { code: string; message: string } | null   // this person's HubSpot sign-in is missing / expired / not set up
+  publications: Record<string, Array<{ id: string; short_id: string; channel_kind: 'postiz' | 'youtube' | 'hubspot'; channel_id: string; platform: string; channel_name: string | null; format: '9x16' | '16x9'; status: PubStatus; scheduled_for: string | null; url: string | null; error: string | null; yt_settings_note?: string | null; caption: string }>>
 }
 const STATUS: Record<PubStatus, string> = { preparing: 'Getting the HD file ready…', queued: 'Sending…', scheduled: 'Scheduled', published: 'Posted', failed: 'Failed', cancelled: 'Cancelled' }
 const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 700, letterSpacing: 0.4, color: 'var(--ink3)' }
@@ -37,7 +38,7 @@ export default function PublishPanel({ shortId, title, summary, approved, hd, da
   async function go() {
     setBusy(true)
     try {
-      const r = await api({ action: 'publish', short_id: shortId, schedule_at: when || null, channels: picked.map(c => ({ kind: c.kind, id: c.id, caption: textOf(c), format: fmtOf(c.key), title: c.kind === 'youtube' ? (yt ?? youtubeTitle(title)) : undefined })) })
+      const r = await api({ action: 'publish', short_id: shortId, schedule_at: when || null, channels: picked.map(c => ({ kind: c.kind, id: c.id, caption: textOf(c), format: fmtOf(c.key), title: c.platform === 'youtube' ? (yt ?? youtubeTitle(title)) : undefined })) })
       onMsg(`${when ? 'Scheduled' : 'Sending'} to ${r.created as number} channel${r.created === 1 ? '' : 's'}.`, true)
       await onChanged()
     } catch (e) { onMsg(e instanceof Error ? e.message : 'Could not publish.', false) } finally { setBusy(false) }
@@ -49,6 +50,12 @@ export default function PublishPanel({ shortId, title, summary, approved, hd, da
       <div style={lbl}>PUBLISH — HD clip with captions; pick vertical or wide per channel</div>
       {!approved && <div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>Publishing opens when this clip is approved (internal and client, or marked Not required). Any change after approval needs approval again.</div>}
       {data.problems.map((p, i) => <div key={i} style={{ fontSize: 12, color: 'var(--red)' }}>{p}</div>)}
+      {data.hubspot && approved && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5, color: 'var(--ink2)', background: 'var(--surface)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '8px 10px' }}>
+          <span style={{ flex: '1 1 240px' }}>{data.hubspot.code === 'client_not_configured' ? 'HubSpot publishing has not been set up yet — ask an admin to finish it in Global Integrations.' : data.hubspot.code === 'needs_reconnect' ? 'Your HubSpot sign-in has expired. Reconnect to publish — posts go out under your name.' : 'Connect your HubSpot account to publish — posts go out under your name, and appear in the team’s HubSpot social calendar.'}</span>
+          {data.hubspot.code !== 'client_not_configured' && <a href={`/api/integrations/hubspot-social/connect?return=${encodeURIComponent(typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search)}`}><Button variant="teal">{data.hubspot.code === 'needs_reconnect' ? 'Reconnect HubSpot' : 'Connect HubSpot'}</Button></a>}
+        </div>
+      )}
 
       {pubs.length > 0 && (
         <div style={{ display: 'grid', gap: 4 }}>
@@ -59,6 +66,7 @@ export default function PublishPanel({ shortId, title, summary, approved, hd, da
               {p.url && <a href={p.url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Open ↗</a>}
               {(p.status === 'preparing' || p.status === 'queued' || p.status === 'scheduled') && <button type="button" onClick={() => void cancel(p.id)} style={{ background: 'none', border: 'none', color: 'var(--ink3)', cursor: 'pointer', textDecoration: 'underline', fontSize: 12 }}>Cancel</button>}
               {p.error && <span style={{ flexBasis: '100%', color: 'var(--red)', fontSize: 12 }}>{p.error}</span>}
+              {p.yt_settings_note && <span style={{ flexBasis: '100%', color: 'var(--amber)', fontSize: 12 }}>{p.yt_settings_note}</span>}
             </div>
           ))}
         </div>
@@ -77,9 +85,9 @@ export default function PublishPanel({ shortId, title, summary, approved, hd, da
               </label>
               {on(c.key) && (
                 <>
-                  {c.kind === 'youtube' && <input value={yt ?? youtubeTitle(title)} maxLength={100} onChange={e => setYt(e.target.value)} aria-label="YouTube title" style={{ ...field, resize: undefined }} />}
-                  <textarea rows={c.platform === 'x' ? 3 : 4} value={textOf(c)} onChange={e => setTexts(t => ({ ...t, [c.key]: e.target.value }))} aria-label={`${c.label} text`} style={field} />
-                  {c.platform === 'x' && <div style={{ fontSize: 11.5, color: textOf(c).length > 280 ? 'var(--red)' : 'var(--ink4)' }}>{textOf(c).length}/280</div>}
+                  {c.platform === 'youtube' && <input value={yt ?? youtubeTitle(title)} maxLength={100} onChange={e => setYt(e.target.value)} aria-label="YouTube title" style={{ ...field, resize: undefined }} />}
+                  <textarea rows={c.platform === 'twitter' ? 3 : 4} value={textOf(c)} onChange={e => setTexts(t => ({ ...t, [c.key]: e.target.value }))} aria-label={`${c.label} text`} style={field} />
+                  {c.platform === 'twitter' && <div style={{ fontSize: 11.5, color: textOf(c).length > 280 ? 'var(--red)' : 'var(--ink4)' }}>{textOf(c).length}/280</div>}
                 </>
               )}
             </div>

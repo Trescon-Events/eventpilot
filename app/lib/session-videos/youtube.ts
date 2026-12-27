@@ -177,6 +177,23 @@ export async function deleteVideo(token: string, ytVideoId: string): Promise<voi
   await yt(token, `/videos?id=${encodeURIComponent(ytVideoId)}`, { method: 'DELETE' })
 }
 
+// ── Shorts: settings applied after HubSpot has published the video ─────────────────────────────────────────────────────────────────────────────────
+
+export type LiveVideo = { snippet: Record<string, unknown>; status: Record<string, unknown> }
+/** The video's current snippet + status, or null when it is not on this channel (or not there yet). */
+export async function getVideo(token: string, ytVideoId: string): Promise<LiveVideo | null> {
+  const j = await yt<{ items?: Array<{ snippet?: Record<string, unknown>; status?: Record<string, unknown> }> }>(token, `/videos?part=snippet,status&id=${encodeURIComponent(ytVideoId)}`)
+  const v = j.items?.[0]
+  return v?.snippet && v.status ? { snippet: v.snippet, status: v.status } : null
+}
+/** Writes a video's snippet and status. Both are replaced whole by YouTube, so the caller passes the current values with its changes merged in. */
+export async function putVideo(token: string, ytVideoId: string, snippet: Record<string, unknown>, status: Record<string, unknown>): Promise<void> {
+  await yt(token, '/videos?part=snippet,status', { method: 'PUT', body: JSON.stringify({ id: ytVideoId, snippet, status }) })
+}
+export async function postFirstComment(token: string, ytVideoId: string, text: string): Promise<void> {
+  await yt(token, '/commentThreads?part=snippet', { method: 'POST', body: JSON.stringify({ snippet: { videoId: ytVideoId, topLevelComment: { snippet: { textOriginal: text } } } }) })
+}
+
 // ── playlists (event settings) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export async function listPlaylists(token: string): Promise<Array<{ id: string; title: string; count: number; privacy: string }>> {
