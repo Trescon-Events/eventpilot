@@ -5,6 +5,18 @@
 
 ---
 
+## Smart Data release 1a (28 Dec 2026) — Claude Code with Madhu. Branch `feat/smart-data` (worktree ../EventPilot-smart-data). NOT pushed, NOT deployed, migration NOT applied
+
+Spec: `docs/build_suggestions/smart-data.md`.
+- Built: `supabase/smart_data_core_migration.sql` (tested on local Postgres only); `app/lib/smart-data/` (engine, paid-call ledger, email rules, provider adapters, roles, lookup); `worker/data-worker/`; `/smart-data` Lookup, Usage, Settings and their APIs.
+- Checked: 15 unit tests on sample responses, typecheck, build, check:nav, check:keys, signed-out refused locally.
+- NOT done in 1a: Lovable import; live provider calls (no keys yet; response shapes unverified, Apollo credit figures are estimates); accuracy test run; kill-the-worker test against a real database; screens not yet seen in a browser.
+- Waiting on Madhu: Lovable CSVs in `/Users/madhu/smartdata-export/`; four provider keys; HubSpot `crm.lists.read/write`; confirm DRT lead is Suresh Yadavakrishnan.
+- Test set: `/Users/madhu/smartdata-export/accuracy-test-set.json` (50 HubSpot contacts, personal data, never commit).
+- Keys page note: APOLLO / LUSHA / MILLION_VERIFIER are live again (were retired); ZEROBOUNCE added. Tell Khalifa about Task Manager changes when 1b adds them (none yet).
+
+---
+
 ## Website Admin: second website (DFWS) — 29 Dec 2026
 - Per-website settings now live in `app/lib/website-admin/profiles.ts` (repo, HubSpot brand, visitor property, featured slots), keyed on the registered live address. Publishing, code access and the daily summary use it; an unlisted site gets no repo writes. Before this, every site published into the DFS repo, so DEPLOY THIS BEFORE registering DFWS.
 - After this is live: register the DFWS site (anchor = event "Dubai Family Wealth Summit 2026", 186a86e4-…) with GA4 543848022 and Search Console; give `eventpilot-siteops@…` read access to both; add the DFWS repo to the "DFS Website Admin" GitHub app (org owner); set the summary recipient (Ankit) and switch on after wording approval.

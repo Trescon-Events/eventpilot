@@ -10,7 +10,7 @@ type Past = { id: string; input: { linkedinUrl?: string; firstName?: string; las
 const LABEL: Record<string, string> = { found: 'Found', partly_found: 'Partly found', not_found: 'Not found', error: 'Failed' }
 const TONE = { found: 'teal', partly_found: 'amber', not_found: 'grey' } as const
 const input = { padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--card)', color: 'var(--ink)', fontSize: 13.5, width: '100%' } as const
-const button = (primary: boolean, off: boolean) => ({ padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border-light)', background: primary ? 'var(--teal)' : 'var(--card)', color: primary ? '#fff' : 'var(--ink)', fontWeight: 700, fontSize: 13, cursor: off ? 'default' : 'pointer', opacity: off ? 0.55 : 1 }) as const
+const button = (primary: boolean, off: boolean) => ({ padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border-light)', background: primary ? 'var(--teal)' : 'var(--card)', color: primary ? 'white' : 'var(--ink)', fontWeight: 700, fontSize: 13, cursor: off ? 'default' : 'pointer', opacity: off ? 0.55 : 1 }) as const
 
 export default function LookupPage() {
   const [form, setForm] = useState({ linkedinUrl: '', firstName: '', lastName: '', company: '' })
