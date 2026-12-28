@@ -25,7 +25,7 @@ export const ledgerStore: LedgerStore = {
 }
 
 const COMPANY = 'id, name, domain, website, country, industry, size_range'
-const CONTACT = `id, first_name, last_name, job_title, seniority, country, city, linkedin_url, apollo_person_id, hubspot_id, company:ld_companies(${COMPANY}), emails:ld_emails(email, status, source, checked_at), phones:ld_phones(phone, kind, do_not_call, source)`
+const CONTACT = `id, first_name, last_name, job_title, seniority, country, city, linkedin_url, apollo_person_id, hubspot_id, enriched_at, company:ld_companies(${COMPANY}), emails:ld_emails(email, status, source, checked_at), phones:ld_phones(phone, kind, do_not_call, source)`
 
 /* By LinkedIn link, then name with company (PRD 9.1: a name match is only a suggestion; the engine decides what it may be used for). */
 async function findContactRow(q: PersonQuery) {
@@ -44,8 +44,8 @@ async function records(q: PersonQuery): Promise<Person | null> {
   const emails = (r.emails ?? []).filter((e: { status: string }) => e.status !== 'invalid').sort((a: { status: string; checked_at: string | null }, b: { status: string; checked_at: string | null }) => rank[b.status] - rank[a.status] || String(b.checked_at).localeCompare(String(a.checked_at)))
   const e = emails[0]
   return {
-    id: r.id, firstName: r.first_name, lastName: r.last_name, jobTitle: r.job_title, seniority: r.seniority, country: r.country, city: r.city, linkedinUrl: r.linkedin_url, apolloId: r.apollo_person_id, hubspotId: r.hubspot_id,
-    company: r.company ? { name: r.company.name, domain: r.company.domain, website: r.company.website, country: r.company.country, industry: r.company.industry, size: r.company.size_range } : null,
+    id: r.id, firstName: r.first_name, lastName: r.last_name, jobTitle: r.job_title, seniority: r.seniority, country: r.country, city: r.city, linkedinUrl: r.linkedin_url, apolloId: r.apollo_person_id, hubspotId: r.hubspot_id, detailsAt: r.enriched_at,
+    company: r.company ? { id: r.company.id, name: r.company.name, domain: r.company.domain, website: r.company.website, country: r.company.country, industry: r.company.industry, size: r.company.size_range } : null,
     email: e ? { address: e.email, status: e.status, source: e.source, checkedAt: e.checked_at } : null,
     phones: (r.phones ?? []).map((p: { phone: string; kind: string; do_not_call: boolean; source: string }) => ({ phone: p.phone, kind: p.kind ?? 'unknown', doNotCall: p.do_not_call, source: p.source })),
   }
@@ -95,11 +95,15 @@ const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(
 
 async function saveCompany(c: NonNullable<Person['company']>, source: string, now: string, again = false): Promise<string | null> {
   if (!c.name) return null
-  const domain = domainOf(c.domain ?? c.website), table = () => supabaseAdmin.from('ld_companies')
-  const patch = clean({ website: c.website, country: c.country, industry: c.industry, size_range: c.size, domain })
+  let domain = domainOf(c.domain ?? c.website)
+  const table = () => supabaseAdmin.from('ld_companies')
   let id: string | null = null
-  if (domain) id = ok(await table().select('id').eq('domain', domain).maybeSingle())?.id ?? null
-  else { const rows = ok(await table().select('id').eq('name_key', nameKey(c.name)).limit(2)) ?? []; if (rows.length === 1) id = rows[0].id }
+  if (c.id) {   // the same employer as before: stay on its record, and never move its website onto or off another one
+    const mine = ok(await table().select('id, domain').eq('id', c.id).maybeSingle())
+    if (mine) { id = mine.id; if (mine.domain || (domain && ok(await table().select('id').eq('domain', domain).maybeSingle()))) domain = null }
+  } else if (domain) id = ok(await table().select('id').eq('domain', domain).maybeSingle())?.id ?? null
+  else id = ok(await table().select('id').eq('name_key', nameKey(c.name)).order('created_at').order('id').limit(1).maybeSingle())?.id ?? null
+  const patch = clean({ website: c.website, country: c.country, industry: c.industry, size_range: c.size, domain })
   if (id) { ok(await table().update({ ...patch, last_used_at: now, updated_at: now }).eq('id', id)); return id }
   const r = await table().insert({ ...patch, name: c.name, name_key: nameKey(c.name), source, enriched_at: now }).select('id').single()
   if (clash(r.error) && !again) return saveCompany(c, source, now, true)   // someone else added it a moment ago
@@ -109,7 +113,7 @@ async function saveCompany(c: NonNullable<Person['company']>, source: string, no
 /** Which record is this person? By LinkedIn link, then the record the lookup started from, then a shared email if the name fits
  *  and the links do not contradict each other (a mailbox such as info@ can belong to several people). */
 async function whichContact(p: Person, key: string | null) {
-  const get = () => supabaseAdmin.from('ld_contacts').select('id, first_name, last_name, linkedin_key')
+  const get = () => supabaseAdmin.from('ld_contacts').select('id, first_name, last_name, linkedin_key, company_id')
   if (key) { const r = ok(await get().eq('linkedin_key', key).maybeSingle()); if (r) return r }
   if (p.id) { const r = ok(await get().eq('id', p.id).maybeSingle()); if (r && (!r.linkedin_key || !key)) return r }
   if (!p.email || !p.firstName || !p.lastName) return null
@@ -126,11 +130,13 @@ export async function savePerson(p: Person, source: string, again = false): Prom
   const companyId = p.company ? await saveCompany(p.company, source, now) : null
   const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
   const names = clean({ first_name: p.firstName, last_name: p.lastName, full_name: name, name_key: nameKey(name) })
-  const fields = clean({ job_title: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, company_id: companyId, linkedin_key: key, linkedin_url: key ? linkedinUrl(key) : null, apollo_person_id: p.apolloId, hubspot_id: p.hubspotId })
+  const fields = clean({ job_title: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, company_id: companyId, linkedin_key: key, linkedin_url: key ? linkedinUrl(key) : null, apollo_person_id: p.apolloId, hubspot_id: p.hubspotId, enriched_at: p.detailsAt })
   const row = await whichContact(p, key)
+  // A new employer replaces the whole job: the old title does not carry over.
+  if (row?.company_id && companyId && companyId !== row.company_id) { fields.job_title = p.jobTitle ?? null; fields.seniority = p.seniority ?? null }
   const w = row
     ? await supabaseAdmin.from('ld_contacts').update({ ...fields, ...(row.first_name && row.last_name ? {} : names), last_used_at: now, updated_at: now }).eq('id', row.id).select('id').single()
-    : await supabaseAdmin.from('ld_contacts').insert({ ...names, ...fields, source, enriched_at: now }).select('id').single()
+    : await supabaseAdmin.from('ld_contacts').insert({ ...names, ...fields, source }).select('id').single()
   if (clash(w.error) && !again) return savePerson(p, source, true)   // two lookups of one person at the same moment
   const id = ok(w)!.id as string
 

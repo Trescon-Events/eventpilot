@@ -10,6 +10,8 @@ export interface Person {
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; hubspotId?: string | null
   company?: FoundPerson['company']
+  /** When the job was last confirmed by a paid source. */
+  detailsAt?: string | null
   email?: { address: string; status: EmailStatus; source: string; checkedAt: string | null } | null
   phones: (FoundPhone & { source: string })[]
   /** Held or offered addresses that turned out to bounce, so the record can say so. */
@@ -114,8 +116,10 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const fresh = (iso?: string | null) => !!iso && now() - Date.parse(iso) < 90 * 864e5
   const usable = (p: Person) => !!p.email && (p.email.status === 'good' || p.email.status === 'risky')
   const isComplete = (p: Person) => !!(p.firstName && p.lastName && p.jobTitle && p.company?.name && usable(p) && fresh(p.email!.checkedAt))
+  // People change jobs, so a job held for over 90 days is asked again (PRD 4.1).
+  const jobOk = (p: Person) => fresh(p.detailsAt)
   // A name match without a LinkedIn link is only a suggestion (PRD 9.1): it can be shown, but nothing bought is added to it.
-  if (held && byName && !held.linkedinUrl && !(isComplete(held) && (!opts.wantsPhone || held.phones.length))) held = null
+  if (held && byName && !held.linkedinUrl && !(isComplete(held) && jobOk(held) && (!opts.wantsPhone || held.phones.length))) held = null
   const person: Person = held ? { ...held, phones: [...held.phones] } : { linkedinUrl: query.linkedinUrl, phones: [] }
   // An address confirmed long ago is not shown as confirmed until it has been checked again.
   const old = person.email && !fresh(person.email.checkedAt) ? person.email : null
@@ -137,7 +141,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
 
   const hub = await hubCheck()
   if (hub?.doNotContact) return blocked(hub.doNotContact)
-  if (complete() && phoneDone()) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
+  if (complete() && phoneDone() && (!held || jobOk(person))) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
   // Found by a shared mailbox, the HubSpot record can be a colleague's.
   const sameHub = hub && samePersonName(nameOf(person), nameOf(hub.person)) ? hub : null
   if (sameHub) {
@@ -166,7 +170,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     if (!person.email || rank[status] > rank[person.email.status]) person.email = { address: e, status, source, checkedAt: status === 'unknown' ? null : at }
   }
 
-  if (old) await tryEmail(old.address, old.source)   // checking what we hold is cheaper than buying it again
+  if (old && jobOk(person)) await tryEmail(old.address, old.source)   // checking what we hold is cheaper than buying it again
   if (!emailOk()) for (const e of sameHub?.person.emails ?? []) await tryEmail(e, 'hubspot')
 
   // Once a LinkedIn link is known, everything is asked and logged by that link, however the lookup started.
@@ -181,25 +185,47 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     note(`${provider} found ${nameOf(f) || 'someone'} at ${at.name ?? at.domain ?? 'an unnamed company'}, which does not fit, so it was not used. A LinkedIn link would settle it.`)
     return false
   }
-  let jobIsNew = false
+  let jobIsNew = false, previous = null as Person['email']
   async function askFor(provider: 'apollo' | 'lusha'): Promise<FoundPerson | null> {
     const asked = subject()
-    const f = (await buy<FoundPerson | null>(provider, 'email', asked, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q())))?.value
+    const got = await buy<FoundPerson | null>(provider, 'email', asked, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q()))
+    const f = got?.value
     if (!f || (asked === key && byName && !theSamePerson(f, provider === 'apollo' ? 'Apollo' : 'Lusha'))) return null
+    const moved = !jobIsNew && !!person.company?.name && !!f.company?.name && !sameCompany(person.company, f.company) && !sameCompany(f.company, person.company)
     fill(person, f, !jobIsNew)
-    jobIsNew ||= !!f.company?.name
+    if (f.company?.name) {
+      // An address at an earlier employer is only used if nothing newer turns up.
+      if (moved && held && person.email) { previous = person.email; person.email = null }
+      jobIsNew = true; person.detailsAt = got?.at ?? new Date(now()).toISOString()   // a reused answer keeps its own date
+    }
     // Paid for by name; note the same answer under the link, so asking by link later is free.
     if (subject() !== asked) await buy(provider, 'email', subject(), async () => ({ value: f, credits: 0 }))
+    // Asked by name, and now the link is known: what we already hold under it is ours to use.
+    if (asked === key && byName && !person.id && person.linkedinUrl) {
+      const mine = await deps.records({ linkedinUrl: person.linkedinUrl })
+      if (mine) {
+        person.id = mine.id; person.phones.push(...mine.phones.filter(m => !person.phones.some(x => x.phone === m.phone)))
+        if (mine.company?.id && person.company?.name && sameCompany(mine.company, person.company)) person.company.id = mine.company.id
+        if (!person.email && usable(mine) && fresh(mine.email!.checkedAt) && (!person.company?.name || person.company.id)) person.email = mine.email
+      }
+    }
     return f
   }
 
-  if (!complete() || (opts.wantsPhone && !person.phones.length && !q().linkedinUrl)) {
+  if (!complete() || (held && !jobOk(person)) || (opts.wantsPhone && !person.phones.length && !q().linkedinUrl)) {
     const a = await askFor('apollo')
     if (a?.matchConfidence === 'low') note('Apollo says this is a low-confidence match. Check it is the right person.')
     if (opts.wantsPhone && !person.phones.length) person.phones.push(...(a?.phones ?? []).map(p => ({ ...p, source: 'apollo' })))   // already ours in Apollo, so free
     if (!emailOk()) for (const e of a?.emails ?? []) await tryEmail(e, 'apollo')
+    if (old && !previous && !emailOk()) await tryEmail(old.address, old.source)
   }
   if (!emailOk()) for (const e of (await askFor('lusha'))?.emails ?? []) { if (emailOk()) break; await tryEmail(e, 'lusha') }
+
+  if (previous && !emailOk()) {
+    if (fresh(previous.checkedAt)) person.email = previous
+    else await tryEmail(previous.address, previous.source)
+    if (person.email?.address === previous.address) note('This address is from an earlier employer.')
+  }
 
   // A link or address found just now may belong to someone who has unsubscribed.
   const late = await hubCheck()

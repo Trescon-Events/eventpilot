@@ -27,7 +27,8 @@ const set = (s: string) => new Set(s.split(' '))
 const LEGAL = set('the co company corp corporation inc incorporated ltd limited llc llp plc pvt private pte pt tbk pjsc psc qpsc saog gmbh ag sa spa bv nv fze fzco fzc fz dmcc com')
 const FILLER = set('and of for a an group holding holdings international global worldwide services service solutions technologies technology tech consulting management enterprises industries india uae ksa')
 /* Words many different companies share. On their own they do not show that two companies are the same. */
-const WEAK = set('bank banking islamic commercial national first central state federal city capital finance financial insurance investment investments invest ventures partners digital data media energy health healthcare medical hospital university college school institute ministry department government authority council foundation association airlines airways hotel hotels real estate properties property development trading general new united arab emirates dubai abu dhabi sharjah saudi arabia arabian qatar oman kuwait bahrain egypt indonesia malaysia singapore philippines africa asia gulf middle east london american british')
+const WEAK = set('bank banking islamic commercial national first central state federal city capital finance financial insurance investment investments invest ventures partners digital data media energy health healthcare medical hospital university college school institute ministry department government authority council foundation association airlines airways hotel hotels real estate properties property development trading general new united')
+const PLACE = set('arab emirates dubai abu dhabi sharjah saudi arabia arabian qatar oman kuwait bahrain egypt indonesia malaysia singapore philippines africa asia gulf middle east london american british')
 const wordsOf = (s: string | null | undefined, ...drop: Set<string>[]) => nameKey(s).split(' ').filter(w => w && !drop.some(d => d.has(w)))
 
 /** One key per company name: "Acme Ltd" and "ACME" are the same question, so they are not paid for twice. */
@@ -36,16 +37,17 @@ export const companyKey = (s: string | null | undefined) => wordsOf(s, LEGAL).jo
 /** Is the company a provider returned the one that was asked for? Compares names, then the website or email domain. */
 export function sameCompany(asked: { name?: string | null; domain?: string | null }, found: { name?: string | null; domain?: string | null }): boolean {
   if (asked.domain && found.domain && (asked.domain === found.domain || found.domain.endsWith(`.${asked.domain}`) || asked.domain.endsWith(`.${found.domain}`))) return true
-  const within = (x: string[], y: string[]) => { const [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length > 0 && s.every(w => l.includes(w)) }
-  const all = wordsOf(asked.name, LEGAL), a = wordsOf(asked.name, LEGAL, FILLER), b = wordsOf(found.name, LEGAL, FILLER)
+  const equal = (x: string[], y: string[]) => x.length > 0 && x.every(w => y.includes(w)) && y.every(w => x.includes(w))
+  const all = wordsOf(asked.name, LEGAL), a = wordsOf(asked.name, LEGAL, FILLER), b = wordsOf(found.name, LEGAL, FILLER), allB = wordsOf(found.name, LEGAL)
   if (!all.length) return false
-  const strongA = a.filter(w => !WEAK.has(w)), strongB = b.filter(w => !WEAK.has(w)), allB = wordsOf(found.name, LEGAL)
   if (all.length >= 3 && ` ${allB.join(' ')} `.includes(` ${all.join(' ')} `)) return true
-  if (strongA.length && strongB.length ? within(strongA, strongB) : within(a, b) && (a.length === b.length || Math.min(a.length, b.length) >= 3)) return true
+  // "Acme Dubai" is Acme, but "Dubai Bank" is not "Abu Dhabi Bank": the place counts when no other word is distinctive.
+  const coreA = a.filter(w => !PLACE.has(w)), coreB = b.filter(w => !PLACE.has(w)), distinctive = coreA.find(w => !WEAK.has(w))
+  if (distinctive ? equal(coreA, coreB) : equal(a, b)) return true
   const short = [all, a, nameKey(asked.name).split(' ')].filter(w => w.length > 1).map(w => w.map(x => x[0]).join('')).filter(x => x.length > 1)
   if (allB.length && (allB.join('') === all.join('') || (allB.length === 1 && allB[0].length > 2 && short.includes(allB[0])))) return true
   const label = found.domain?.split('.')[0].replace(/-/g, '') ?? ''
-  return !!label && [a.join(''), all.join(''), strongA[0], ...short].includes(label)
+  return !!label && [a.join(''), all.join(''), distinctive, ...short].includes(label)
 }
 
 /** Could these two names be one person? The words that differ must be short forms of each other, so "Mohammed Ali" is not "Mohammed Khan". */

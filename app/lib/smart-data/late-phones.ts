@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { outcomeOf } from './engine'
-import { paidLater, OutOfCredits, Uncertain, Waiting } from './ledger'
+import { paidLater, OutOfCredits, Uncertain, Waiting, type LedgerStore } from './ledger'
 import { linkedinUrl } from './normalize'
 import { liveProviders, type FoundPhone } from './providers'
 import { engineDeps, ledgerStore, savePerson } from './store'
@@ -17,9 +17,14 @@ export async function collectLatePhones(now = Date.now()): Promise<number> {
   for (const row of data) {
     if (!oldOnesToo && now - Date.parse(row.created_at) > 600_000) continue
     try {
-      const r = await paidLater<FoundPhone[]>(ledgerStore, { provider: 'apollo', operation: 'phone', callKey: row.call_key }, async () => { throw new Waiting('Already asked') }, liveProviders().apolloPhoneResult, [], { now })
       const link = linkedinUrl(row.call_key.replace(/^apollo:phone:li:/, ''))
-      const id = await savePerson({ linkedinUrl: link, phones: r.value.map(p => ({ ...p, source: 'apollo' })) }, 'lookup')
+      let id: string | null = null
+      // The number is saved before the paid request is closed, so a stop in between only means it is read again.
+      const store: LedgerStore = { ...ledgerStore, async finish(rowId, patch) {
+        if (patch.status === 'ok') id = await savePerson({ linkedinUrl: link, phones: (patch.response as FoundPhone[]).map(p => ({ ...p, source: 'apollo' })) }, 'lookup')
+        await ledgerStore.finish(rowId, patch)
+      } }
+      await paidLater<FoundPhone[]>(store, { provider: 'apollo', operation: 'phone', callKey: row.call_key }, async () => { throw new Waiting('Already asked') }, liveProviders().apolloPhoneResult, [], { now })
       const person = id && await engineDeps().records({ linkedinUrl: link })
       if (person) {
         const { error: e } = await supabaseAdmin.from('ld_lookups').update({ result: outcomeOf(person, true) }).eq('contact_id', id).eq('wants_phone', true).gte('created_at', since(2 * 864e5))

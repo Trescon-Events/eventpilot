@@ -12,8 +12,9 @@ Spec: `docs/build_suggestions/smart-data.md`.
 - Import: `scripts/smart-data/import-lovable.ts` writes files to `~/smartdata-export/import/`; load with `psql -f load.sql` from that folder. Loaded twice into an empty local database, same counts. Refresh `staff.json` from production just before the real load.
 - Tested on the `eventpilot-test` project with made-up people and fake provider replies: who can get in (signed out, vendor, no role, lookup, lead, admin), daily limit, no second charge, late phone answers, backup manager change, credit warnings, worker killed mid-job, clean stop on deploy.
 - Real provider facts: Apollo match 1 credit every time, repeats included; phone +5 when found; the phone answer comes later through `webhook_result`. Lusha phone about 6, email 1 to 3, repeat 1. Balances: Apollo `users/api_profile?include_credit_usage=true`, Lusha `account/usage`.
-- NOT done: MillionVerifier has no key, so it has never been called live and the accuracy test has only used ZeroBounce.
-- Go-live needs: migration, data load, roles, a Railway service `data-worker` (variables and drain time are listed in its Dockerfile), APOLLO/LUSHA/MILLION_VERIFIER/ZEROBOUNCE keys on the web service too, then the push.
+- An independent review found 9 defects and a re-review 4 more; all fixed with tests, except that nothing resumes a paused background job yet (1b must add it; 1a has no bulk jobs).
+- NOT done: MillionVerifier has no key, so it has never been called live and the accuracy test has only used ZeroBounce. Without it, ZeroBounce checks emails alone.
+- Go-live needs, in this order (the load must finish before anyone can use the app): migration, data load, roles, a Railway service `data-worker` (variables and drain time are listed in its Dockerfile), APOLLO/LUSHA/MILLION_VERIFIER/ZEROBOUNCE keys on the web service too, then the push.
 - Tell Khalifa about Task Manager changes when 1b adds them (none yet).
 ---
 

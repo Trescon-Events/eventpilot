@@ -60,7 +60,7 @@ test('stops as soon as the fields are filled, and the second lookup costs nothin
 
 test('records verified within 90 days are reused without any call', async () => {
   calls.length = 0
-  const held: Person = { firstName: 'A', lastName: 'B', jobTitle: 'CEO', company: { name: 'C' }, email: { address: 'a@c.com', status: 'good', source: 'import', checkedAt: new Date().toISOString() }, phones: [] }
+  const held: Person = { detailsAt: new Date().toISOString(), firstName: 'A', lastName: 'B', jobTitle: 'CEO', company: { name: 'C' }, email: { address: 'a@c.com', status: 'good', source: 'import', checkedAt: new Date().toISOString() }, phones: [] }
   const r = await run(deps({ records: async () => held }))
   assert.equal(r.fromRecords, true); assert.equal(r.credits, 0); assert.deepEqual(calls, [])
 })
@@ -180,7 +180,7 @@ test('credit warnings: once per level, again after a new cycle, never on a faile
 })
 
 const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString()
-const heldPerson = (over: Partial<Person> = {}): Person => ({ id: 'c1', firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com', country: 'India' }, email: { address: 'asha@acme.com', status: 'good', source: 'import', checkedAt: ago(120) }, phones: [], ...over })
+const heldPerson = (over: Partial<Person> = {}): Person => ({ id: 'c1', detailsAt: ago(1), firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com', country: 'India' }, email: { address: 'asha@acme.com', status: 'good', source: 'import', checkedAt: ago(120) }, phones: [], ...over })
 const byName = async (d: EngineDeps, opts = {}, company = 'Acme Ltd') => (await enrich({ firstName: 'Asha', lastName: 'Rao', company }, opts, d)) as EnrichResult
 
 test('an address held as good that now bounces is not shown, and is marked bad', async () => {
@@ -261,5 +261,32 @@ test('people and companies that only share a common word are different', () => {
   assert.ok(!samePersonName('Mohammed Ali', 'Mohammed Khan') && !samePersonName('Syed Imran Ali', 'Syed Farhan Ali') && !samePersonName('Asha Rao', 'Vikram Rao'))
   assert.ok(samePersonName('Jon Smith', 'Jonathan Smith') && samePersonName('Mohammed Khan', 'Mohammed Ali Khan') && samePersonName('Khan, Mohammed', 'Mohammed Khan') && samePersonName('Md Ali', 'Mohammed Ali'))
   assert.ok(!sameCompany({ name: 'Dubai Islamic Bank' }, { name: 'Abu Dhabi Commercial Bank' }) && !sameCompany({ name: 'Abu Dhabi Islamic Bank' }, { name: 'First Abu Dhabi Bank' }) && !sameCompany({ name: 'Dubai Islamic Bank' }, { domain: 'dubai.ae' }))
+  assert.ok(!sameCompany({ name: 'Standard Bank' }, { name: 'Standard Chartered Bank', domain: 'sc.com' }) && !sameCompany({ name: 'Apple' }, { name: 'Apple Bank', domain: 'applebank.com' }) && !sameCompany({ name: 'Delta Airlines' }, { name: 'Delta Electronics', domain: 'deltaww.com' }))
+  assert.ok(sameCompany({ name: 'Acme' }, { name: 'Acme Dubai LLC' }) && sameCompany({ name: 'Abu Dhabi Islamic Bank' }, { name: 'Abu Dhabi Islamic Bank - Egypt' }))
   assert.ok(sameCompany({ name: 'Development Partners International' }, { name: 'Development Partners International (DPI)' }) && sameCompany({ name: 'Dubai Islamic Bank' }, { name: 'Dubai Islamic Bank PJSC' }) && sameCompany({ name: 'Abu Dhabi Islamic Bank' }, { name: 'ADIB', domain: 'adib.ae' }) && sameCompany({ name: 'Tata Consultancy Services' }, { name: 'TCS' }))
+})
+
+test('an old job is asked again, and an address from the earlier employer is only a last resort', async () => {
+  const beta = (emails: string[]) => async () => { calls.push('apollo'); return { credits: 1, value: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'CEO', company: { name: 'Beta', domain: 'beta.com' }, emails } } }
+  const old = heldPerson({ detailsAt: ago(700), email: { address: 'asha@acme.com', status: 'risky', source: 'import', checkedAt: ago(700) } })
+  calls.length = 0
+  const r = await run(deps({ records: async () => old, providers: fake({ apolloMatch: beta(['asha@beta.com']) }) }))
+  assert.equal(r.person.jobTitle, 'CEO'); assert.equal(r.person.company?.name, 'Beta'); assert.equal(r.person.email?.address, 'asha@beta.com'); assert.ok(fresh(r.person.detailsAt))
+  const none = await run(deps({ records: async () => old, providers: fake({ apolloMatch: beta([]) }) }))
+  assert.equal(none.person.email?.address, 'asha@acme.com'); assert.ok(none.notes.some(n => n.includes('earlier employer')))
+})
+const fresh = (iso?: string | null) => !!iso && Date.parse(iso) > Date.now() - 60_000
+
+test('an old job at the same company: refreshed once, old address re-checked', async () => {
+  calls.length = 0
+  const r = await run(deps({ records: async () => heldPerson({ detailsAt: ago(200) }), providers: fake({ apolloMatch: async () => { calls.push('apollo'); return { credits: 1, value: { jobTitle: 'CTO', company: { name: 'Acme' }, emails: [] } } } }) }))
+  assert.equal(r.person.email?.status, 'good'); assert.equal(r.person.email?.address, 'asha@acme.com'); assert.deepEqual(calls, ['apollo', 'mv']); assert.equal(r.person.company?.domain, 'acme.com')
+})
+
+test('asked by name under another company spelling: what we hold under the link is used, not bought again', async () => {
+  calls.length = 0
+  const mine = heldPerson({ company: { id: 'co1', name: 'Acme', domain: 'acme.com' }, phones: [{ phone: '+911234567', kind: 'mobile', doNotCall: false, source: 'import' }] })
+  const r = await byName(deps({ records: async q => (q.linkedinUrl ? mine : null) }), { wantsPhone: true }, 'acme.com')
+  assert.equal(r.person.id, 'c1'); assert.equal(r.person.company?.id, 'co1'); assert.equal(r.person.phones.length, 1)
+  assert.ok(!calls.includes('lushaPhone') && !calls.includes('apolloPhone'))
 })

@@ -11,7 +11,7 @@ export interface PersonQuery { linkedinUrl?: string | null; firstName?: string |
 export interface FoundPerson {
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; matchConfidence?: string | null
-  company?: { name?: string | null; domain?: string | null; website?: string | null; industry?: string | null; country?: string | null; size?: string | null } | null
+  company?: { /** our own record's id, when it came from our records */ id?: string | null; name?: string | null; domain?: string | null; website?: string | null; industry?: string | null; country?: string | null; size?: string | null } | null
   emails: string[]
   /** Numbers Trescon already holds in the provider's account. They cost nothing. */
   phones?: FoundPhone[]
