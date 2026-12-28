@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { getAbilities } from '@/app/lib/smart-data/abilities'
 import { cookies } from 'next/headers'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
@@ -90,6 +91,9 @@ export async function checkAccess(access: ModuleAccess, session: TcsSession, ctx
       return isAdmin || session.dept === access.dept || access.roles.some(r => roles.includes(r)) || (!!access.grantKey && (await hasToolGrant(session.sid, access.grantKey)))
     case 'role_or_dept_not_admin':
       return !isAdmin && (session.dept === access.dept || access.roles.some(r => roles.includes(r)))
+    case 'smart_data':
+      // Fails closed: a missing table or database error hides the menu entry instead of breaking the menu.
+      return !!(await getAbilities(session).catch(() => null))?.[access.need]
     case 'has_reports_or_admin':
       return isAdmin || hasReports(session.sid)
     default:

@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { requireSmartData } from '@/app/lib/smart-data/access'
+import { lookupsLeft, runLookup } from '@/app/lib/smart-data/lookup'
+import { supabaseAdmin } from '@/app/lib/supabase'
+
+/* GET: lookups left today and this person's own history. POST: look one person up. */
+export async function GET(req: NextRequest) {
+  const who = await requireSmartData(req, 'lookup')
+  if ('error' in who) return who.error
+  const [left, history] = await Promise.all([
+    lookupsLeft(who.staffId),
+    supabaseAdmin.from('ld_lookups').select('id, input, result, wants_phone, created_at').eq('staff_id', who.staffId).order('created_at', { ascending: false }).limit(30),
+  ])
+  if (history.error) return NextResponse.json({ error: history.error.message }, { status: 500 })
+  return NextResponse.json({ left, history: history.data })
+}
+
+export async function POST(req: NextRequest) {
+  const who = await requireSmartData(req, 'lookup')
+  if ('error' in who) return who.error
+  const b = await req.json().catch(() => ({}))
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 300) : undefined)
+  try {
+    const r = await runLookup(who.staffId, { linkedinUrl: text(b.linkedinUrl), firstName: text(b.firstName), lastName: text(b.lastName), company: text(b.company) }, b.wantsPhone === true)
+    if ('status' in r) return NextResponse.json({ error: r.error }, { status: r.status })
+    return NextResponse.json(r)
+  } catch (e) {
+    console.error('[smart-data lookup]', e)
+    return NextResponse.json({ error: 'The lookup failed. Nothing already paid for will be bought again.' }, { status: 500 })
+  }
+}

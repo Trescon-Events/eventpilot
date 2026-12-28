@@ -33,6 +33,7 @@ export type ModuleAccess =
   | { kind: 'role_or_dept_or_admin'; roles: string[]; dept: string; grantKey?: string }  // e.g. finance role OR Finance dept OR admin
   | { kind: 'role_or_dept_not_admin'; roles: string[]; dept: string } // same, but admins see a separate Administration-section tile instead
   | { kind: 'has_reports_or_admin' }
+  | { kind: 'smart_data'; need: 'lookup' | 'lead' }              // its own roles table (ld_roles), see app/lib/smart-data/access.ts
   | { kind: 'event_permission'; permissionKey: string }
     // Per-event RBAC (event_access_assignments / access_role_permissions,
     // see app/lib/access/event-access.ts). Requires an eventId at check
@@ -1304,6 +1305,32 @@ export function getModuleRegistry(): ModuleDef[] {
       breadcrumbPattern: '/dashboard/marketing', breadcrumbParent: 'admin',
       access: { kind: 'tool_grant', grantKey: null, moduleAccessKey: 'email-senders' },
       sidebar: { section: 'home', order: 9.7 },
+    },
+    {
+      key: 'smart-data', label: 'Smart Data',
+      description: 'Find one person\'s verified business email, and on request their phone, with the cost shown.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data',
+      breadcrumbPattern: '/smart-data', breadcrumbParent: 'admin',
+      // Real gate: app/smart-data/layout.tsx and every /api/smart-data route.
+      access: { kind: 'smart_data', need: 'lookup' },
+      platformMenu: { section: 'Content & Marketing' },
+    },
+    {
+      key: 'smart-data-usage', label: 'Usage and cost',
+      description: 'Smart Data credits by provider, person and event.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/usage',
+      breadcrumbPattern: '/smart-data/usage', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'lead' },
+    },
+    {
+      key: 'smart-data-settings', label: 'Smart Data settings',
+      description: 'Roles, backup manager and limits.',
+      icon: I.gear, color: '#0291DB',
+      href: '/smart-data/settings',
+      breadcrumbPattern: '/smart-data/settings', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'lead' },
     },
     {
       key: 'email-senders', label: 'Email Senders',

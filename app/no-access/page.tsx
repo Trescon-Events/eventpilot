@@ -30,6 +30,7 @@ const TOOL_LABEL: Record<string, string> = {
   docuhub:             'DocuHub',
   knowledge_assistant: 'Knowledge Assistant',
   commercial:          'Commercial P&L',
+  smart_data:          'Smart Data',
 }
 
 // Next 16 requires useSearchParams() to be inside a Suspense boundary

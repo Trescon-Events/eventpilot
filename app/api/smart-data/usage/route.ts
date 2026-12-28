@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { requireSmartData } from '@/app/lib/smart-data/access'
+import { supabaseAdmin } from '@/app/lib/supabase'
+
+/* Credits by provider and by person over the last N days (PRD 7 and 8). DRT lead and admin only. */
+export async function GET(req: NextRequest) {
+  const who = await requireSmartData(req, 'lead')
+  if ('error' in who) return who.error
+  const days = Math.min(365, Math.max(1, Number(req.nextUrl.searchParams.get('days')) || 30))
+  const since = new Date(Date.now() - days * 864e5).toISOString()
+  type Row = { provider: string; operation: string; credits: number; estimated: boolean; status: string; staff_id: string | null; event_id: string | null }
+  const rows: Row[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin.from('ld_credit_log').select('provider, operation, credits, estimated, status, staff_id, event_id').gte('created_at', since).order('created_at').range(from, from + 999)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    rows.push(...(data as Row[]))
+    if (data.length < 1000) break
+  }
+  const sum = (key: (r: Row) => string | null) => {
+    const m = new Map<string, { credits: number; calls: number; estimated: number }>()
+    for (const r of rows) {
+      const k = key(r)
+      if (!k) continue
+      const v = m.get(k) ?? { credits: 0, calls: 0, estimated: 0 }
+      v.credits += Number(r.credits); v.calls += 1; if (r.estimated) v.estimated += Number(r.credits)
+      m.set(k, v)
+    }
+    return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.credits - a.credits)
+  }
+  const ids = [...new Set(rows.map(r => r.staff_id).filter((x): x is string => !!x))]
+  const eventIds = [...new Set(rows.map(r => r.event_id).filter((x): x is string => !!x))]
+  const [{ data: staff }, { data: events }] = await Promise.all([
+    supabaseAdmin.from('staff_members').select('id, name').in('id', ids),
+    supabaseAdmin.from('events').select('id, name').in('id', eventIds),
+  ])
+  const nameOf = new Map([...(staff ?? []), ...(events ?? [])].map(x => [x.id, x.name as string]))
+  return NextResponse.json({
+    days,
+    byProvider: sum(r => `${r.provider} · ${r.operation}`),
+    byPerson: sum(r => r.staff_id && (nameOf.get(r.staff_id) ?? 'Unknown')),
+    byEvent: sum(r => r.event_id && (nameOf.get(r.event_id) ?? 'Unknown')),
+    uncertain: rows.filter(r => r.status === 'uncertain').length,
+  })
+}
