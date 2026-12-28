@@ -4,7 +4,7 @@ import { Card } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 
 type Staff = { id: string; name: string; department: string | null }
-type Data = { settings: { backupManagerId: string | null; leadAway: boolean; lookupsPerDay: number; phonesPerDay: number; requestCreditLimit: number }; roles: { staff_id: string; role: string }[]; staff: Staff[]; autoRequesterDepartment: string; admin: boolean }
+type Data = { settings: { backupManagerId: string | null; leadAway: boolean; lookupsPerDay: number; phonesPerDay: number; requestCreditLimit: number; apolloAlertFirst: number; apolloAlertSecond: number; lushaAlertLeft: number }; roles: { staff_id: string; role: string }[]; staff: Staff[]; autoRequesterDepartment: string; admin: boolean }
 const ROLE_LABEL: Record<string, string> = { lookup: 'Lookup user', requester: 'Requester', drt_member: 'DRT member', drt_lead: 'DRT lead', admin: 'Module admin' }
 const field = { padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--card)', color: 'var(--ink)', fontSize: 13 } as const
 
@@ -23,7 +23,7 @@ export default function SmartDataSettingsPage() {
   }
   const name = (id: string) => d?.staff.find(s => s.id === id)?.name ?? 'No longer active'
   const people = d?.staff.map(s => <option key={s.id} value={s.id}>{s.name}{s.department ? ` (${s.department})` : ''}</option>)
-  const limit = (key: 'lookupsPerDay' | 'phonesPerDay' | 'requestCreditLimit', label: string) => (
+  const limit = (key: Exclude<keyof Data['settings'], 'backupManagerId' | 'leadAway'>, label: string) => (
     <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13 }}><span style={{ width: 300 }}>{label}</span>
       <input style={{ ...field, width: 100 }} type="number" min={0} disabled={!d!.admin} key={d!.settings[key]} defaultValue={d!.settings[key]} onBlur={e => { const v = Number(e.target.value); if (v !== d!.settings[key]) void send({ action: 'setting', key, value: v }) }} />
     </label>
@@ -45,6 +45,7 @@ export default function SmartDataSettingsPage() {
           <Card padded><div style={{ display: 'grid', gap: 10 }}>
             <b style={{ fontSize: 13 }}>Limits</b>
             {limit('lookupsPerDay', 'Lookups per person per day')}{limit('phonesPerDay', 'Phone lookups per person per day')}{limit('requestCreditLimit', 'Credits per request before the DRT lead approves')}
+            {limit('apolloAlertFirst', 'First Apollo warning, at this % used')}{limit('apolloAlertSecond', 'Second Apollo warning, at this % used')}{limit('lushaAlertLeft', 'Lusha warning, at this many credits left')}
           </div></Card>
           <Card padded><div style={{ display: 'grid', gap: 8 }}>
             <b style={{ fontSize: 13 }}>Roles</b>

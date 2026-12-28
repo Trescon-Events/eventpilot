@@ -4,6 +4,7 @@ import { enrich, type EngineDeps, type EnrichResult, type Person } from './engin
 import { paidCall, Uncertain, OutOfCredits, NotCharged, type LedgerStore, type LedgerRow } from './ledger'
 import { verdict } from './email-rules'
 import { linkedinKey, domainOf, sameCompany } from './normalize'
+import { dueAlerts, readBalances } from './credits'
 import { liveProviders, type Providers } from './providers'
 
 function memoryLedger() {
@@ -157,4 +158,23 @@ test('a namesake at another company is not used, and no phone is bought without 
 test('companies are matched by name, website or initials', () => {
   assert.ok(sameCompany({ name: 'Acme Holdings Ltd' }, { name: 'ACME' }) && sameCompany({ name: 'Travel With Flair' }, { domain: 'travelwithflair.co.za' }) && sameCompany({ name: 'State Bank of India' }, { domain: 'sboi.co.in' }))
   assert.ok(!sameCompany({ name: 'Reliance Industries Limited' }, { name: 'CDK Global', domain: 'cdk.com' }) && !sameCompany({ name: 'Capital.com' }, { domain: 'capitalvia.com' }))
+})
+
+test('in a background job, Lusha out of credits moves on to Apollo for the phone', async () => {
+  const r = await run(deps({ providers: fake({ lushaPhone: async () => { throw new OutOfCredits('lusha') } }) }), { wantsPhone: true, jobId: 'j' })
+  assert.equal(r.person.phones.length, 1); assert.ok(r.notes.some(n => n.includes('Lusha is out of credits')))
+})
+
+test('credit warnings: once per level, again after a new cycle, never on a failed read', async () => {
+  const limits = { apolloAlertFirst: 70, apolloAlertSecond: 90, lushaAlertLeft: 5000 }, none = { apollo: 0, lusha: 0 }
+  const at = (used: number, left: number) => ({ apollo: { used, total: 100, left: 100 - used }, lusha: { used: 0, total: 9000, left } })
+  assert.equal(dueAlerts(at(69, 5001), limits, none).alerts.length, 0)
+  const first = dueAlerts(at(70, 5000), limits, none)
+  assert.equal(first.alerts.length, 2)
+  assert.equal(dueAlerts(at(80, 4000), limits, first.state).alerts.length, 0)
+  assert.equal(dueAlerts(at(90, 4000), limits, first.state).alerts.length, 1)
+  assert.deepEqual(dueAlerts({ apollo: null, lusha: null }, limits, first.state), { alerts: [], state: first.state })
+  assert.deepEqual(dueAlerts(at(5, 9000), limits, first.state).state, none)
+  const real = await readBalances({ APOLLO_API_KEY: 'k', LUSHA_API_KEY: 'k' }, (async (u: string) => new Response(JSON.stringify(u.includes('apollo') ? { num_credits_remaining: 166687, effective_num_lead_credits: 180005 } : { usage: { credits: { total: 250034, remaining: 21459 } } }))) as unknown as typeof fetch)
+  assert.equal(real.apollo?.used, 13318); assert.equal(real.lusha?.left, 21459)
 })

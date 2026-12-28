@@ -4,7 +4,8 @@ import { Card } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
 
 type Line = { name: string; credits: number; calls: number; estimated: number }
-type Data = { days: number; byProvider: Line[]; byPerson: Line[]; byEvent: Line[]; uncertain: number }
+type Balance = { left: number; total: number } | null
+type Data = { balances: { apollo: Balance; lusha: Balance }; days: number; byProvider: Line[]; byPerson: Line[]; byEvent: Line[]; uncertain: number }
 
 export default function UsagePage() {
   const [days, setDays] = useState(30)
@@ -32,6 +33,10 @@ export default function UsagePage() {
         {!d && !err && <Card padded>Loading…</Card>}
         {d && <>
           {d.uncertain > 0 && <Card padded color="red">{d.uncertain} call(s) may have been charged but returned no answer. They are not repeated automatically.</Card>}
+          <Card padded>
+            <b style={{ fontSize: 13 }}>Left with the providers now</b>
+            {(['apollo', 'lusha'] as const).map(p => <div key={p} style={{ fontSize: 13, paddingTop: 6 }}>{p === 'apollo' ? 'Apollo' : 'Lusha'}: {d.balances[p] ? `${d.balances[p].left.toLocaleString('en-GB')} of ${d.balances[p].total.toLocaleString('en-GB')} credits` : 'could not be read'}</div>)}
+          </Card>
           {table('By provider', d.byProvider)}{table('By person', d.byPerson)}{table('By event', d.byEvent)}
         </>}
       </div>

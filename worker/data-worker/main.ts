@@ -4,6 +4,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, type EnrichInput } from '@/app/lib/smart-data/engine'
 import { engineDeps, savePerson } from '@/app/lib/smart-data/store'
+import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
 
@@ -47,8 +48,12 @@ async function run(item: Item) {
   return { contactId, summary: { outcome: r.outcome, credits: r.credits, notes: r.notes, blocked: r.blocked ?? null } }
 }
 
+// On a deploy, finish the people in hand and take no more, so no paid answer is lost.
+let stopping = false
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { stopping = true })
+
 async function loop() {
-  for (;;) {
+  while (!stopping) {
     try {
       const { data, error } = await supabaseAdmin.rpc('ld_claim_item')
       if (error) throw new Error(error.message)
@@ -61,5 +66,8 @@ async function loop() {
   }
 }
 
+const checkNow = () => void checkCredits().catch(e => console.error('[data-worker] credit check:', e instanceof Error ? e.message : e))
+if (!process.env.DATA_WORKER_ONCE) { checkNow(); setInterval(checkNow, 3600_000).unref() }
+
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
-void Promise.all(Array.from({ length: CONCURRENCY }, loop))
+void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

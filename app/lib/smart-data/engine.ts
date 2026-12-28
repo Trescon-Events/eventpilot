@@ -1,6 +1,6 @@
 // The one enrichment engine (PRD 4.1), used by Lookup and by background jobs. It takes its storage and providers as arguments,
 // so the order of work and the money rules can be tested without a database or a paid call.
-import { paidCall, paidLater, InProgress, NotCharged, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
+import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
 import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, sameCompany, nameKey, domainOf, emailOf } from './normalize'
 import { namesFit } from './import-rules'
 import { mvSettles, verdict, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
@@ -80,6 +80,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
       return r.value
     } catch (e) {
       if (e instanceof Waiting) { phonePending = true; notes.push('Apollo is still looking for the phone number. It is added when it arrives.'); return null }
+      if (e instanceof OutOfCredits && provider === 'lusha' && operation === 'phone') { notes.push('Lusha is out of credits, so the phone was looked for in Apollo.'); return null }
       // A background job must stop and retry or pause; a lookup says what happened and carries on with what it has.
       if (opts.jobId && !(e instanceof Uncertain)) throw e
       if (e instanceof NotCharged || e instanceof Uncertain || e instanceof InProgress) notes.push(e.message)

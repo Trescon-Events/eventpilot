@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireSmartData } from '@/app/lib/smart-data/access'
+import { readBalances } from '@/app/lib/smart-data/credits'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* Credits by provider and by person over the last N days (PRD 7 and 8). DRT lead and admin only. */
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   const days = Math.min(365, Math.max(1, Number(req.nextUrl.searchParams.get('days')) || 30))
   const since = new Date(Date.now() - days * 864e5).toISOString()
   type Row = { provider: string; operation: string; staff_id: string | null; event_id: string | null; calls: number; credits: number; estimated: number; uncertain: number }
-  const rows: Row[] = []
+  const rows: Row[] = [], balances = readBalances()
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabaseAdmin.rpc('ld_usage', { p_since: since }).order('provider').order('operation').order('staff_id').order('event_id').range(from, from + 999)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
   ])
   const nameOf = new Map([...(staff ?? []), ...(events ?? [])].map(x => [x.id, x.name as string]))
   return NextResponse.json({
-    days,
+    days, balances: await balances,
     byProvider: sum(r => `${r.provider} · ${r.operation}`),
     byPerson: sum(r => r.staff_id && (nameOf.get(r.staff_id) ?? 'Unknown')),
     byEvent: sum(r => r.event_id && (nameOf.get(r.event_id) ?? 'Unknown')),
