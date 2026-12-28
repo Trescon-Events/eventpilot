@@ -29,14 +29,14 @@ export class Waiting extends Error {}
 
 export interface Paid<T> { value: T; credits: number; estimated?: boolean }
 
-export async function paidCall<T>(store: LedgerStore, meta: LedgerMeta, run: () => Promise<Paid<T>>, opts: { reusable?: (v: T) => boolean; now?: number; onWaiting?: (id: string) => Promise<void> } = {}): Promise<{ value: T; credits: number; reused: boolean }> {
+export async function paidCall<T>(store: LedgerStore, meta: LedgerMeta, run: () => Promise<Paid<T>>, opts: { reusable?: (v: T, ageMs: number) => boolean; now?: number; onWaiting?: (id: string) => Promise<void> } = {}): Promise<{ value: T; credits: number; reused: boolean; at: string }> {
   const now = opts.now ?? Date.now()
   const prior = await store.live(meta.callKey)
   if (prior) {
     const age = now - Date.parse(prior.createdAt)
     if (age > REUSE_DAYS * 864e5) await store.supersede(prior.id)
     else if (prior.status === 'ok') {
-      if (!opts.reusable || opts.reusable(prior.response as T)) return { value: prior.response as T, credits: 0, reused: true }
+      if (!opts.reusable || opts.reusable(prior.response as T, age)) return { value: prior.response as T, credits: 0, reused: true, at: prior.createdAt }
       await store.supersede(prior.id)
     } else if (prior.status === 'pending' && age < PENDING_GRACE_MS) throw new InProgress(`${meta.provider} is already being asked for this`)
     else {
@@ -56,7 +56,7 @@ export async function paidCall<T>(store: LedgerStore, meta: LedgerMeta, run: () 
     throw e
   }
   await store.finish(id, { status: 'ok', credits: paid.credits, estimated: paid.estimated, response: paid.value })
-  return { value: paid.value, credits: paid.credits, reused: false }
+  return { value: paid.value, credits: paid.credits, reused: false, at: new Date(now).toISOString() }
 }
 
 const COLLECT_FOR_MS = 24 * 3_600_000
@@ -67,7 +67,12 @@ export async function paidLater<T>(store: LedgerStore, meta: LedgerMeta, start: 
   const now = opts.now ?? Date.now(), sleep = opts.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)))
   const collect = async (id: string, ref: string, pauses: number[]) => {
     for (const ms of [...pauses, null]) {
-      const r = await poll(ref)
+      // Only "out of credits" is a final answer. Any other failure to read it leaves the paid request open, to be read again.
+      const r = await poll(ref).catch(async e => {
+        if (!(e instanceof OutOfCredits)) return null
+        await store.finish(id, { status: 'failed', error: e.message })
+        throw e
+      })
       if (r) { await store.finish(id, { status: 'ok', credits: r.credits, estimated: r.estimated, response: r.value }); return { value: r.value, credits: r.credits, reused: false } }
       if (ms !== null) await sleep(ms)
     }

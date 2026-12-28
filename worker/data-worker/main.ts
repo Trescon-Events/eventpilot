@@ -3,7 +3,8 @@
    stops a call that already succeeded from being made twice. */
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, type EnrichInput } from '@/app/lib/smart-data/engine'
-import { engineDeps, savePerson } from '@/app/lib/smart-data/store'
+import { engineDeps, saveResult } from '@/app/lib/smart-data/store'
+import { collectLatePhones } from '@/app/lib/smart-data/late-phones'
 import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
@@ -42,9 +43,8 @@ async function run(item: Item) {
   must(await supabaseAdmin.from('ld_jobs').update({ status: 'running' }).eq('id', item.job_id).eq('status', 'queued'))
   const r = await enrich(item.input as EnrichInput, { wantsPhone: !!job.payload?.wantsPhone, staffId: job.created_by, eventId: job.event_id, jobId: item.job_id }, engineDeps())
   if ('error' in r) return { contactId: null, summary: { outcome: 'not_found', notes: [r.error] } }
-  const contactId = r.fromRecords ? r.person.id ?? null : r.blocked ? null : await savePerson(r.person, job.payload?.lookupId ? 'lookup' : 'bulk')
+  const contactId = await saveResult(r, 'bulk')
   if (r.phonePending) throw new Waiting('Apollo is still looking for the phone number')   // what was found is saved; come back for the phone
-  if (job.payload?.lookupId) must(await supabaseAdmin.from('ld_lookups').update({ result: r.outcome, contact_id: contactId }).eq('id', job.payload.lookupId))
   return { contactId, summary: { outcome: r.outcome, credits: r.credits, notes: r.notes, blocked: r.blocked ?? null } }
 }
 
@@ -66,8 +66,13 @@ async function loop() {
   }
 }
 
-const checkNow = () => void checkCredits().catch(e => console.error('[data-worker] credit check:', e instanceof Error ? e.message : e))
-if (!process.env.DATA_WORKER_ONCE) { checkNow(); setInterval(checkNow, 3600_000).unref() }
+/* Side jobs, one run of each at a time. */
+function every(ms: number, name: string, job: () => Promise<unknown>) {
+  let running = false
+  const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
+  go(); setInterval(go, ms).unref()
+}
+if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

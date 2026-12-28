@@ -1,7 +1,8 @@
 // A single lookup: check the daily limit, run the engine, keep the result.
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { enrich, queryFrom, type EnrichInput, type EnrichResult } from './engine'
-import { engineDeps, savePerson } from './store'
+import { enrich, queryFrom, type EnrichInput, type EnrichResult, type Outcome } from './engine'
+import { linkedinKey } from './normalize'
+import { engineDeps, ledgerStore, saveResult } from './store'
 import { dayStart, getSettings } from './settings'
 
 export async function lookupsLeft(staffId: string) {
@@ -12,21 +13,15 @@ export async function lookupsLeft(staffId: string) {
   return { lookups: Math.max(0, s.lookupsPerDay - used), phones: Math.max(0, s.phonesPerDay - phonesUsed) }
 }
 
-/* Apollo's phone answer can take minutes. The data worker collects it, using the same paid request. */
-async function collectLater(staffId: string, lookupId: string, input: EnrichInput) {
-  const { data: job, error } = await supabaseAdmin.from('ld_jobs').insert({ kind: 'enrich', payload: { wantsPhone: true, lookupId }, created_by: staffId }).select('id').single()
-  if (error) throw new Error(error.message)
-  const { error: itemError } = await supabaseAdmin.from('ld_job_items').insert({ job_id: job.id, seq: 1, input, run_after: new Date(Date.now() + 15_000).toISOString() })
-  if (itemError) throw new Error(itemError.message)
-}
-
-/** Has the phone arrived for this person's own lookup? */
-export async function lookupPhones(staffId: string, lookupId: string): Promise<{ waiting: boolean; phones: { phone: string; kind: string; doNotCall: boolean; source: string }[] } | null> {
-  const { data, error } = await supabaseAdmin.from('ld_lookups').select('result, contact_id').eq('id', lookupId).eq('staff_id', staffId).maybeSingle()
+/** Has the phone arrived for this person's own lookup? The data worker collects it (late-phones.ts). */
+export async function lookupPhones(staffId: string, lookupId: string): Promise<{ waiting: boolean; outcome: Outcome | null; phones: { phone: string; kind: string; doNotCall: boolean; source: string }[] } | null> {
+  const { data, error } = await supabaseAdmin.from('ld_lookups').select('result, contact:ld_contacts(linkedin_url)').eq('id', lookupId).eq('staff_id', staffId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) return null
-  const { data: phones } = data.contact_id ? await supabaseAdmin.from('ld_phones').select('phone, kind, do_not_call, source').eq('contact_id', data.contact_id) : { data: [] }
-  return { waiting: data.result === null, phones: (phones ?? []).map(p => ({ phone: p.phone, kind: p.kind ?? 'unknown', doNotCall: p.do_not_call, source: p.source })) }
+  const link = (data.contact as unknown as { linkedin_url: string | null } | null)?.linkedin_url
+  if (!link) return { waiting: false, outcome: data.result, phones: [] }
+  const open = await ledgerStore.live(`apollo:phone:li:${linkedinKey(link)}`)
+  return { waiting: open?.status === 'pending', outcome: data.result, phones: (await engineDeps().records({ linkedinUrl: link }))?.phones ?? [] }
 }
 
 export async function runLookup(staffId: string, input: EnrichInput, wantsPhone: boolean): Promise<(EnrichResult & { lookupId: string; left: { lookups: number; phones: number } }) | { error: string; status: number }> {
@@ -39,9 +34,8 @@ export async function runLookup(staffId: string, input: EnrichInput, wantsPhone:
   try {
     const result = await enrich(input, { wantsPhone, staffId }, engineDeps())
     if ('error' in result) return { error: result.error, status: 400 }
-    const contactId = result.fromRecords ? result.person.id ?? null : result.blocked ? null : await savePerson(result.person, 'lookup')
-    if (result.phonePending) await collectLater(staffId, lookupId, input)
-    await supabaseAdmin.from('ld_lookups').update({ result: result.phonePending ? null : result.outcome, contact_id: contactId, from_records: result.fromRecords }).eq('id', lookupId)
+    const contactId = await saveResult(result, 'lookup')
+    await supabaseAdmin.from('ld_lookups').update({ result: result.outcome, contact_id: contactId, from_records: result.fromRecords }).eq('id', lookupId)
     return { ...result, lookupId, left: await lookupsLeft(staffId) }
   } catch (e) {
     await supabaseAdmin.from('ld_lookups').update({ result: 'error' }).eq('id', lookupId)

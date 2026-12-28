@@ -29,7 +29,7 @@ export default function LookupPage() {
     const t = setInterval(() => {
       fetch(`/api/smart-data/lookup?id=${waitingFor}`).then(r => r.json()).then(j => {
         if (j.error || j.waiting) return
-        setResult(r => r && r.lookupId === waitingFor ? { ...r, phonePending: false, outcome: j.phones.length ? 'found' : r.outcome, person: { ...r.person, phones: j.phones }, notes: j.phones.length ? [] : ['Apollo did not find a phone number.'] } : r)
+        setResult(r => r && r.lookupId === waitingFor ? { ...r, phonePending: false, outcome: j.outcome ?? r.outcome, person: { ...r.person, phones: j.phones }, notes: j.phones.length ? [] : ['Apollo did not find a phone number.'] } : r)
         void load()
       }).catch(() => undefined)
     }, 10_000)
@@ -82,7 +82,7 @@ export default function LookupPage() {
                 {row('Job title', p.jobTitle)}
                 {row('Company', p.company?.name)}
                 {row('Country', p.country)}
-                {row('Email', p.email && <>{p.email.address} <Badge color={p.email.status === 'good' ? 'teal' : 'amber'}>{p.email.status === 'good' ? 'Good' : p.email.status === 'risky' ? 'Risky' : 'Not confirmed'}</Badge> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{p.email.source}, checked {new Date(p.email.checkedAt).toLocaleDateString()}</span></>)}
+                {row('Email', p.email && <>{p.email.address} <Badge color={p.email.status === 'good' ? 'teal' : 'amber'}>{p.email.status === 'good' ? 'Good' : p.email.status === 'risky' ? 'Risky' : 'Not confirmed'}</Badge> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{p.email.source}{p.email.checkedAt ? `, checked ${new Date(p.email.checkedAt).toLocaleDateString()}` : ''}</span></>)}
                 {p.phones.map(ph => <div key={ph.phone}>{row('Phone', <>{ph.phone} {ph.doNotCall && <Badge color="red">Do not call</Badge>} <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{ph.kind}, {ph.source}</span></>)}</div>)}
                 {!p.phones.length && !result.phonePending && <div><button style={button(false, busy || !left?.phones)} disabled={busy || !left?.phones} onClick={() => void go(true)}>Get phone number</button> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Costs more: about 6 Lusha credits, or 6 Apollo credits. Uses one of today&apos;s phone lookups.</span></div>}
               </>}
@@ -96,7 +96,7 @@ export default function LookupPage() {
             {history.map(h => (
               <div key={h.id} style={{ display: 'flex', gap: 10, fontSize: 12.5, padding: '6px 0', borderTop: '1px solid var(--border-light)', flexWrap: 'wrap' }}>
                 <span style={{ flex: 1, minWidth: 200, overflowWrap: 'anywhere' }}>{h.input.linkedinUrl || `${h.input.firstName} ${h.input.lastName}, ${h.input.company}`}{h.wants_phone ? ' (phone)' : ''}</span>
-                <span>{LABEL[h.result ?? ''] ?? (h.input.imported ? 'From the old app' : h.wants_phone ? 'Waiting for the phone' : 'Did not finish')}</span>
+                <span>{LABEL[h.result ?? ''] ?? (h.input.imported ? 'From the old app' : 'Did not finish')}</span>
                 <span style={{ color: 'var(--ink3)' }}>{new Date(h.created_at).toLocaleString()}</span>
               </div>
             ))}

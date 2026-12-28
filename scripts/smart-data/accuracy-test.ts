@@ -4,8 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { liveProviders, type FoundPerson, type FoundPhone, type PersonQuery } from '../../app/lib/smart-data/providers'
-import { namesFit } from '../../app/lib/smart-data/import-rules'
-import { linkedinKey, linkedinUrl, domainOf, emailOf, phoneOf, sameCompany } from '../../app/lib/smart-data/normalize'
+import { linkedinKey, linkedinUrl, domainOf, emailOf, phoneOf, sameCompany, samePersonName } from '../../app/lib/smart-data/normalize'
 import { mvSettles, verdict, type MvResult, type ZbResult } from '../../app/lib/smart-data/email-rules'
 import { NotCharged, type Paid } from '../../app/lib/smart-data/ledger'
 
@@ -66,7 +65,7 @@ async function main() {
         const known = emailOf(c.email)!, got = (s.value as FoundPerson | null)?.emails ?? []
         if (!got.length) continue
         const f = s.value as FoundPerson
-        if (how === 'name' && !(namesFit(`${c.firstname} ${c.lastname}`, `${f.firstName} ${f.lastName}`) && sameCompany({ name: c.company }, { name: f.company?.name, domain: f.company?.domain ?? domainOf(got[0].split('@')[1]) }))) { t.refused++; if (got.includes(known)) refusedRight++; continue }   // the engine's own rule
+        if (how === 'name' && !(samePersonName(`${c.firstname} ${c.lastname}`, `${f.firstName} ${f.lastName}`) && sameCompany({ name: c.company }, { name: f.company?.name, domain: f.company?.domain ?? domainOf(got[0].split('@')[1]) }))) { t.refused++; if (got.includes(known)) refusedRight++; continue }   // the engine's own rule
         t.found++
         const same = got.includes(known), e = same ? known : got[0], st = status(e)
         if (same) t.same++; else if (domainOf(e.split('@')[1]) === domainOf(known.split('@')[1])) t.sameCompanyOther++; else t.otherCompany++

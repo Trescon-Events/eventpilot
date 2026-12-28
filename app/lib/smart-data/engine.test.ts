@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { enrich, type EngineDeps, type EnrichResult, type Person } from './engine'
-import { paidCall, Uncertain, OutOfCredits, NotCharged, type LedgerStore, type LedgerRow } from './ledger'
+import { paidCall, Uncertain, OutOfCredits, NotCharged, Waiting, paidLater, type LedgerStore, type LedgerRow } from './ledger'
 import { verdict } from './email-rules'
-import { linkedinKey, domainOf, sameCompany } from './normalize'
+import { linkedinKey, domainOf, sameCompany, samePersonName, companyKey } from './normalize'
 import { dueAlerts, readBalances } from './credits'
 import { liveProviders, type Providers } from './providers'
 
@@ -30,7 +30,7 @@ const fake = (over: Partial<Providers> = {}): Providers => ({
   zeroBounce: async () => { calls.push('zb'); return { credits: 1, value: { status: 'valid' } } },
   ...over,
 })
-const deps = (over: Partial<EngineDeps> = {}, ledger = memoryLedger()): EngineDeps => ({ providers: fake(), ledger: ledger.store, hubspot: async () => null, records: async () => null, phoneWaits: [], ...over })
+const deps = (over: Partial<EngineDeps> = {}, ledger = memoryLedger()): EngineDeps => ({ providers: fake(), ledger: ledger.store, hubspot: async () => null, records: async () => null, phoneWaits: [], busyWaits: [], ...over })
 const run = async (d: EngineDeps, opts = {}) => (await enrich({ linkedinUrl: 'https://www.linkedin.com/in/Asha-Rao/?x=1' }, opts, d)) as EnrichResult
 
 test('email verdicts follow PRD 4.2', () => {
@@ -177,4 +177,89 @@ test('credit warnings: once per level, again after a new cycle, never on a faile
   assert.deepEqual(dueAlerts(at(5, 9000), limits, first.state).state, none)
   const real = await readBalances({ APOLLO_API_KEY: 'k', LUSHA_API_KEY: 'k' }, (async (u: string) => new Response(JSON.stringify(u.includes('apollo') ? { num_credits_remaining: 166687, effective_num_lead_credits: 180005 } : { usage: { credits: { total: 250034, remaining: 21459 } } }))) as unknown as typeof fetch)
   assert.equal(real.apollo?.used, 13318); assert.equal(real.lusha?.left, 21459)
+})
+
+const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString()
+const heldPerson = (over: Partial<Person> = {}): Person => ({ id: 'c1', firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com', country: 'India' }, email: { address: 'asha@acme.com', status: 'good', source: 'import', checkedAt: ago(120) }, phones: [], ...over })
+const byName = async (d: EngineDeps, opts = {}, company = 'Acme Ltd') => (await enrich({ firstName: 'Asha', lastName: 'Rao', company }, opts, d)) as EnrichResult
+
+test('an address held as good that now bounces is not shown, and is marked bad', async () => {
+  const r = await run(deps({ records: async () => heldPerson(), providers: fake({ millionVerifier: async () => ({ credits: 1, value: { result: 'invalid', quality: 'bad' } }), zeroBounce: async () => ({ credits: 1, value: { status: 'invalid' } }) }) }))
+  assert.equal(r.person.email, null); assert.deepEqual(r.person.badEmails, ['asha@acme.com'])
+})
+
+test('an old good address is checked again before anything is bought, and is not called good if the check fails', async () => {
+  calls.length = 0
+  const ok = await run(deps({ records: async () => heldPerson() }))
+  assert.equal(ok.person.email?.status, 'good'); assert.deepEqual(calls, ['mv'])
+  const down = async () => { throw new NotCharged('not set up') }
+  const r = await run(deps({ records: async () => heldPerson(), providers: fake({ millionVerifier: down, zeroBounce: down, apolloMatch: async () => ({ credits: 0, value: null }) }) }))
+  assert.equal(r.person.email?.status, 'unknown')
+})
+
+test('MillionVerifier missing: ZeroBounce checks alone', async () => {
+  const r = await run(deps({ providers: fake({ millionVerifier: async () => { throw new NotCharged('MillionVerifier is not set up') } }) }), { jobId: 'j' })
+  assert.equal(r.person.email?.status, 'good')
+})
+
+test('by name, then by link, then by another spelling of the company: paid once', async () => {
+  const ledger = memoryLedger(); calls.length = 0
+  await byName(deps({}, ledger)); await run(deps({}, ledger)); await byName(deps({}, ledger), {}, 'ACME')
+  assert.equal(calls.filter(c => c === 'apollo').length, 1)
+  assert.equal(companyKey('Acme Pvt. Ltd.'), companyKey('acme'))
+})
+
+test('a phone held under the link is not bought again when asked by name', async () => {
+  calls.length = 0
+  const r = await byName(deps({ records: async () => heldPerson({ email: { address: 'asha@acme.com', status: 'good', source: 'x', checkedAt: ago(1) }, phones: [{ phone: '+911234567', kind: 'mobile', doNotCall: false, source: 'lusha' }] }) }), { wantsPhone: true })
+  assert.equal(r.fromRecords, true); assert.deepEqual(calls, [])
+})
+
+test('a job change replaces title and company together; two companies are never mixed', async () => {
+  const beta = async () => ({ credits: 1, value: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'CEO', linkedinUrl: null, company: { name: 'Beta', domain: 'beta.com' }, emails: ['asha@beta.com'] } })
+  const r = await run(deps({ records: async () => heldPerson({ email: null }), providers: fake({ apolloMatch: beta }) }))
+  assert.equal(r.person.jobTitle, 'CEO'); assert.deepEqual(r.person.company, { name: 'Beta', domain: 'beta.com' })
+})
+
+test('while another lookup is buying, the next provider is not paid as well', async () => {
+  for (const [op, opts] of [['lusha:phone', { wantsPhone: true }], ['apollo:email', {}]] as const) {
+    const ledger = memoryLedger(); calls.length = 0
+    await ledger.store.begin({ provider: 'x', operation: 'x', callKey: `${op}:li:asha-rao` })
+    const r = await run(deps({}, ledger), opts)
+    assert.ok(!calls.includes('apolloPhone') && !calls.includes('lusha')); assert.ok(r.notes.some(n => n.includes('someone else right now')))
+  }
+})
+
+test('someone who unsubscribed is stopped even when only their name was given, and even from our own records', async () => {
+  const hubspot = async (q: { linkedinUrl?: string | null }) => q.linkedinUrl ? { hubspotId: '1', person: { emails: [] }, phones: [], doNotContact: 'Unsubscribed' } : null
+  assert.equal((await byName(deps({ hubspot }))).blocked, 'Unsubscribed')
+  assert.equal((await run(deps({ hubspot, records: async () => heldPerson({ email: { address: 'a@acme.com', status: 'good', source: 'x', checkedAt: ago(1) } }) }))).blocked, 'Unsubscribed')
+})
+
+test('a name nobody found is not found, whatever company was typed', async () => {
+  const none = async () => ({ credits: 0, value: null })
+  assert.equal((await byName(deps({ providers: fake({ apolloMatch: none, lushaEmail: none }) }))).outcome, 'not_found')
+})
+
+test('an unfinished check is not repeated within a day, and a reused check keeps its own date', async () => {
+  const ledger = memoryLedger(); let mv = 0
+  const providers = fake({ millionVerifier: async () => { mv++; return { credits: 0, value: { result: 'unknown', quality: '' } } }, zeroBounce: async () => ({ credits: 0, value: { status: 'unknown' } }) })
+  await run(deps({ providers }, ledger)); await run(deps({ providers }, ledger)); assert.equal(mv, 1)
+  const l2 = memoryLedger(); await run(deps({}, l2)); for (const r of l2.rows) r.createdAt = ago(60)
+  assert.ok(Date.parse((await run(deps({}, l2))).person.email!.checkedAt!) < Date.now() - 59 * 864e5)
+})
+
+test('late phone: a failed read keeps the paid request open; out of credits closes it so it can be asked again', async () => {
+  const ledger = memoryLedger(), meta = { provider: 'apollo', operation: 'phone', callKey: 'k' }
+  await assert.rejects(paidLater(ledger.store, meta, async () => ({ ref: '1' }), async () => { throw new Error('network') }, []), Waiting)
+  assert.equal(ledger.rows[0].status, 'pending')
+  await assert.rejects(paidLater(ledger.store, meta, async () => ({ ref: '2' }), async () => { throw new OutOfCredits('Apollo') }, []), OutOfCredits)
+  assert.equal(ledger.rows[0].status, 'failed'); assert.equal(ledger.rows.length, 1)
+})
+
+test('people and companies that only share a common word are different', () => {
+  assert.ok(!samePersonName('Mohammed Ali', 'Mohammed Khan') && !samePersonName('Syed Imran Ali', 'Syed Farhan Ali') && !samePersonName('Asha Rao', 'Vikram Rao'))
+  assert.ok(samePersonName('Jon Smith', 'Jonathan Smith') && samePersonName('Mohammed Khan', 'Mohammed Ali Khan') && samePersonName('Khan, Mohammed', 'Mohammed Khan') && samePersonName('Md Ali', 'Mohammed Ali'))
+  assert.ok(!sameCompany({ name: 'Dubai Islamic Bank' }, { name: 'Abu Dhabi Commercial Bank' }) && !sameCompany({ name: 'Abu Dhabi Islamic Bank' }, { name: 'First Abu Dhabi Bank' }) && !sameCompany({ name: 'Dubai Islamic Bank' }, { domain: 'dubai.ae' }))
+  assert.ok(sameCompany({ name: 'Development Partners International' }, { name: 'Development Partners International (DPI)' }) && sameCompany({ name: 'Dubai Islamic Bank' }, { name: 'Dubai Islamic Bank PJSC' }) && sameCompany({ name: 'Abu Dhabi Islamic Bank' }, { name: 'ADIB', domain: 'adib.ae' }) && sameCompany({ name: 'Tata Consultancy Services' }, { name: 'TCS' }))
 })

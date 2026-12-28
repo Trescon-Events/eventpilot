@@ -1,8 +1,7 @@
 // The one enrichment engine (PRD 4.1), used by Lookup and by background jobs. It takes its storage and providers as arguments,
 // so the order of work and the money rules can be tested without a database or a paid call.
-import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
-import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, sameCompany, nameKey, domainOf, emailOf } from './normalize'
-import { namesFit } from './import-rules'
+import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, RateLimited, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
+import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, sameCompany, samePersonName, companyKey, nameKey, domainOf, emailOf } from './normalize'
 import { mvSettles, verdict, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
 import type { FoundPerson, FoundPhone, PersonQuery, Providers } from './providers'
 
@@ -11,8 +10,10 @@ export interface Person {
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; hubspotId?: string | null
   company?: FoundPerson['company']
-  email?: { address: string; status: EmailStatus; source: string; checkedAt: string } | null
+  email?: { address: string; status: EmailStatus; source: string; checkedAt: string | null } | null
   phones: (FoundPhone & { source: string })[]
+  /** Held or offered addresses that turned out to bounce, so the record can say so. */
+  badEmails?: string[]
 }
 export interface HubSpotHit { hubspotId: string; person: FoundPerson; phones: string[]; doNotContact: string | null }
 export interface EngineDeps {
@@ -24,6 +25,8 @@ export interface EngineDeps {
   now?: () => number
   /** Pauses while waiting for Apollo's phone answer. After the last one the answer is collected later. */
   phoneWaits?: number[]
+  /** Pauses while someone else is buying the same detail, to share their answer. */
+  busyWaits?: number[]
 }
 export interface EnrichInput { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string }
 export interface EnrichOptions { wantsPhone?: boolean; staffId?: string | null; eventId?: string | null; jobId?: string | null }
@@ -46,18 +49,28 @@ export function queryFrom(input: EnrichInput): { query: PersonQuery; key: string
     if (!k) return { error: 'That is not a LinkedIn profile link (linkedin.com/in/…).' }
     return { query: { linkedinUrl: linkedinUrl(k) }, key: `li:${k}` }
   }
-  const first = input.firstName?.trim(), last = input.lastName?.trim(), company = input.company?.trim(), domain = domainOf(input.domain)
+  const first = input.firstName?.trim(), last = input.lastName?.trim(), company = input.company?.trim(), domain = domainOf(input.domain) ?? domainOf(company)
   if (!first || !last || !(company || domain)) return { error: 'Give a LinkedIn link, or first name, last name and company.' }
-  return { query: { firstName: first, lastName: last, company: company || null, domain }, key: `nm:${nameKey(`${first} ${last}`)}|${domain ?? nameKey(company)}` }
+  return { query: { firstName: first, lastName: last, company: company || null, domain }, key: `nm:${nameKey(`${first} ${last}`)}|${domain ?? companyKey(company)}` }
 }
 
-/** Fill only what is empty: an earlier, better source is never overwritten by a later one. */
-function fill(p: Person, f: FoundPerson | null) {
+const nameOf = (p: { firstName?: string | null; lastName?: string | null }) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+const blanks = <T extends object>(have: T, more: T): T => ({ ...more, ...Object.fromEntries(Object.entries(have).filter(([, v]) => v)) }) as T
+
+/** Fill only what is empty. A job is taken whole: the title and company details of two employers are never mixed. */
+function fill(p: Person, f: FoundPerson | null, newestJob = false) {
   if (!f) return
-  p.firstName ||= f.firstName; p.lastName ||= f.lastName; p.jobTitle ||= f.jobTitle; p.seniority ||= f.seniority; p.country ||= f.country; p.city ||= f.city
-  p.apolloId ||= f.apolloId
-  p.linkedinUrl ||= f.linkedinUrl && linkedinKey(f.linkedinUrl) ? linkedinUrl(linkedinKey(f.linkedinUrl)!) : p.linkedinUrl
-  if (f.company) p.company = { ...f.company, ...Object.fromEntries(Object.entries(p.company ?? {}).filter(([, v]) => v)) }
+  p.firstName ||= f.firstName; p.lastName ||= f.lastName; p.country ||= f.country; p.city ||= f.city; p.apolloId ||= f.apolloId
+  const k = linkedinKey(f.linkedinUrl)
+  if (k) p.linkedinUrl ||= linkedinUrl(k)
+  const same = !p.company?.name || !f.company?.name || sameCompany(p.company, f.company) || sameCompany(f.company, p.company)
+  if (newestJob && f.company?.name) {   // a paid answer about this very person is newer than what was held
+    p.jobTitle = f.jobTitle || (same ? p.jobTitle : null); p.seniority = f.seniority || (same ? p.seniority : null)
+    p.company = same ? blanks(f.company, p.company ?? {}) : f.company
+  } else if (same) {
+    p.jobTitle ||= f.jobTitle; p.seniority ||= f.seniority
+    if (f.company) p.company = blanks(p.company ?? {}, f.company)
+  }
 }
 
 export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: EngineDeps): Promise<EnrichResult | { error: string }> {
@@ -68,95 +81,144 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const notes: string[] = []
   let credits = 0
 
-  let phonePending = false
-  type Ask<T> = (meta: LedgerMeta) => Promise<{ value: T; credits: number }>
-  const buy = <T,>(provider: string, operation: string, subject: string, run: () => Promise<Paid<T>>, reusable?: (v: T) => boolean) =>
+  const note = (n: string) => { if (!notes.includes(n)) notes.push(n) }
+
+  let phonePending = false, busy = false
+  type Got<T> = { value: T; credits: number; at?: string }
+  const buy = <T,>(provider: string, operation: string, subject: string, run: () => Promise<Paid<T>>, reusable?: (v: T, ageMs: number) => boolean) =>
     ask<T>(provider, operation, subject, meta => paidCall(deps.ledger, meta, run, { reusable, now: now() }))
-  async function ask<T>(provider: string, operation: string, subject: string, call: Ask<T>): Promise<T | null> {
+  async function ask<T>(provider: string, operation: string, subject: string, call: (meta: LedgerMeta) => Promise<Got<T>>, waits = opts.jobId ? [] : deps.busyWaits ?? [2000, 3000, 5000]): Promise<Got<T> | null> {
+    if (busy && operation !== 'verify') return null
     const meta: LedgerMeta = { provider, operation, callKey: `${provider}:${operation}:${subject}`, staffId: opts.staffId, eventId: opts.eventId, jobId: opts.jobId, contactId: person.id }
     try {
       const r = await call(meta)
       credits += r.credits
-      return r.value
+      return r
     } catch (e) {
-      if (e instanceof Waiting) { phonePending = true; notes.push('Apollo is still looking for the phone number. It is added when it arrives.'); return null }
-      if (e instanceof OutOfCredits && provider === 'lusha' && operation === 'phone') { notes.push('Lusha is out of credits, so the phone was looked for in Apollo.'); return null }
+      if (e instanceof InProgress && waits.length) { await new Promise(r => setTimeout(r, waits[0])); return ask(provider, operation, subject, call, waits.slice(1)) }
+      if (e instanceof Waiting) { phonePending = true; note('Apollo is still looking for the phone number. It is added when it arrives.'); return null }
+      if (e instanceof OutOfCredits && provider === 'lusha' && operation === 'phone') { note('Lusha is out of credits, so the phone was looked for in Apollo.'); return null }
+      if (e instanceof NotCharged && !(e instanceof RateLimited) && provider === 'millionverifier') { note(`${e.message}, so ZeroBounce checked the email alone.`); return null }
       // A background job must stop and retry or pause; a lookup says what happened and carries on with what it has.
       if (opts.jobId && !(e instanceof Uncertain)) throw e
-      if (e instanceof NotCharged || e instanceof Uncertain || e instanceof InProgress) notes.push(e.message)
-      else notes.push(`${provider} did not answer. It may have charged, so it is not asked again automatically.`)
+      // Someone else is buying this very detail. Asking the next provider would pay for it twice.
+      if (e instanceof InProgress && operation !== 'verify') { busy = true; note('This person is being looked up by someone else right now. Try again in a minute.'); return null }
+      if (e instanceof NotCharged || e instanceof Uncertain || e instanceof InProgress) note(e.message)
+      else note(`${provider} did not answer. It may have charged, so it is not asked again automatically.`)
       return null
     }
   }
 
-  const held = await deps.records(query)
-  const person: Person = held ? { ...held, phones: [...held.phones] } : { linkedinUrl: query.linkedinUrl, firstName: query.firstName, lastName: query.lastName, company: query.company ? { name: query.company, domain: query.domain } : null, phones: [] }
-  const fresh = (iso?: string) => !!iso && now() - Date.parse(iso) < 90 * 864e5
-  const emailOk = () => !!person.email && (person.email.status === 'good' || person.email.status === 'risky') && fresh(person.email.checkedAt)
-  const complete = () => !!(person.firstName && person.lastName && person.jobTitle && person.company?.name && emailOk())
+  const byName = !query.linkedinUrl
+  let held = await deps.records(query)
+  const fresh = (iso?: string | null) => !!iso && now() - Date.parse(iso) < 90 * 864e5
+  const usable = (p: Person) => !!p.email && (p.email.status === 'good' || p.email.status === 'risky')
+  const isComplete = (p: Person) => !!(p.firstName && p.lastName && p.jobTitle && p.company?.name && usable(p) && fresh(p.email!.checkedAt))
+  // A name match without a LinkedIn link is only a suggestion (PRD 9.1): it can be shown, but nothing bought is added to it.
+  if (held && byName && !held.linkedinUrl && !(isComplete(held) && (!opts.wantsPhone || held.phones.length))) held = null
+  const person: Person = held ? { ...held, phones: [...held.phones] } : { linkedinUrl: query.linkedinUrl, phones: [] }
+  // An address confirmed long ago is not shown as confirmed until it has been checked again.
+  const old = person.email && !fresh(person.email.checkedAt) ? person.email : null
+  if (old) person.email = { ...old, status: 'unknown' }
+  const emailOk = () => usable(person)
+  const complete = () => isComplete({ ...person, firstName: person.firstName || query.firstName, lastName: person.lastName || query.lastName, company: person.company?.name ? person.company : { name: query.company ?? query.domain } })
   const phoneDone = () => !opts.wantsPhone || person.phones.length > 0
 
-  if (complete() && phoneDone()) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
+  // HubSpot (free). Someone who unsubscribed, bounced or is do-not-contact is not shown or enriched.
+  let checked = ''
+  async function hubCheck(): Promise<HubSpotHit | null> {
+    const ids = `${person.linkedinUrl ?? ''}|${person.email?.address ?? ''}`
+    if (ids === checked) return null
+    checked = ids
+    try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email: person.email?.address }) }
+    catch { note('HubSpot could not be checked.'); return null }
+  }
+  const blocked = (why: string): EnrichResult => ({ outcome: 'not_found', person: { phones: [] }, credits, fromRecords: false, notes, blocked: why })
 
-  // HubSpot (free). Someone who unsubscribed, bounced or is do-not-contact is not enriched.
-  let hub: HubSpotHit | null = null
-  try { hub = await deps.hubspot({ ...query, email: person.email?.address }) }
-  catch { notes.push('HubSpot could not be checked.') }
-  if (hub?.doNotContact) return { outcome: 'not_found', person: { phones: [] }, credits: 0, fromRecords: false, notes, blocked: hub.doNotContact }
-  if (hub) {
-    person.hubspotId = hub.hubspotId
-    fill(person, hub.person)
-    for (const phone of hub.phones) if (!person.phones.some(p => p.phone === phone)) person.phones.push({ phone, kind: 'unknown', doNotCall: false, source: 'hubspot' })
+  const hub = await hubCheck()
+  if (hub?.doNotContact) return blocked(hub.doNotContact)
+  if (complete() && phoneDone()) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
+  // Found by a shared mailbox, the HubSpot record can be a colleague's.
+  const sameHub = hub && samePersonName(nameOf(person), nameOf(hub.person)) ? hub : null
+  if (sameHub) {
+    person.hubspotId = sameHub.hubspotId
+    fill(person, sameHub.person)
+    for (const phone of sameHub.phones) if (!person.phones.some(p => p.phone === phone)) person.phones.push({ phone, kind: 'unknown', doNotCall: false, source: 'hubspot' })
   }
 
   async function tryEmail(address: string, source: string) {
     const e = emailOf(address)
-    if (!e) return
-    const mv = await buy<MvResult>('millionverifier', 'verify', e, () => deps.providers.millionVerifier(e), v => v.result !== 'unknown')
-    const zb = mv && !mvSettles(mv) ? await buy<ZbResult>('zerobounce', 'verify', e, () => deps.providers.zeroBounce(e), v => v.status !== 'unknown') : null
-    const status = verdict(mv, zb)
-    if (status === 'invalid') { notes.push(`An address from ${source} will bounce, so it was not used.`); return }
+    if (!e || person.badEmails?.includes(e)) return
+    // An unfinished check is reused for a day, then tried again.
+    const day = 864e5
+    const mv = await buy<MvResult>('millionverifier', 'verify', e, () => deps.providers.millionVerifier(e), (v, age) => v.result !== 'unknown' || age < day)
+    const zb = mvSettles(mv?.value ?? null) ? null : await buy<ZbResult>('zerobounce', 'verify', e, () => deps.providers.zeroBounce(e), (v, age) => v.status !== 'unknown' || age < day)
+    const status = verdict(mv?.value ?? null, zb?.value ?? null)
+    if (status === 'invalid') {
+      note(`An address from ${source} will bounce, so it was not used.`)
+      person.badEmails = [...person.badEmails ?? [], e]
+      if (person.email?.address === e) person.email = null
+      return
+    }
     // good beats risky beats unknown
     const rank = { good: 3, risky: 2, unknown: 1, invalid: 0 }
-    if (!person.email || !fresh(person.email.checkedAt) || rank[status] > rank[person.email.status]) person.email = { address: e, status, source, checkedAt: new Date(now()).toISOString() }
+    const at = [mv?.at, zb?.at].filter((x): x is string => !!x).sort()[0] ?? null
+    if (!person.email || rank[status] > rank[person.email.status]) person.email = { address: e, status, source, checkedAt: status === 'unknown' ? null : at }
   }
 
-  if (!emailOk()) for (const e of hub?.person.emails ?? []) await tryEmail(e, 'hubspot')
+  if (old) await tryEmail(old.address, old.source)   // checking what we hold is cheaper than buying it again
+  if (!emailOk()) for (const e of sameHub?.person.emails ?? []) await tryEmail(e, 'hubspot')
 
-  const q = (): PersonQuery => ({ ...query, linkedinUrl: query.linkedinUrl ?? person.linkedinUrl, firstName: query.firstName ?? person.firstName, lastName: query.lastName ?? person.lastName, company: query.company ?? person.company?.name, domain: query.domain ?? person.company?.domain })
+  // Once a LinkedIn link is known, everything is asked and logged by that link, however the lookup started.
+  const subject = () => { const k = linkedinKey(query.linkedinUrl ?? person.linkedinUrl); return k ? `li:${k}` : key }
+  // The link alone is asked then: a job we hold may be out of date and would steer the provider wrong.
+  const q = (): PersonQuery => { const link = query.linkedinUrl ?? person.linkedinUrl; return link ? { linkedinUrl: link } : query }
 
-  // Asked by name: a provider may return a namesake at another company, whose address is real but belongs to someone else.
-  function theSamePerson(f: FoundPerson | null, provider: string): FoundPerson | null {
-    if (!f || query.linkedinUrl) return f
+  // Asked by name alone: a provider may return a namesake at another company, whose address is real but belongs to someone else.
+  function theSamePerson(f: FoundPerson, provider: string): boolean {
     const at = { name: f.company?.name, domain: f.company?.domain ?? domainOf(f.emails[0]?.split('@')[1]) }
-    if (namesFit(`${query.firstName} ${query.lastName}`, `${f.firstName ?? ''} ${f.lastName ?? ''}`) && sameCompany({ name: query.company, domain: query.domain }, at)) return f
-    notes.push(`${provider} found someone at ${at.name ?? at.domain ?? 'another company'}, not ${query.company ?? query.domain}, so it was not used. A LinkedIn link would settle it.`)
-    return null
+    if (samePersonName(nameOf(query), nameOf(f)) && sameCompany({ name: query.company, domain: query.domain }, at)) return true
+    note(`${provider} found ${nameOf(f) || 'someone'} at ${at.name ?? at.domain ?? 'an unnamed company'}, which does not fit, so it was not used. A LinkedIn link would settle it.`)
+    return false
+  }
+  let jobIsNew = false
+  async function askFor(provider: 'apollo' | 'lusha'): Promise<FoundPerson | null> {
+    const asked = subject()
+    const f = (await buy<FoundPerson | null>(provider, 'email', asked, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q())))?.value
+    if (!f || (asked === key && byName && !theSamePerson(f, provider === 'apollo' ? 'Apollo' : 'Lusha'))) return null
+    fill(person, f, !jobIsNew)
+    jobIsNew ||= !!f.company?.name
+    // Paid for by name; note the same answer under the link, so asking by link later is free.
+    if (subject() !== asked) await buy(provider, 'email', subject(), async () => ({ value: f, credits: 0 }))
+    return f
   }
 
   if (!complete() || (opts.wantsPhone && !person.phones.length && !q().linkedinUrl)) {
-    const a = theSamePerson(await buy<FoundPerson | null>('apollo', 'email', key, () => deps.providers.apolloMatch(q())), 'Apollo')
-    if (a?.matchConfidence === 'low') notes.push('Apollo says this is a low-confidence match. Check it is the right person.')
-    fill(person, a)
+    const a = await askFor('apollo')
+    if (a?.matchConfidence === 'low') note('Apollo says this is a low-confidence match. Check it is the right person.')
     if (opts.wantsPhone && !person.phones.length) person.phones.push(...(a?.phones ?? []).map(p => ({ ...p, source: 'apollo' })))   // already ours in Apollo, so free
     if (!emailOk()) for (const e of a?.emails ?? []) await tryEmail(e, 'apollo')
   }
-  if (!emailOk()) {
-    const l = theSamePerson(await buy<FoundPerson | null>('lusha', 'email', key, () => deps.providers.lushaEmail(q())), 'Lusha')
-    fill(person, l)
-    for (const e of l?.emails ?? []) { if (emailOk()) break; await tryEmail(e, 'lusha') }
-  }
+  if (!emailOk()) for (const e of (await askFor('lusha'))?.emails ?? []) { if (emailOk()) break; await tryEmail(e, 'lusha') }
+
+  // A link or address found just now may belong to someone who has unsubscribed.
+  const late = await hubCheck()
+  if (late?.doNotContact) return blocked(late.doNotContact)
 
   if (opts.wantsPhone && !person.phones.length) {
     // By name alone the phone could be a namesake's, so the person must first be pinned down by a LinkedIn link.
-    if (!q().linkedinUrl) notes.push('No phone was looked for: without a LinkedIn link it could belong to someone else.')
+    if (!q().linkedinUrl) note('No phone was looked for: without a LinkedIn link it could belong to someone else.')
     else for (const source of ['lusha', 'apollo'] as const) {
-      const found = source === 'lusha'
-        ? await buy<FoundPhone[]>('lusha', 'phone', key, () => deps.providers.lushaPhone(q()))
-        : await ask<FoundPhone[]>('apollo', 'phone', key, meta => paidLater(deps.ledger, meta, () => deps.providers.apolloPhoneStart(q()), deps.providers.apolloPhoneResult, opts.jobId ? [] : deps.phoneWaits ?? [3000, 5000, 8000, 10_000], { now: now() }))
+      const found = (source === 'lusha'
+        ? await buy<FoundPhone[]>('lusha', 'phone', subject(), () => deps.providers.lushaPhone(q()))
+        : await ask<FoundPhone[]>('apollo', 'phone', subject(), meta => paidLater(deps.ledger, meta, () => deps.providers.apolloPhoneStart(q()), deps.providers.apolloPhoneResult, opts.jobId ? [] : deps.phoneWaits ?? [3000, 5000, 8000, 10_000], { now: now() })))?.value
       if (found?.length) { person.phones.push(...found.map(p => ({ ...p, source }))); break }
     }
   }
 
-  return { outcome: outcomeOf(person, opts.wantsPhone), person, credits, fromRecords: false, notes, phonePending }
+  // What was typed fills the gaps only when the person was really found; it is never proof by itself.
+  const found = !!(person.email || person.jobTitle || person.company?.name || person.phones.length)
+  person.firstName ||= query.firstName; person.lastName ||= query.lastName
+  if (found && !person.company?.name && (query.company || query.domain)) person.company = { name: query.company ?? query.domain, domain: query.domain }
+  return { outcome: found ? outcomeOf(person, opts.wantsPhone) : 'not_found', person, credits, fromRecords: false, notes, phonePending }
 }

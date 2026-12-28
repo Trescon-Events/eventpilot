@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   if (b.action === 'add_role' || b.action === 'remove_role') {
     if (!who.can.admin) return deny()
     const role = b.role as Role
-    if (!ROLES.includes(role) || !(await isStaff(b.staffId))) return bad('Choose a person and a role.')
+    if (!ROLES.includes(role) || typeof b.staffId !== 'string' || (b.action === 'add_role' && !(await isStaff(b.staffId)))) return bad('Choose a person and a role.')
     const { error } = b.action === 'add_role'
       ? await supabaseAdmin.from('ld_roles').upsert({ staff_id: b.staffId, role, added_by: who.staffId })
       : await supabaseAdmin.from('ld_roles').delete().eq('staff_id', b.staffId).eq('role', role)

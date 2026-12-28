@@ -2,9 +2,9 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
 import type { LedgerStore } from './ledger'
-import type { EngineDeps, HubSpotHit, Person } from './engine'
+import type { EngineDeps, EnrichResult, HubSpotHit, Person } from './engine'
 import { liveProviders, type PersonQuery } from './providers'
-import { linkedinKey, linkedinUrl, nameKey, emailOf, domainOf, phoneOf } from './normalize'
+import { linkedinKey, linkedinUrl, nameKey, companyKey, samePersonName, emailOf, domainOf, phoneOf } from './normalize'
 
 const ok = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
 
@@ -27,13 +27,14 @@ export const ledgerStore: LedgerStore = {
 const COMPANY = 'id, name, domain, website, country, industry, size_range'
 const CONTACT = `id, first_name, last_name, job_title, seniority, country, city, linkedin_url, apollo_person_id, hubspot_id, company:ld_companies(${COMPANY}), emails:ld_emails(email, status, source, checked_at), phones:ld_phones(phone, kind, do_not_call, source)`
 
-/* By LinkedIn link, then name with company domain (PRD 9.1: a name match is only used for display, never merged). */
+/* By LinkedIn link, then name with company (PRD 9.1: a name match is only a suggestion; the engine decides what it may be used for). */
 async function findContactRow(q: PersonQuery) {
   const key = linkedinKey(q.linkedinUrl)
   if (key) return ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('linkedin_key', key).maybeSingle())
-  if (!q.firstName || !q.lastName || !q.domain) return null
-  const rows = ok(await supabaseAdmin.from('ld_contacts').select(`${CONTACT}, c:ld_companies!inner(domain)`).eq('name_key', nameKey(`${q.firstName} ${q.lastName}`)).eq('c.domain', q.domain).limit(2))
-  return rows?.length === 1 ? rows[0] : null
+  if (!q.firstName || !q.lastName || !(q.domain || q.company)) return null
+  const rows = ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('name_key', nameKey(`${q.firstName} ${q.lastName}`)).not('company_id', 'is', null).limit(50)) as unknown as { company: { name: string; domain: string | null } }[]
+  const at = rows.filter(r => q.domain && r.company.domain ? r.company.domain === q.domain : !!q.company && companyKey(r.company.name) === companyKey(q.company))
+  return at.length === 1 ? at[0] : null
 }
 
 async function records(q: PersonQuery): Promise<Person | null> {
@@ -45,7 +46,7 @@ async function records(q: PersonQuery): Promise<Person | null> {
   return {
     id: r.id, firstName: r.first_name, lastName: r.last_name, jobTitle: r.job_title, seniority: r.seniority, country: r.country, city: r.city, linkedinUrl: r.linkedin_url, apolloId: r.apollo_person_id, hubspotId: r.hubspot_id,
     company: r.company ? { name: r.company.name, domain: r.company.domain, website: r.company.website, country: r.company.country, industry: r.company.industry, size: r.company.size_range } : null,
-    email: e ? { address: e.email, status: e.status, source: e.source, checkedAt: e.checked_at ?? '1970-01-01T00:00:00Z' } : null,
+    email: e ? { address: e.email, status: e.status, source: e.source, checkedAt: e.checked_at } : null,
     phones: (r.phones ?? []).map((p: { phone: string; kind: string; do_not_call: boolean; source: string }) => ({ phone: p.phone, kind: p.kind ?? 'unknown', doNotCall: p.do_not_call, source: p.source })),
   }
 }
@@ -64,48 +65,78 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   if (!filterGroups.length) return null
   const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts/search', {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000),
-    body: JSON.stringify({ limit: 1, filterGroups, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'country', 'city', 'website', 'linkedin', 'phone', 'mobilephone', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum'] }),
+    body: JSON.stringify({ limit: 10, filterGroups, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'country', 'city', 'website', 'linkedin', 'hs_linkedin_url', 'phone', 'mobilephone', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum'] }),
   })
   if (!res.ok) throw new Error(`HubSpot search failed (${res.status})`)
-  const hit = (await res.json()).results?.[0]
+  const hits = ((await res.json()).results ?? []) as { id: string; properties: Record<string, string | null> }[]
+  const hit = hits.find(h => slug && [h.properties.linkedin, h.properties.hs_linkedin_url].some(u => linkedinKey(u) === slug)) ?? hits[0]
   if (!hit) return null
-  const p = hit.properties as Record<string, string | null>
-  const doNotContact = p.hs_email_optout === 'true' ? 'This person has unsubscribed (HubSpot).' : p.hs_email_hard_bounce_reason_enum || Number(p.hs_email_bounce) > 0 ? 'Email to this person has bounced (HubSpot).' : null
+  const p = hit.properties
+  const stop = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'This person has unsubscribed (HubSpot).' : p.hs_email_hard_bounce_reason_enum || Number(p.hs_email_bounce) > 0 ? 'Email to this person has bounced (HubSpot).' : null
+  const doNotContact = hits.map(h => stop(h.properties)).find(Boolean) ?? null
   const domain = domainOf(p.website)
   return {
     hubspotId: hit.id, doNotContact, phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
-    person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: p.linkedin, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
+    person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: linkedinKey(p.linkedin) ? p.linkedin : p.hs_linkedin_url, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
   }
 }
 
 export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot })
 
-/** Keep what was found. Empty values never replace held ones. Returns the contact id. */
-export async function savePerson(p: Person, source: string): Promise<string | null> {
-  const key = linkedinKey(p.linkedinUrl)
-  if (!p.firstName && !p.email) return null
-  const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''))
-  const now = new Date().toISOString()
+/** Keep the outcome of an enrichment. Returns the contact id. Someone who was not found is not kept, only what was typed is known. */
+export async function saveResult(r: EnrichResult, source: string): Promise<string | null> {
+  if (r.blocked) return null
+  if (r.fromRecords) return r.person.id ?? null
+  return r.person.id || r.outcome !== 'not_found' || r.phonePending ? savePerson(r.person, source) : null
+}
 
-  let companyId: string | null = null
-  if (p.company?.name) {
-    const domain = domainOf(p.company.domain ?? p.company.website)
-    const existing = domain
-      ? ok(await supabaseAdmin.from('ld_companies').select('id').eq('domain', domain).maybeSingle())
-      : ok(await supabaseAdmin.from('ld_companies').select('id').eq('name_key', nameKey(p.company.name)).is('domain', null).limit(1).maybeSingle())
-    const patch = clean({ website: p.company.website, country: p.company.country, industry: p.company.industry, size_range: p.company.size, domain })
-    if (existing) { companyId = existing.id; ok(await supabaseAdmin.from('ld_companies').update({ ...patch, last_used_at: now, updated_at: now }).eq('id', existing.id)) }
-    else companyId = ok(await supabaseAdmin.from('ld_companies').insert({ ...patch, name: p.company.name, name_key: nameKey(p.company.name), source, enriched_at: now }).select('id').single())!.id
-  }
+const clash = (e: { code?: string } | null) => e?.code === '23505'
+const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''))
 
-  const fields = clean({ first_name: p.firstName, last_name: p.lastName, full_name: `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim(), name_key: nameKey(`${p.firstName ?? ''} ${p.lastName ?? ''}`), job_title: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, company_id: companyId, linkedin_key: key, linkedin_url: key ? linkedinUrl(key) : null, apollo_person_id: p.apolloId, hubspot_id: p.hubspotId })
-  let id = p.id ?? null
-  if (!id && key) id = ok(await supabaseAdmin.from('ld_contacts').select('id').eq('linkedin_key', key).maybeSingle())?.id ?? null
-  if (!id && p.email) id = ok(await supabaseAdmin.from('ld_emails').select('contact_id').eq('email', p.email.address).limit(1).maybeSingle())?.contact_id ?? null
-  if (id) ok(await supabaseAdmin.from('ld_contacts').update({ ...fields, last_used_at: now, updated_at: now }).eq('id', id))
-  else id = ok(await supabaseAdmin.from('ld_contacts').insert({ ...fields, source, enriched_at: now }).select('id').single())!.id
+async function saveCompany(c: NonNullable<Person['company']>, source: string, now: string, again = false): Promise<string | null> {
+  if (!c.name) return null
+  const domain = domainOf(c.domain ?? c.website), table = () => supabaseAdmin.from('ld_companies')
+  const patch = clean({ website: c.website, country: c.country, industry: c.industry, size_range: c.size, domain })
+  let id: string | null = null
+  if (domain) id = ok(await table().select('id').eq('domain', domain).maybeSingle())?.id ?? null
+  else { const rows = ok(await table().select('id').eq('name_key', nameKey(c.name)).limit(2)) ?? []; if (rows.length === 1) id = rows[0].id }
+  if (id) { ok(await table().update({ ...patch, last_used_at: now, updated_at: now }).eq('id', id)); return id }
+  const r = await table().insert({ ...patch, name: c.name, name_key: nameKey(c.name), source, enriched_at: now }).select('id').single()
+  if (clash(r.error) && !again) return saveCompany(c, source, now, true)   // someone else added it a moment ago
+  return ok(r)!.id
+}
 
-  if (p.email) ok(await supabaseAdmin.from('ld_emails').upsert({ contact_id: id, email: p.email.address, status: p.email.status, source: p.email.source, checked_at: p.email.checkedAt }, { onConflict: 'contact_id,email' }))
+/** Which record is this person? By LinkedIn link, then the record the lookup started from, then a shared email if the name fits
+ *  and the links do not contradict each other (a mailbox such as info@ can belong to several people). */
+async function whichContact(p: Person, key: string | null) {
+  const get = () => supabaseAdmin.from('ld_contacts').select('id, first_name, last_name, linkedin_key')
+  if (key) { const r = ok(await get().eq('linkedin_key', key).maybeSingle()); if (r) return r }
+  if (p.id) { const r = ok(await get().eq('id', p.id).maybeSingle()); if (r && (!r.linkedin_key || !key)) return r }
+  if (!p.email || !p.firstName || !p.lastName) return null
+  const ids = (ok(await supabaseAdmin.from('ld_emails').select('contact_id').eq('email', p.email.address).limit(20)) ?? []).map(e => e.contact_id)
+  if (!ids.length) return null
+  const fits = (ok(await get().in('id', ids)) ?? []).filter(r => r.first_name && r.last_name && samePersonName(`${r.first_name} ${r.last_name}`, `${p.firstName} ${p.lastName}`) && (!r.linkedin_key || !key))
+  return fits.length === 1 ? fits[0] : null
+}
+
+/** Keep what was found. Empty values never replace held ones, and a name already held is not changed by a lookup. */
+export async function savePerson(p: Person, source: string, again = false): Promise<string | null> {
+  const key = linkedinKey(p.linkedinUrl), now = new Date().toISOString()
+  if (!p.firstName && !p.email && !key) return null
+  const companyId = p.company ? await saveCompany(p.company, source, now) : null
+  const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+  const names = clean({ first_name: p.firstName, last_name: p.lastName, full_name: name, name_key: nameKey(name) })
+  const fields = clean({ job_title: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, company_id: companyId, linkedin_key: key, linkedin_url: key ? linkedinUrl(key) : null, apollo_person_id: p.apolloId, hubspot_id: p.hubspotId })
+  const row = await whichContact(p, key)
+  const w = row
+    ? await supabaseAdmin.from('ld_contacts').update({ ...fields, ...(row.first_name && row.last_name ? {} : names), last_used_at: now, updated_at: now }).eq('id', row.id).select('id').single()
+    : await supabaseAdmin.from('ld_contacts').insert({ ...names, ...fields, source, enriched_at: now }).select('id').single()
+  if (clash(w.error) && !again) return savePerson(p, source, true)   // two lookups of one person at the same moment
+  const id = ok(w)!.id as string
+
+  // A check that did not finish never replaces an earlier answer.
+  if (p.email) ok(await supabaseAdmin.from('ld_emails').upsert({ contact_id: id, email: p.email.address, status: p.email.status, source: p.email.source, checked_at: p.email.checkedAt }, { onConflict: 'contact_id,email', ignoreDuplicates: p.email.status === 'unknown' }))
+  if (p.badEmails?.length) ok(await supabaseAdmin.from('ld_emails').update({ status: 'invalid', checked_at: now }).eq('contact_id', id).in('email', p.badEmails))
   for (const ph of p.phones) ok(await supabaseAdmin.from('ld_phones').upsert({ contact_id: id, phone: ph.phone, kind: ph.kind, do_not_call: ph.doNotCall, source: ph.source, checked_at: now }, { onConflict: 'contact_id,phone', ignoreDuplicates: true }))
   return id
 }
