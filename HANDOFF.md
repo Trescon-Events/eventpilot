@@ -5,16 +5,16 @@
 
 ---
 
-## Smart Data release 1a (28 Dec 2026) — Claude Code with Madhu. Branch `feat/smart-data` (worktree ../EventPilot-smart-data). NOT pushed, NOT deployed, migration NOT applied
+## Smart Data release 1a (29 Dec 2026) — Claude Code with Madhu. Branch `feat/smart-data` (worktree ../EventPilot-smart-data). NOT pushed, NOT deployed, migration NOT applied
 
 Spec: `docs/build_suggestions/smart-data.md`.
-- Built: `supabase/smart_data_core_migration.sql` (tested on local Postgres only); `app/lib/smart-data/` (engine, paid-call ledger, email rules, provider adapters, roles, lookup); `worker/data-worker/`; `/smart-data` Lookup, Usage, Settings and their APIs.
-- Checked: 15 unit tests on sample responses, typecheck, build, check:nav, check:keys, signed-out refused locally.
-- NOT done in 1a: Lovable import; live provider calls (no keys yet; response shapes unverified, Apollo credit figures are estimates); accuracy test run; kill-the-worker test against a real database; screens not yet seen in a browser.
-- Waiting on Madhu: Lovable CSVs in `/Users/madhu/smartdata-export/`; four provider keys; HubSpot `crm.lists.read/write`; confirm DRT lead is Suresh Yadavakrishnan.
-- Test set: `/Users/madhu/smartdata-export/accuracy-test-set.json` (50 HubSpot contacts, personal data, never commit).
-- Keys page note: APOLLO / LUSHA / MILLION_VERIFIER are live again (were retired); ZEROBOUNCE added. Tell Khalifa about Task Manager changes when 1b adds them (none yet).
-
+- Built: `supabase/smart_data_core_migration.sql`; `app/lib/smart-data/` (engine, paid-call ledger, email rules, providers, roles, lookup, credit warnings); `worker/data-worker/`; `/smart-data` Lookup, Usage, Settings and their APIs; `scripts/smart-data/` (Lovable unpacker, importer, accuracy test).
+- Import: `scripts/smart-data/import-lovable.ts` writes files to `~/smartdata-export/import/`; load with `psql -f load.sql` from that folder. Loaded twice into an empty local database, same counts. Refresh `staff.json` from production just before the real load.
+- Tested on the `eventpilot-test` project with made-up people and fake provider replies: who can get in (signed out, vendor, no role, lookup, lead, admin), daily limit, no second charge, late phone answers, backup manager change, credit warnings, worker killed mid-job, clean stop on deploy.
+- Real provider facts: Apollo match 1 credit every time, repeats included; phone +5 when found; the phone answer comes later through `webhook_result`. Lusha phone about 6, email 1 to 3, repeat 1. Balances: Apollo `users/api_profile?include_credit_usage=true`, Lusha `account/usage`.
+- NOT done: MillionVerifier has no key, so it has never been called live and the accuracy test has only used ZeroBounce.
+- Go-live needs: migration, data load, roles, a Railway service `data-worker` (variables and drain time are listed in its Dockerfile), APOLLO/LUSHA/MILLION_VERIFIER/ZEROBOUNCE keys on the web service too, then the push.
+- Tell Khalifa about Task Manager changes when 1b adds them (none yet).
 ---
 
 ## Website Admin: second website (DFWS) — 29 Dec 2026
