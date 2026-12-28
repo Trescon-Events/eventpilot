@@ -1,8 +1,10 @@
 // Provider adapters (PRD 4.5). Each sits behind the Providers interface so one can be replaced after the accuracy test.
-// NOT YET RUN AGAINST THE LIVE ACCOUNTS: the response shapes come from the providers' documentation and the old Smart Data code.
-// Apollo does not report credits on a match, so its figures are estimates (1 for a match, 8 for a phone) until checked against the account.
+// Apollo, Lusha and ZeroBounce were checked against the live accounts on 29 December 2026; MillionVerifier has not been yet (no key).
+// Apollo charges 1 credit for every match, repeats included, and does not report it; a phone found adds the 5 it does report.
+// Lusha reports its charge. It holds 1 credit for a search that finds nobody and gives it back later.
+// A figure the provider did not return is marked as an estimate.
 import { NotCharged, OutOfCredits, RateLimited, type Paid } from './ledger'
-import { emailOf, domainOf } from './normalize'
+import { emailOf, domainOf, phoneOf } from './normalize'
 import type { MvResult, ZbResult } from './email-rules'
 
 export interface PersonQuery { linkedinUrl?: string | null; firstName?: string | null; lastName?: string | null; fullName?: string | null; company?: string | null; domain?: string | null; email?: string | null }
@@ -11,12 +13,16 @@ export interface FoundPerson {
   linkedinUrl?: string | null; apolloId?: string | null; matchConfidence?: string | null
   company?: { name?: string | null; domain?: string | null; website?: string | null; industry?: string | null; country?: string | null; size?: string | null } | null
   emails: string[]
+  /** Numbers Trescon already holds in the provider's account. They cost nothing. */
+  phones?: FoundPhone[]
 }
 export interface FoundPhone { phone: string; kind: string; doNotCall: boolean }
 
 export interface Providers {
   apolloMatch(q: PersonQuery): Promise<Paid<FoundPerson | null>>
-  apolloPhone(q: PersonQuery): Promise<Paid<FoundPhone[]>>
+  /** Apollo finds phones in the background: ask once, then collect with the request number. */
+  apolloPhoneStart(q: PersonQuery): Promise<{ done: Paid<FoundPhone[]> } | { ref: string }>
+  apolloPhoneResult(ref: string): Promise<Paid<FoundPhone[]> | null>
   lushaEmail(q: PersonQuery): Promise<Paid<FoundPerson | null>>
   lushaPhone(q: PersonQuery): Promise<Paid<FoundPhone[]>>
   millionVerifier(email: string): Promise<Paid<MvResult>>
@@ -26,7 +32,7 @@ export interface Providers {
 type Fetch = typeof fetch
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export function liveProviders(env: Record<string, string | undefined> = process.env, f: Fetch = fetch, sleep = (ms: number) => new Promise(r => setTimeout(r, ms))): Providers {
+export function liveProviders(env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Providers {
   const key = (name: string, provider: string) => {
     const k = env[name]
     if (!k) throw new NotCharged(`${provider} is not set up (${name} is missing)`)
@@ -65,6 +71,8 @@ export function liveProviders(env: Record<string, string | undefined> = process.
     return { r: r && !r.error ? (r as Json) : null, credits: Number(body.billing?.creditsCharged ?? 0) }
   }
 
+  const apolloPhones = (nums: Json[] | undefined): FoundPhone[] => (nums ?? []).map(n => ({ phone: phoneOf(n.sanitized_number ?? n.raw_number) ?? '', kind: String(n.type_cd ?? n.type ?? 'unknown'), doNotCall: (n.dnc_status_cd ?? n.dnc_status) === 'found' })).filter(n => n.phone)
+
   return {
     async apolloMatch(q) {
       const p = (await apolloPost(apolloParams(q))).person as Json | undefined
@@ -77,27 +85,27 @@ export function liveProviders(env: Record<string, string | undefined> = process.
           firstName: p.first_name, lastName: p.last_name, jobTitle: p.title, seniority: p.seniority, country: p.country, city: p.city, linkedinUrl: p.linkedin_url, apolloId: p.id, matchConfidence: p.match_confidence,
           company: o.name ? { name: o.name, domain: domainOf(o.primary_domain ?? o.website_url), website: o.website_url, industry: o.industry, country: o.country, size: o.estimated_num_employees ? String(o.estimated_num_employees) : null } : null,
           emails: email && !email.startsWith('email_not_unlocked') ? [email] : [],
+          phones: apolloPhones(((p.contact?.phone_numbers ?? []) as Json[]).filter(n => (n.status_cd ?? n.status) === 'valid_number')),
         },
       }
     },
-    async apolloPhone(q) {
+    async apolloPhoneStart(q) {
       const p = apolloParams(q)
       p.set('reveal_phone_number', 'true'); p.set('poll_only', 'true')
       const first = await apolloPost(p)
-      const pick = (nums: Json[] | undefined): FoundPhone[] => (nums ?? []).map(n => ({ phone: String(n.sanitized_number ?? n.raw_number ?? ''), kind: String(n.type_cd ?? n.type ?? 'unknown'), doNotCall: false })).filter(n => n.phone)
-      if (first.phone_enrichment?.status !== 'pending') return { value: [], credits: 0 }
-      const id = String(first.request_id_str ?? first.request_id)
-      for (let i = 0; i < 20; i++) {
-        await sleep(i < 4 ? 3000 : 6000)
-        const res = await f(`https://api.apollo.io/api/v1/webhook_result/${encodeURIComponent(id)}`, { headers: { 'x-api-key': key('APOLLO_API_KEY', 'Apollo') }, signal: AbortSignal.timeout(30_000) })
-        if (!res.ok) continue   // not ready yet
-        const body = (await res.json()) as Json
-        const person = body.people?.[0] ?? body.person ?? body.payload?.people?.[0]
-        if (!person) continue
-        const phones = pick(person.phone_numbers)
-        return { value: phones, credits: phones.length ? 8 : 0, estimated: true }
-      }
-      throw new Error('Apollo did not return the phone in time')   // the request was accepted, so it may be charged
+      const ref = first.request_id_str ?? first.request_id
+      if (first.phone_enrichment?.status !== 'pending' || !ref) return { done: { value: [], credits: first.person ? 1 : 0, estimated: true } }
+      return { ref: String(ref) }
+    },
+    async apolloPhoneResult(ref) {
+      const res = await f(`https://api.apollo.io/api/v1/webhook_result/${encodeURIComponent(ref)}`, { headers: { 'x-api-key': key('APOLLO_API_KEY', 'Apollo') }, signal: AbortSignal.timeout(30_000) })
+      if (res.status === 404 || res.status === 429) return null   // 404 here means "still processing"
+      if (!res.ok) throw new Error(`Apollo failed (${res.status})`)
+      const body = ((await res.json()) as Json).webhook_result as Json | undefined
+      if (!body) return null
+      if (/out of mobile number credits/i.test(String(body.failure_reason ?? ''))) throw new OutOfCredits('Apollo')
+      const phones = apolloPhones(body.people?.[0]?.phone_numbers), reported = typeof body.credits_consumed === 'number'
+      return { value: phones, credits: 1 + (reported ? body.credits_consumed : phones.length ? 5 : 0), estimated: !reported }
     },
     async lushaEmail(q) {
       const { r, credits } = await lusha(q, 'emails')
@@ -105,12 +113,12 @@ export function liveProviders(env: Record<string, string | undefined> = process.
       const emails = ((r.emails ?? []) as Json[]).filter(e => e.type !== 'private').map(e => emailOf(e.email ?? e.address)).filter((e): e is string => !!e)
       return {
         credits,
-        value: { firstName: r.firstName, lastName: r.lastName, jobTitle: r.jobTitle?.title, country: r.location?.country, city: r.location?.city, emails, company: r.company?.name ? { name: r.company.name, domain: domainOf(r.company.domain), industry: typeof r.company.industry === 'string' ? r.company.industry : null } : null },
+        value: { firstName: r.firstName, lastName: r.lastName, jobTitle: r.jobTitle?.title, linkedinUrl: r.socialLinks?.linkedin, country: r.location?.country, city: r.location?.city, emails, company: r.company?.name ? { name: r.company.name, domain: domainOf(r.company.domain), industry: typeof r.company.industry === 'string' ? r.company.industry : null } : null },
       }
     },
     async lushaPhone(q) {
       const { r, credits } = await lusha(q, 'phones')
-      const phones = ((r?.phones ?? []) as Json[]).map(p => ({ phone: String(p.number ?? ''), kind: String(p.type ?? 'unknown'), doNotCall: !!p.doNotCall })).filter(p => p.phone)
+      const phones = ((r?.phones ?? []) as Json[]).map(p => ({ phone: phoneOf(p.number) ?? '', kind: String(p.type ?? 'unknown'), doNotCall: !!p.doNotCall })).filter(p => p.phone)
       return { value: phones, credits }
     },
     async millionVerifier(email) {

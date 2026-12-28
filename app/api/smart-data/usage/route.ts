@@ -8,10 +8,10 @@ export async function GET(req: NextRequest) {
   if ('error' in who) return who.error
   const days = Math.min(365, Math.max(1, Number(req.nextUrl.searchParams.get('days')) || 30))
   const since = new Date(Date.now() - days * 864e5).toISOString()
-  type Row = { provider: string; operation: string; credits: number; estimated: boolean; status: string; staff_id: string | null; event_id: string | null }
+  type Row = { provider: string; operation: string; staff_id: string | null; event_id: string | null; calls: number; credits: number; estimated: number; uncertain: number }
   const rows: Row[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabaseAdmin.from('ld_credit_log').select('provider, operation, credits, estimated, status, staff_id, event_id').gte('created_at', since).order('created_at').range(from, from + 999)
+    const { data, error } = await supabaseAdmin.rpc('ld_usage', { p_since: since }).order('provider').order('operation').order('staff_id').order('event_id').range(from, from + 999)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     rows.push(...(data as Row[]))
     if (data.length < 1000) break
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       const k = key(r)
       if (!k) continue
       const v = m.get(k) ?? { credits: 0, calls: 0, estimated: 0 }
-      v.credits += Number(r.credits); v.calls += 1; if (r.estimated) v.estimated += Number(r.credits)
+      v.credits += Number(r.credits); v.calls += Number(r.calls); v.estimated += Number(r.estimated)
       m.set(k, v)
     }
     return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.credits - a.credits)
@@ -39,6 +39,6 @@ export async function GET(req: NextRequest) {
     byProvider: sum(r => `${r.provider} · ${r.operation}`),
     byPerson: sum(r => r.staff_id && (nameOf.get(r.staff_id) ?? 'Unknown')),
     byEvent: sum(r => r.event_id && (nameOf.get(r.event_id) ?? 'Unknown')),
-    uncertain: rows.filter(r => r.status === 'uncertain').length,
+    uncertain: rows.reduce((n, r) => n + Number(r.uncertain), 0),
   })
 }

@@ -22,6 +22,7 @@ create table if not exists ld_categories (
   id         uuid primary key default gen_random_uuid(),
   l1         text not null,
   l2         text not null unique,
+  hubspot_l2 text,                          -- HubSpot's exact option value. Empty = HubSpot has no such option, so it cannot be sent.
   active     boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -36,6 +37,7 @@ create table if not exists ld_companies (
   industry     text,
   size_range   text,
   l2           text[] not null default '{}',
+  extra        jsonb not null default '{}',  -- city, revenue, technologies, and an unconfirmed website (never used as fact)
   hubspot_id   text,
   source       text not null,
   legacy_id    text unique,
@@ -62,6 +64,8 @@ create table if not exists ld_contacts (
   city             text,
   apollo_person_id text,
   hubspot_id       text,
+  tags             text[] not null default '{}',
+  extra            jsonb not null default '{}',
   source           text not null,
   legacy_id        text unique,
   enriched_at      timestamptz,
@@ -129,7 +133,7 @@ create index if not exists idx_ld_job_items_open on ld_job_items (run_after) whe
 
 create table if not exists ld_lookups (
   id           uuid primary key default gen_random_uuid(),
-  staff_id     uuid not null references staff_members(id),
+  staff_id     uuid references staff_members(id),   -- empty only for imported history of someone with no staff record
   event_id     uuid references events(id) on delete set null,
   input        jsonb not null,
   result       text check (result in ('found', 'partly_found', 'not_found', 'error')),
@@ -152,6 +156,7 @@ create table if not exists ld_credit_log (
   estimated   boolean not null default false,
   response    jsonb,
   error       text,
+  provider_ref text,                          -- the provider's own request number, when its answer comes later (Apollo phones)
   staff_id    uuid references staff_members(id),
   event_id    uuid references events(id) on delete set null,
   contact_id  uuid references ld_contacts(id) on delete set null,
@@ -163,6 +168,8 @@ create table if not exists ld_credit_log (
 );
 create unique index if not exists uq_ld_credit_live on ld_credit_log (call_key) where status <> 'failed' and not superseded;
 create index if not exists idx_ld_credit_when on ld_credit_log (created_at desc);
+
+create index if not exists idx_ld_credit_contact on ld_credit_log (contact_id);
 
 create table if not exists ld_audit (
   id         bigint generated always as identity primary key,
@@ -198,6 +205,13 @@ create or replace function ld_claim_item() returns setof ld_job_items language s
   returning i.*;
 $$;
 
+-- Credits since a date, added up in the database: the log holds hundreds of thousands of rows.
+create or replace function ld_usage(p_since timestamptz)
+returns table (provider text, operation text, staff_id uuid, event_id uuid, calls bigint, credits numeric, estimated numeric, uncertain bigint) language sql stable as $$
+  select provider, operation, staff_id, event_id, count(*), sum(credits), coalesce(sum(credits) filter (where estimated), 0), count(*) filter (where status = 'uncertain')
+  from ld_credit_log where created_at >= p_since group by 1, 2, 3, 4;
+$$;
+
 do $$
 declare t text;
 begin
@@ -208,5 +222,7 @@ begin
 end $$;
 revoke all on function ld_claim_lookup(uuid, jsonb, boolean, int, int, timestamptz) from public, anon, authenticated;
 revoke all on function ld_claim_item() from public, anon, authenticated;
+revoke all on function ld_usage(timestamptz) from public, anon, authenticated;
 grant execute on function ld_claim_lookup(uuid, jsonb, boolean, int, int, timestamptz) to service_role;
 grant execute on function ld_claim_item() to service_role;
+grant execute on function ld_usage(timestamptz) to service_role;

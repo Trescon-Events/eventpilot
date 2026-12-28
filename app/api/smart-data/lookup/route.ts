@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireSmartData } from '@/app/lib/smart-data/access'
-import { lookupsLeft, runLookup } from '@/app/lib/smart-data/lookup'
+import { lookupPhones, lookupsLeft, runLookup } from '@/app/lib/smart-data/lookup'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
-/* GET: lookups left today and this person's own history. POST: look one person up. */
+/* GET: lookups left today and this person's own history; with ?id=, whether a late phone number has arrived. POST: look one person up. */
 export async function GET(req: NextRequest) {
   const who = await requireSmartData(req, 'lookup')
   if ('error' in who) return who.error
+  const id = req.nextUrl.searchParams.get('id')
+  if (id) {
+    const r = /^[0-9a-f-]{36}$/i.test(id) ? await lookupPhones(who.staffId, id) : null
+    return r ? NextResponse.json(r) : NextResponse.json({ error: 'Not found.' }, { status: 404 })
+  }
   const [left, history] = await Promise.all([
     lookupsLeft(who.staffId),
     supabaseAdmin.from('ld_lookups').select('id, input, result, wants_phone, created_at').eq('staff_id', who.staffId).order('created_at', { ascending: false }).limit(30),

@@ -6,7 +6,7 @@ import type { EnrichResult } from '@/app/lib/smart-data/engine'
 
 /* Lookup (PRD 7): email first; the phone is a separate button that says what it costs. */
 type Left = { lookups: number; phones: number }
-type Past = { id: string; input: { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string }; result: string | null; wants_phone: boolean; created_at: string }
+type Past = { id: string; input: { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; imported?: boolean }; result: string | null; wants_phone: boolean; created_at: string }
 const LABEL: Record<string, string> = { found: 'Found', partly_found: 'Partly found', not_found: 'Not found', error: 'Failed' }
 const TONE = { found: 'teal', partly_found: 'amber', not_found: 'grey' } as const
 const input = { padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--card)', color: 'var(--ink)', fontSize: 13.5, width: '100%' } as const
@@ -16,12 +16,25 @@ export default function LookupPage() {
   const [form, setForm] = useState({ linkedinUrl: '', firstName: '', lastName: '', company: '' })
   const [left, setLeft] = useState<Left | null>(null)
   const [history, setHistory] = useState<Past[]>([])
-  const [result, setResult] = useState<EnrichResult | null>(null)
+  const [result, setResult] = useState<(EnrichResult & { lookupId?: string }) | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
   const load = useCallback(() => fetch('/api/smart-data/lookup').then(r => r.json()).then(j => { if (j.error) setErr(j.error); else { setLeft(j.left); setHistory(j.history) } }).catch(() => setErr('Could not load.')), [])
   useEffect(() => { void load() }, [load])
+
+  const waitingFor = result?.phonePending ? result.lookupId : undefined
+  useEffect(() => {
+    if (!waitingFor) return
+    const t = setInterval(() => {
+      fetch(`/api/smart-data/lookup?id=${waitingFor}`).then(r => r.json()).then(j => {
+        if (j.error || j.waiting) return
+        setResult(r => r && r.lookupId === waitingFor ? { ...r, phonePending: false, outcome: j.phones.length ? 'found' : r.outcome, person: { ...r.person, phones: j.phones }, notes: j.phones.length ? [] : ['Apollo did not find a phone number.'] } : r)
+        void load()
+      }).catch(() => undefined)
+    }, 10_000)
+    return () => clearInterval(t)
+  }, [waitingFor, load])
 
   async function go(wantsPhone: boolean) {
     setBusy(true); setErr(''); if (!wantsPhone) setResult(null)
@@ -71,7 +84,7 @@ export default function LookupPage() {
                 {row('Country', p.country)}
                 {row('Email', p.email && <>{p.email.address} <Badge color={p.email.status === 'good' ? 'teal' : 'amber'}>{p.email.status === 'good' ? 'Good' : p.email.status === 'risky' ? 'Risky' : 'Not confirmed'}</Badge> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{p.email.source}, checked {new Date(p.email.checkedAt).toLocaleDateString()}</span></>)}
                 {p.phones.map(ph => <div key={ph.phone}>{row('Phone', <>{ph.phone} {ph.doNotCall && <Badge color="red">Do not call</Badge>} <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{ph.kind}, {ph.source}</span></>)}</div>)}
-                {!p.phones.length && <div><button style={button(false, busy || !left?.phones)} disabled={busy || !left?.phones} onClick={() => void go(true)}>Get phone number</button> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Costs more: about 5 Lusha credits, or 8 Apollo credits. Uses one of today&apos;s phone lookups.</span></div>}
+                {!p.phones.length && !result.phonePending && <div><button style={button(false, busy || !left?.phones)} disabled={busy || !left?.phones} onClick={() => void go(true)}>Get phone number</button> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Costs more: about 6 Lusha credits, or 6 Apollo credits. Uses one of today&apos;s phone lookups.</span></div>}
               </>}
               {result.notes.map(n => <div key={n} style={{ fontSize: 12.5, color: 'var(--ink3)' }}>{n}</div>)}
             </div>
@@ -83,7 +96,7 @@ export default function LookupPage() {
             {history.map(h => (
               <div key={h.id} style={{ display: 'flex', gap: 10, fontSize: 12.5, padding: '6px 0', borderTop: '1px solid var(--border-light)', flexWrap: 'wrap' }}>
                 <span style={{ flex: 1, minWidth: 200, overflowWrap: 'anywhere' }}>{h.input.linkedinUrl || `${h.input.firstName} ${h.input.lastName}, ${h.input.company}`}{h.wants_phone ? ' (phone)' : ''}</span>
-                <span>{LABEL[h.result ?? ''] ?? 'Running'}</span>
+                <span>{LABEL[h.result ?? ''] ?? (h.input.imported ? 'From the old app' : h.wants_phone ? 'Waiting for the phone' : 'Did not finish')}</span>
                 <span style={{ color: 'var(--ink3)' }}>{new Date(h.created_at).toLocaleString()}</span>
               </div>
             ))}

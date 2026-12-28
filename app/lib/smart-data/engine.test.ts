@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { enrich, type EngineDeps, type EnrichResult, type Person } from './engine'
 import { paidCall, Uncertain, OutOfCredits, NotCharged, type LedgerStore, type LedgerRow } from './ledger'
 import { verdict } from './email-rules'
-import { linkedinKey, domainOf } from './normalize'
+import { linkedinKey, domainOf, sameCompany } from './normalize'
 import { liveProviders, type Providers } from './providers'
 
 function memoryLedger() {
@@ -13,6 +13,7 @@ function memoryLedger() {
     begin: async m => { const id = String(rows.length); rows.push({ id, key: m.callKey, status: 'pending', response: null, createdAt: new Date().toISOString(), credits: 0 }); return id },
     finish: async (id, p) => { Object.assign(rows[+id], p) },
     supersede: async id => { rows[+id].dead = true },
+    setRef: async (id, ref) => { rows[+id].ref = ref },
   }
   return { rows, store }
 }
@@ -20,14 +21,15 @@ function memoryLedger() {
 const calls: string[] = []
 const fake = (over: Partial<Providers> = {}): Providers => ({
   apolloMatch: async () => { calls.push('apollo'); return { credits: 1, value: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com' }, emails: ['asha@acme.com'] } } },
-  apolloPhone: async () => { calls.push('apolloPhone'); return { credits: 8, value: [{ phone: '+911', kind: 'mobile', doNotCall: false }] } },
+  apolloPhoneStart: async () => { calls.push('apolloPhone'); return { ref: 'r1' } },
+  apolloPhoneResult: async () => ({ credits: 5, value: [{ phone: '+911', kind: 'mobile', doNotCall: false }] }),
   lushaEmail: async () => { calls.push('lusha'); return { credits: 2, value: null } },
   lushaPhone: async () => { calls.push('lushaPhone'); return { credits: 0, value: [] } },
   millionVerifier: async () => { calls.push('mv'); return { credits: 1, value: { result: 'ok', quality: 'good' } } },
   zeroBounce: async () => { calls.push('zb'); return { credits: 1, value: { status: 'valid' } } },
   ...over,
 })
-const deps = (over: Partial<EngineDeps> = {}, ledger = memoryLedger()): EngineDeps => ({ providers: fake(), ledger: ledger.store, hubspot: async () => null, records: async () => null, ...over })
+const deps = (over: Partial<EngineDeps> = {}, ledger = memoryLedger()): EngineDeps => ({ providers: fake(), ledger: ledger.store, hubspot: async () => null, records: async () => null, phoneWaits: [], ...over })
 const run = async (d: EngineDeps, opts = {}) => (await enrich({ linkedinUrl: 'https://www.linkedin.com/in/Asha-Rao/?x=1' }, opts, d)) as EnrichResult
 
 test('email verdicts follow PRD 4.2', () => {
@@ -118,8 +120,41 @@ test('adapters read provider responses and report missing keys without calling o
   const reply = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
   const apollo = await liveProviders({ APOLLO_API_KEY: 'k' }, reply({ person: { first_name: 'A', email: 'A@x.com', organization: { name: 'X', primary_domain: 'x.com' } } })).apolloMatch({})
   assert.deepEqual(apollo.value?.emails, ['a@x.com']); assert.equal(apollo.credits, 1)
-  const lusha = await liveProviders({ LUSHA_API_KEY: 'k' }, reply({ results: [{ phones: [{ number: '+1', type: 'mobile', doNotCall: true }] }], billing: { creditsCharged: 6 } })).lushaPhone({ email: 'a@x.com' })
+  const lusha = await liveProviders({ LUSHA_API_KEY: 'k' }, reply({ results: [{ phones: [{ number: '+12025550123', type: 'mobile', doNotCall: true }] }], billing: { creditsCharged: 6 } })).lushaPhone({ email: 'a@x.com' })
   assert.equal(lusha.credits, 6); assert.equal(lusha.value[0].doNotCall, true)
   await assert.rejects(liveProviders({ LUSHA_API_KEY: 'k' }, reply({}, 402)).lushaPhone({ email: 'a@x.com' }), OutOfCredits)
   await assert.rejects(liveProviders({}, reply({})).zeroBounce('a@x.com'), NotCharged)
+})
+
+test('Apollo phone: the real reply shape gives reported credits, do-not-call and empty balance', async () => {
+  const reply = (body: object, status = 200) => liveProviders({ APOLLO_API_KEY: 'k' }, (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch)
+  assert.deepEqual(await reply({ phone_enrichment: { status: 'pending' }, request_id_str: '77' }).apolloPhoneStart({ email: 'a@x.com' }), { ref: '77' })
+  assert.equal(await reply({ error_code: 'result_pending' }, 404).apolloPhoneResult('77'), null)
+  const done = { webhook_result: { credits_consumed: 5, people: [{ phone_numbers: [{ sanitized_number: '+919876543210', type_cd: 'mobile', dnc_status_cd: 'found' }] }] } }
+  assert.deepEqual(await reply(done).apolloPhoneResult('77'), { value: [{ phone: '+919876543210', kind: 'mobile', doNotCall: true }], credits: 6, estimated: false })
+  await assert.rejects(reply({ webhook_result: { failure_reason: 'you ran out of mobile number credits', people: [] } }).apolloPhoneResult('77'), OutOfCredits)
+})
+
+test('a slow Apollo phone is collected later and paid for once', async () => {
+  const ledger = memoryLedger(); let ready = false; calls.length = 0
+  const d = deps({ providers: fake({ apolloPhoneResult: async () => (ready ? { credits: 5, value: [{ phone: '+919876543210', kind: 'mobile', doNotCall: false }] } : null) }) }, ledger)
+  const first = await run(d, { wantsPhone: true })
+  assert.equal(first.phonePending, true); assert.equal(first.person.phones.length, 0); assert.equal(first.person.email?.status, 'good')
+  ready = true
+  const second = await run(d, { wantsPhone: true, jobId: 'j' })
+  assert.equal(second.person.phones.length, 1); assert.equal(second.credits, 5)
+  assert.equal(calls.filter(c => c === 'apolloPhone').length, 1)
+})
+
+test('a namesake at another company is not used, and no phone is bought without a LinkedIn link', async () => {
+  calls.length = 0
+  const other = async () => ({ credits: 1, value: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'Engineer', linkedinUrl: 'https://linkedin.com/in/other-asha', company: { name: 'Accelya', domain: 'accelya.com' }, emails: ['asha.rao@accelya.com'] } })
+  const r = (await enrich({ firstName: 'Asha', lastName: 'Rao', company: 'Cedar Management Consulting International' }, { wantsPhone: true }, deps({ providers: fake({ apolloMatch: other, lushaEmail: other }) }))) as EnrichResult
+  assert.equal(r.person.email ?? null, null); assert.equal(r.person.linkedinUrl ?? null, null); assert.equal(r.person.phones.length, 0)
+  assert.ok(!calls.includes('mv') && !calls.includes('lushaPhone') && !calls.includes('apolloPhone'))
+})
+
+test('companies are matched by name, website or initials', () => {
+  assert.ok(sameCompany({ name: 'Acme Holdings Ltd' }, { name: 'ACME' }) && sameCompany({ name: 'Travel With Flair' }, { domain: 'travelwithflair.co.za' }) && sameCompany({ name: 'State Bank of India' }, { domain: 'sboi.co.in' }))
+  assert.ok(!sameCompany({ name: 'Reliance Industries Limited' }, { name: 'CDK Global', domain: 'cdk.com' }) && !sameCompany({ name: 'Capital.com' }, { domain: 'capitalvia.com' }))
 })

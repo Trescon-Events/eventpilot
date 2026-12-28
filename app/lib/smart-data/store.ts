@@ -4,14 +4,14 @@ import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/globa
 import type { LedgerStore } from './ledger'
 import type { EngineDeps, HubSpotHit, Person } from './engine'
 import { liveProviders, type PersonQuery } from './providers'
-import { linkedinKey, linkedinUrl, nameKey, emailOf, domainOf } from './normalize'
+import { linkedinKey, linkedinUrl, nameKey, emailOf, domainOf, phoneOf } from './normalize'
 
 const ok = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
 
 export const ledgerStore: LedgerStore = {
   async live(callKey) {
-    const d = ok(await supabaseAdmin.from('ld_credit_log').select('id, status, response, created_at').eq('call_key', callKey).neq('status', 'failed').eq('superseded', false).maybeSingle())
-    return d ? { id: d.id, status: d.status, response: d.response, createdAt: d.created_at } : null
+    const d = ok(await supabaseAdmin.from('ld_credit_log').select('id, status, response, created_at, provider_ref').eq('call_key', callKey).neq('status', 'failed').eq('superseded', false).maybeSingle())
+    return d ? { id: d.id, status: d.status, response: d.response, createdAt: d.created_at, ref: d.provider_ref } : null
   },
   async begin(m) {
     const { data, error } = await supabaseAdmin.from('ld_credit_log').insert({ provider: m.provider, operation: m.operation, call_key: m.callKey, staff_id: m.staffId ?? null, event_id: m.eventId ?? null, contact_id: m.contactId ?? null, job_id: m.jobId ?? null }).select('id').single()
@@ -20,6 +20,7 @@ export const ledgerStore: LedgerStore = {
     return data.id
   },
   async finish(id, p) { ok(await supabaseAdmin.from('ld_credit_log').update({ status: p.status, credits: p.credits ?? 0, estimated: p.estimated ?? false, response: p.response ?? null, error: p.error ?? null, finished_at: new Date().toISOString() }).eq('id', id)) },
+  async setRef(id, ref) { ok(await supabaseAdmin.from('ld_credit_log').update({ provider_ref: ref }).eq('id', id)) },
   async supersede(id) { ok(await supabaseAdmin.from('ld_credit_log').update({ superseded: true }).eq('id', id)) },
 }
 
@@ -72,7 +73,7 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   const doNotContact = p.hs_email_optout === 'true' ? 'This person has unsubscribed (HubSpot).' : p.hs_email_hard_bounce_reason_enum || Number(p.hs_email_bounce) > 0 ? 'Email to this person has bounced (HubSpot).' : null
   const domain = domainOf(p.website)
   return {
-    hubspotId: hit.id, doNotContact, phones: [p.mobilephone, p.phone].filter((x): x is string => !!x),
+    hubspotId: hit.id, doNotContact, phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
     person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: p.linkedin, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
   }
 }

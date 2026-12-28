@@ -4,6 +4,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, type EnrichInput } from '@/app/lib/smart-data/engine'
 import { engineDeps, savePerson } from '@/app/lib/smart-data/store'
+import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
 
 const POLL_MS = Number(process.env.DATA_WORKER_POLL_MS ?? 5000)
@@ -40,7 +41,9 @@ async function run(item: Item) {
   must(await supabaseAdmin.from('ld_jobs').update({ status: 'running' }).eq('id', item.job_id).eq('status', 'queued'))
   const r = await enrich(item.input as EnrichInput, { wantsPhone: !!job.payload?.wantsPhone, staffId: job.created_by, eventId: job.event_id, jobId: item.job_id }, engineDeps())
   if ('error' in r) return { contactId: null, summary: { outcome: 'not_found', notes: [r.error] } }
-  const contactId = r.fromRecords ? r.person.id ?? null : r.blocked ? null : await savePerson(r.person, 'bulk')
+  const contactId = r.fromRecords ? r.person.id ?? null : r.blocked ? null : await savePerson(r.person, job.payload?.lookupId ? 'lookup' : 'bulk')
+  if (r.phonePending) throw new Waiting('Apollo is still looking for the phone number')   // what was found is saved; come back for the phone
+  if (job.payload?.lookupId) must(await supabaseAdmin.from('ld_lookups').update({ result: r.outcome, contact_id: contactId }).eq('id', job.payload.lookupId))
   return { contactId, summary: { outcome: r.outcome, credits: r.credits, notes: r.notes, blocked: r.blocked ?? null } }
 }
 
