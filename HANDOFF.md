@@ -5,7 +5,7 @@
 
 ---
 
-## Smart Data release 1b (29 Dec 2026) — Claude Code with Madhu. Same branch, on top of 1a. NOT pushed, NOT deployed, migration NOT applied
+## Smart Data release 1b (29 Dec 2026) — Claude Code with Madhu. Went live with 1a on 29 Dec 2026
 
 - Built: data requests (form, request path, approvals, Task Manager link, files), link fixer, website finder, categories, HubSpot sending and undo, DRT tools, records, HubSpot field list. SQL: `supabase/smart_data_requests_migration.sql` (after the core one; also makes the private bucket `smart-data-files`).
 - Tested on `eventpilot-test` with made-up people and fake providers and a fake HubSpot: the full path, access per role, outage and retry, undo, hold, cancel, credit limit, and 2,500 people in one request with no page open (each bought once, also after a worker was killed). Nothing has been written to the real HubSpot.
@@ -14,11 +14,12 @@
 - First real HubSpot write: at most 5 contacts that Madhu names.
 - The Railway `data-worker` service also needs the GEMINI, SERPER, FIRECRAWL, RESEND and Supabase variables.
 - **For Khalifa (Task Manager):** a task made from a data request (`data_request_id`) has its status, event and type locked, can only be given to DRT, cannot be dragged on the board, and shows an "Open data request" banner. Files: `app/api/task-manager/route.ts`, `[id]/route.ts`, `[id]/timer/route.ts`, `teams-action/route.ts`, TaskTable, TaskKanban, TaskModal, types.
-- Next: Madhu's yes to go live, then release 2.
+- Production: both migrations applied, Lovable data loaded (57,407 contacts, 45,640 companies), roles set (Suresh Yadavakrishnan lead, Ramesh and Ramlingesh members, Fouzan backup manager, 99 lookup). Railway service `data-worker` takes its variables from the main service by reference. MILLION_VERIFIER_API_KEY is not set anywhere yet.
+- Next: release 2.
 
 ---
 
-## Smart Data release 1a (29 Dec 2026) — Claude Code with Madhu. Branch `feat/smart-data` (worktree ../EventPilot-smart-data). NOT pushed, NOT deployed, migration NOT applied
+## Smart Data release 1a (29 Dec 2026) — Claude Code with Madhu. Went live 29 Dec 2026; branch `feat/smart-data`, worktree ../EventPilot-smart-data
 
 Spec: `docs/build_suggestions/smart-data.md`.
 - Built: `supabase/smart_data_core_migration.sql`; `app/lib/smart-data/` (engine, paid-call ledger, email rules, providers, roles, lookup, credit warnings); `worker/data-worker/`; `/smart-data` Lookup, Usage, Settings and their APIs; `scripts/smart-data/` (Lovable unpacker, importer, accuracy test).
