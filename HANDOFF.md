@@ -5,17 +5,25 @@
 
 ---
 
+## Last session: Smart Data finished and live (29 Dec 2026) — Claude Code with Madhu
+
+- **State:** releases 1a, 1b, 2 and 3 and the follow-up fixes are live (`3e975d59`; CI passed; website and `data-worker` both run it). All Smart Data SQL is applied in production. No data request has been raised on the live site yet, and nothing has been sent to HubSpot.
+- **Next, Suresh (DRT lead, back the week of 4 Jan 2027):** decide on the December clean-up proposal; if undecided, January's replaces it from about 12 Jan. Get the MillionVerifier login code, so its key can be added.
+- **Next, Claude Code after that key:** run `scripts/smart-data/accuracy-test.ts` again. About 617 of the 1,000 test credits Madhu allowed are used; ask before passing 1,000.
+- **Next, Madhu:** name up to 5 contacts for the first real HubSpot send (on hold); confirm the 12-month data-keeping period; after a first real request has gone through, switch off Lovable, Lead Finder and the three old Apollo keys. Nobody else does this.
+- **Watch the first real request**, above all the sister-company search: it was only tested end to end with a stand-in provider.
+- Kept on Madhu's laptop: the worktree `~/EventPilot-smart-data` and the private exports in `~/smartdata-export` (personal data, never in git; Soult's records are never imported).
+
 ## Smart Data releases 2 and 3 (29 Dec 2026) — Claude Code with Madhu. Went live 29 Dec 2026
 
 - **Release 2, finding companies and people** (`/smart-data/requests/[id]/find`): reads directories, PDF, Word and pictures into company lists; HubSpot-first and Apollo search that says which filter leaves nobody; similar companies; website finder; people and companies left out for the whole event, and "Put them back". SQL: `supabase/smart_data_search_migration.sql`.
 - **Release 3, monthly clean-up** (`/smart-data/clean-up`, DRT lead and backup manager) and **email finder** (`app/lib/smart-data/email-finder.ts`). SQL: `supabase/smart_data_cleanup_migration.sql`. The app only proposes. A record on an open request, or used since the proposal, is left alone. Records with a phone number are not ticked, except after 12 months.
 - The email finder runs only when Apollo, Lusha and HubSpot all answered and none had an address. The address must be confirmed good and must not belong to anyone else here or in HubSpot. In bulk it checks one address per person; checks are not part of the request's credit limit.
-- Both migrations are applied in production, and `data-worker` runs this version.
 - The first clean-up proposal (December 2026) was made on 29 Dec and waits for the DRT lead: 9,303 people without a working email, of whom 4,799 hold a phone number and are not ticked, and 34 possible duplicates, 21 ticked. Nothing has been removed.
-- Done 29 Dec 2026: the five HubSpot contact fields exist, are linked, and the field list is approved, so sending is unlocked. Open: up to 5 named contacts for the first HubSpot write, the MillionVerifier key.
+- Done 29 Dec 2026: the five HubSpot contact fields exist, are linked, and the field list is approved, so sending is unlocked.
 - Tested on `eventpilot-test` with made-up people and fake providers; two independent reviews (11 and 19 findings), all fixed. Clean-up timed on 60,000 contacts: proposal 3 seconds, 200 removals in 0.3 seconds.
-- **After going live (29 Dec 2026):** sister companies of a group (`sisters.ts`, `findSisters`, 1 Apollo credit a company, found by name only); a note when the person was found at another company than the list says; two independent reviews and their fixes. Main ones: a worked-out email is refused unless the holder is certainly the same person, "Tick all" in the clean-up passes by records with a phone number, and the confirm step counts them. Both SQL files changed (`smart_data_requests_migration.sql`, `smart_data_cleanup_migration.sql`): run them again, each in one transaction, before the code goes live. Clean-up check for a test project: `scripts/smart-data/cleanup-check.sql`.
-- Excel test: `scripts/smart-data/accuracy-list.ts`. The 50 test people went through the same Excel reader and engine privately, not the test site. All 50 rows were read by name, 48 of 50 by link (2 links are broken in HubSpot). "No wrong email is rated Good" is still not proven: by link, 10 Good addresses differ from HubSpot's, mostly because the person was found at another company.
+- **After going live (29 Dec 2026):** sister companies of a group (`sisters.ts`, `findSisters`, 1 Apollo credit a company, found by name only); a note when the person was found at another company than the list says; two independent reviews and their fixes. Main ones: a worked-out email is refused unless the holder is certainly the same person, "Tick all" in the clean-up passes by records with a phone number, and the confirm step counts them. Both SQL files changed (`smart_data_requests_migration.sql`, `smart_data_cleanup_migration.sql`): both were run again in production on 29 Dec 2026. Clean-up check for a test project: `scripts/smart-data/cleanup-check.sql`.
+- Excel test: `scripts/smart-data/accuracy-list.ts`. The 50 test people went through the same Excel reader and engine privately, not the test site. All 50 rows were read by name, 48 of 50 by link (2 entries are not usable profile links). "No wrong email is rated Good" is still not proven: by link, 10 Good addresses differ from HubSpot's, 7 of them because the person was found at another company.
 - Known limits: an approved clean-up cannot be stopped. A worked-out address with an initial may belong to a colleague nobody has on record. HubSpot shows only the first 10,000 people of a search, and the page says so. Cancelling a request ends the exclusions added on it.
 - Team guide: `docs/smart-data-guide.md`.
 - Commit `97af1770` on this branch repairs the red CI on main (a lint rule on a helper's name).
