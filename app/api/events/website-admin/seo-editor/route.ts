@@ -6,6 +6,7 @@ import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
 import { recordVersion, markPublished, listVersions, restoreSnapshot } from '@/app/lib/website-admin/versions'
 import { EMPTY_OVERRIDES, OVERRIDES_FILE, needsApproval, validateOverrides, type SeoOverrides } from '@/app/lib/website-admin/seo-overrides'
 import { githubAppConfigured, commitRepoFile } from '@/app/lib/website-admin/github-app'
+import { siteProfile } from '@/app/lib/website-admin/profiles'
 import { checkLinks } from '@/app/lib/website-admin/featured-check'
 
 /* SEO editor: titles/descriptions, redirects, Organization data.
@@ -13,7 +14,7 @@ import { checkLinks } from '@/app/lib/website-admin/featured-check'
    POST {event_id, action:'submit', settings, note}   -> validates; text-only changes by an editor publish straight away, anything else becomes a pending change for an approver.
    POST {event_id, action:'publish', version_id}      -> approver/admin publishes a pending version (also used for a restored version).
    POST {event_id, action:'reject' | 'restore', version_id}
-   Publishing = audit entry FIRST (strict), then commit website-admin-overrides.json to the DFS repo's main as the GitHub app; a GitHub Action applies it to the site. */
+   Publishing = audit entry FIRST (strict), then commit website-admin-overrides.json to that website's own repo main as the GitHub app; a GitHub Action applies it to the site. */
 
 const KIND = 'seo'
 const asOverrides = (x: unknown): SeoOverrides => (x && typeof x === 'object' ? { ...EMPTY_OVERRIDES, ...(x as object) } as SeoOverrides : EMPTY_OVERRIDES)
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (!role) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
   const [l, versions] = await Promise.all([live(eventId), listVersions(eventId, KIND, 20)])
   const pending = versions.find(v => v.status === 'pending') ?? null
-  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: githubAppConfigured(), live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
+  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: githubAppConfigured() && !!(await siteProfile(eventId)), live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
     versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, published_at: v.published_at, restored_from: v.restored_from })) })
 }
 
@@ -38,13 +39,15 @@ async function publishVersion(req: NextRequest, eventId: string, versionId: stri
   const { data: v } = await supabaseAdmin.from('website_versions').select('id, snapshot, status, kind').eq('id', versionId).eq('event_id', eventId).eq('kind', KIND).maybeSingle()
   if (!v || v.status !== 'pending') return NextResponse.json({ error: 'That change is no longer pending.' }, { status: 409 })
   if (!githubAppConfigured()) return NextResponse.json({ error: 'Publishing to the website is not switched on yet (GitHub connection not set on the server). The change stays pending.' }, { status: 503 })
+  const site = await siteProfile(eventId)
+  if (!site) return NextResponse.json({ error: 'Publishing is not set up for this website. The change stays pending.' }, { status: 503 })
   const checked = validateOverrides(v.snapshot)
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
   const before = (await live(eventId)).settings
   const audited = await logWebsiteAudit(req, { eventId, action: 'seo_publish_started', targetType: 'website_version', targetId: versionId, before, after: checked.value, note: via })
   if (!audited) return NextResponse.json({ error: 'Could not record the audit entry, so nothing was published.' }, { status: 500 })
   try {
-    const sha = await commitRepoFile({ path: OVERRIDES_FILE, text: JSON.stringify(checked.value, null, 2) + '\n', message: `Website Admin: SEO settings (${via})`, branch: 'main' })
+    const sha = await commitRepoFile(site.repo, { path: OVERRIDES_FILE, text: JSON.stringify(checked.value, null, 2) + '\n', message: `Website Admin: SEO settings (${via})`, branch: 'main' })
     await markPublished(versionId, approverId)
     await logWebsiteAudit(req, { eventId, action: 'seo_published', targetType: 'website_version', targetId: versionId, note: `commit ${sha.slice(0, 7)}` })
     return NextResponse.json({ ok: true, commit: sha.slice(0, 7), message: 'Published. The site updates in about 2–3 minutes.' })
