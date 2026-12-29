@@ -10,7 +10,7 @@ import { getMapping } from './mapping'
 import { exclusions, eventName, loadRequest, overBudget, type PersonInput, type RequestRow } from './requests'
 import { missing, relevantL2 } from './requirements'
 import { categories, checkEmail, guessCategories, profileLink, website } from './tools'
-import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigator, linkedinKey, linkedinUrl, nameKey } from './normalize'
+import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigator, linkedinKey, linkedinUrl, nameKey, sameCompany } from './normalize'
 
 const people = () => supabaseAdmin.from('ld_request_people')
 type Row = { id: string; request_id: string; status: string; input: PersonInput; contact_id: string | null; email_tries: number; reasons: string[]; choice: string | null }
@@ -47,6 +47,10 @@ export async function enrichPerson(personId: string, job: { id: string; staffId:
   const p = got.person
   if (skip({ company: p.company?.name, domain: p.company?.domain, email: p.email?.address, linkedinUrl: p.linkedinUrl })) return done('excluded', [])
   const found = got.outcome !== 'not_found' || !!Object.keys(fix).length
+
+  // The email then belongs to another employer than the one asked for: usually a new job, sometimes the wrong person. DRT decides.
+  if (got.outcome !== 'not_found' && !fix.company && given.company && p.company?.name && !sameCompany({ name: given.company, domain: domainOf(given.domain) }, { name: p.company.name, domain: domainOf(p.company.domain ?? p.company.website) }) && !sameCompany({ name: p.company.name }, { name: given.company }))
+    notes.push(`The list says ${given.company}, but this person was found at ${p.company.name}. Check whether they changed jobs.`)
 
   // 3. Corrections typed by DRT win. What came with the list only fills gaps.
   if (found) {

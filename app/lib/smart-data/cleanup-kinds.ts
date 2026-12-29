@@ -7,7 +7,7 @@ export const KINDS = {
 } as const
 export type Kind = keyof typeof KINDS
 export const isKind = (k: unknown): k is Kind => typeof k === 'string' && Object.hasOwn(KINDS, k)
-export interface Count { kind: Kind; total: number; ticked: number; removed: number; merged: number; skipped: number }
+export interface Count { kind: Kind; total: number; ticked: number; /** ticked, and a phone number would go with them */ phones: number; removed: number; merged: number; skipped: number }
 export interface Cleanup { id: string; month: string; status: 'proposed' | 'approved' | 'done' | 'dismissed' | 'expired'; decided_by: string | null; decided_at: string | null; finished_at: string | null; created_at: string; counts: Count[]; /** stands for exactly who is ticked */ mark: string | null }
 interface Held { id: string; full_name: string; job_title: string | null; linkedin_url: string | null; source: string; company: { name: string } | null; emails: { email: string; status: string }[]; phones: { phone: string }[] }
 export interface CleanupPerson { id: number; tick: boolean; unsure: boolean; why: string | null; contact: Held | null; keep: Held | null }

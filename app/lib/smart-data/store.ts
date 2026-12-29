@@ -4,7 +4,7 @@ import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/globa
 import { RateLimited, type LedgerStore } from './ledger'
 import type { EngineDeps, EnrichResult, HubSpotHit, Person } from './engine'
 import { liveProviders, type PersonQuery } from './providers'
-import { linkedinKey, linkedinUrl, nameKey, companyKey, sameCompany, samePersonName, emailOf, domainOf, phoneOf } from './normalize'
+import { linkedinKey, linkedinUrl, nameKey, companyKey, sameCompany, samePersonName, surelySame, emailOf, domainOf, phoneOf } from './normalize'
 
 const ok = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
 
@@ -109,10 +109,10 @@ async function colleagues(c: { id?: string | null; domain?: string | null }) {
   return rows.flatMap(r => r.emails.map(e => ({ firstName: r.first_name, lastName: r.last_name, email: e.email, status: e.status })))
 }
 
-/** Held for someone with another name, whatever its status and wherever they work. */
+/** Held for anyone who is not certainly this person, whatever its status and wherever they work. */
 async function taken(email: string, p: Person) {
-  const rows = ok(await supabaseAdmin.from('ld_emails').select('contact:ld_contacts!inner(first_name, last_name)').eq('email', email).limit(50)) as unknown as { contact: { first_name: string | null; last_name: string | null } }[]
-  return rows.some(r => !samePersonName(`${r.contact.first_name ?? ''} ${r.contact.last_name ?? ''}`.trim(), `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()))
+  const rows = ok(await supabaseAdmin.from('ld_emails').select('contact:ld_contacts!inner(first_name, last_name, linkedin_url)').eq('email', email).limit(50)) as unknown as { contact: { first_name: string | null; last_name: string | null; linkedin_url: string | null } }[]
+  return rows.some(({ contact: c }) => !surelySame({ firstName: c.first_name, lastName: c.last_name, linkedinUrl: c.linkedin_url }, p))
 }
 
 export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot, colleagues, taken })

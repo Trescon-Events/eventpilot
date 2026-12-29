@@ -31,24 +31,37 @@ create index if not exists idx_ld_job_items_contact on ld_job_items (contact_id)
 create index if not exists idx_ld_credit_call on ld_credit_log (call_key);
 create index if not exists idx_ld_contacts_apollo on ld_contacts (apollo_person_id) where apollo_person_id is not null;
 
+-- The same as nameKey in normalize.ts: no accents, lower case, single spaces.
+create or replace function ld_name_key(p text) returns text language sql immutable as $$
+  select btrim(regexp_replace(lower(regexp_replace(normalize(coalesce(p, ''), NFKD), '[\u0300-\u036f]', '', 'g')), '[^[:alnum:]]+', ' ', 'g'))
+$$;
+
 -- Contacts we hold for people on an open request who have not been worked on yet, so the row does not name its contact: by link, Apollo id, email or name.
+-- The name is compared for everyone, because an encoded or Sales Navigator link does not lead to the record. Keeping a namesake costs nothing.
 create or replace function ld_waited_for() returns table (contact_id uuid) language sql stable as $$
   with o as materialized (
-    select x.key, x.input->>'apolloId' as ap, lower(x.input->>'email') as em, lower(x.input->'fix'->>'email') as em2 from ld_request_people x join ld_requests r on r.id = x.request_id
+    select x.key, x.input->>'apolloId' as ap, lower(x.input->>'email') as em, lower(x.input->'fix'->>'email') as em2,
+      lower(substring(x.input->'fix'->>'linkedinUrl' from '/in/([^/?#]+)')) as li2,
+      ld_name_key(concat_ws(' ', x.input->>'firstName', x.input->>'lastName')) as nm,
+      ld_name_key(concat_ws(' ', coalesce(x.input->'fix'->>'firstName', x.input->>'firstName'), coalesce(x.input->'fix'->>'lastName', x.input->>'lastName'))) as nm2 from ld_request_people x join ld_requests r on r.id = x.request_id
     where x.contact_id is null and r.stage <> 'delivered' and r.side is distinct from 'cancelled' and x.status not in ('excluded', 'dropped', 'duplicate'))
   select c.id from o join ld_contacts c on c.linkedin_key = substr(o.key, 4) where o.key like 'li:%'
+  union select c.id from o join ld_contacts c on c.linkedin_key = o.li2
   union select c.id from o join ld_contacts c on c.apollo_person_id = o.ap
+  union select c.id from o join ld_contacts c on c.name_key = o.nm where position(' ' in o.nm) > 0
+  union select c.id from o join ld_contacts c on c.name_key = o.nm2 where position(' ' in o.nm2) > 0
   union select e.contact_id from o join ld_emails e on e.email in (o.em, o.em2)
   union select c.id from o join ld_contacts c on c.name_key = split_part(substr(o.key, 4), '|', 1) where o.key like 'nm:%'
 $$;
 
--- When each contact was last used: enriched, looked up, or on a request. "Busy" ones are on a request that is still open and are never proposed.
+-- When each contact was last used: enriched, looked up, paid for, or on a request. "Busy" ones are on a request that is still open and are never proposed.
 create or replace function ld_last_use(p_ids uuid[] default null) returns table (contact_id uuid, at timestamptz, busy boolean) language sql stable as $$
-  select c.id, greatest(c.last_used_at, l.at, p.at), coalesce(p.busy, false)
+  select c.id, greatest(c.last_used_at, l.at, p.at, g.at), coalesce(p.busy, false)
   from ld_contacts c
   left join (select x.contact_id, max(x.created_at) as at from ld_lookups x where x.contact_id is not null and (p_ids is null or x.contact_id = any(p_ids)) group by 1) l on l.contact_id = c.id
   left join (select x.contact_id, max(greatest(x.created_at, x.tried_at, x.sent_at, r.delivered_at)) as at, bool_or(r.stage <> 'delivered' and r.side is distinct from 'cancelled') as busy
              from ld_request_people x join ld_requests r on r.id = x.request_id where x.contact_id is not null and (p_ids is null or x.contact_id = any(p_ids)) group by 1) p on p.contact_id = c.id
+  left join (select x.contact_id, max(x.created_at) as at from ld_credit_log x where x.contact_id is not null and (p_ids is null or x.contact_id = any(p_ids)) group by 1) g on g.contact_id = c.id
   where p_ids is null or c.id = any(p_ids)
 $$;
 
@@ -106,16 +119,20 @@ begin
   return v;
 end $$;
 
-create or replace function ld_cleanup_counts(p_id uuid) returns table (kind text, total bigint, ticked bigint, removed bigint, merged bigint, skipped bigint) language sql stable as $$
-  select kind, count(*), count(*) filter (where tick), count(*) filter (where result = 'removed'), count(*) filter (where result = 'merged'), count(*) filter (where result = 'skipped') from ld_cleanup_items where cleanup_id = p_id group by 1
+-- "phones": ticked records that would take a phone number with them. Joining two records keeps the numbers.
+drop function if exists ld_cleanup_counts(uuid);
+create or replace function ld_cleanup_counts(p_id uuid) returns table (kind text, total bigint, ticked bigint, phones bigint, removed bigint, merged bigint, skipped bigint) language sql stable as $$
+  select kind, count(*), count(*) filter (where tick), count(*) filter (where tick and kind <> 'duplicate' and exists (select 1 from ld_phones f where f.contact_id = i.contact_id)), count(*) filter (where result = 'removed'), count(*) filter (where result = 'merged'), count(*) filter (where result = 'skipped') from ld_cleanup_items i where cleanup_id = p_id group by 1
 $$;
 
--- Ticks or unticks some people, or a whole kind. Only while the proposal is open.
+-- Ticks or unticks some people, or a whole kind. Only while the proposal is open. Ticking a whole kind passes by the unsure ones, and those holding a
+-- phone number unless they were not used for 12 months: they are ticked one by one.
 create or replace function ld_tick_cleanup(p_id uuid, p_kind text, p_items bigint[], p_on boolean) returns boolean language plpgsql as $$
 begin
   perform 1 from ld_cleanups where id = p_id and status = 'proposed' for update;
   if not found then return false; end if;
-  update ld_cleanup_items set tick = p_on where cleanup_id = p_id and (case when p_items is null then kind = p_kind and not (p_on and unsure) else id = any(p_items) end);
+  update ld_cleanup_items i set tick = p_on where cleanup_id = p_id and (case when p_items is null then kind = p_kind
+    and not (p_on and (unsure or kind in ('in_hubspot', 'incomplete') and exists (select 1 from ld_phones f where f.contact_id = i.contact_id))) else id = any(p_items) end);
   return true;
 end $$;
 
@@ -145,6 +162,7 @@ begin
   v_wait := array(select contact_id from ld_waited_for());
   for i in select * from ld_cleanup_items where cleanup_id = p_id and tick and result is null order by id limit p_limit loop
     n := n + 1;
+    begin   -- one record that cannot be handled is left alone, and does not hold up the others
     perform 1 from ld_contacts where id = i.contact_id for update;
     if not found then update ld_cleanup_items set result = 'skipped' where id = i.id; continue; end if;
     select * into u from ld_last_use(array[i.contact_id]);
@@ -162,6 +180,8 @@ begin
         select k.id, email, status, source, checked_at, checks, former or (v_moved and not v_newer), created_at from ld_emails where contact_id = b.id
         on conflict (contact_id, email) do update set status = excluded.status, source = excluded.source, checked_at = excluded.checked_at, checks = greatest(ld_emails.checks, excluded.checks), former = ld_emails.former and excluded.former
         where excluded.status <> 'unknown' and (ld_emails.status = 'unknown' or coalesce(excluded.checked_at, '-infinity') > coalesce(ld_emails.checked_at, '-infinity'));
+      -- Whether a shared address belongs to an earlier job follows the record whose job is kept, whichever check finished last.
+      update ld_emails e set former = case when v_moved and v_newer then y.former else e.former and y.former end from ld_emails y where e.contact_id = k.id and e.former and y.contact_id = b.id and y.email = e.email and not (v_moved and not v_newer);
       insert into ld_phones (contact_id, phone, kind, do_not_call, source, checked_at, created_at) select k.id, phone, kind, do_not_call, source, checked_at, created_at from ld_phones where contact_id = b.id on conflict (contact_id, phone) do update set do_not_call = ld_phones.do_not_call or excluded.do_not_call;
       update ld_request_people set contact_id = k.id where contact_id = b.id;
       update ld_lookups set contact_id = k.id where contact_id = b.id;
@@ -185,6 +205,10 @@ begin
     end if;
     delete from ld_contacts where id = i.contact_id;
     update ld_cleanup_items set result = case when i.kind = 'duplicate' then 'merged' else 'removed' end where id = i.id;
+    exception when integrity_constraint_violation or data_exception then
+      raise warning 'clean-up item % was left alone: %', i.id, sqlerrm;
+      update ld_cleanup_items set result = 'skipped' where id = i.id;
+    end;
   end loop;
   if n = 0 then update ld_cleanups set status = 'done', finished_at = now() where id = p_id; end if;
   return n;
@@ -195,7 +219,7 @@ do $$ declare t text; begin
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on table %I from anon, authenticated', t);
   end loop;
-  foreach t in array array['ld_waited_for()', 'ld_cleanup_mark(uuid)', 'ld_last_use(uuid[])', 'ld_propose_cleanup(text)', 'ld_cleanup_counts(uuid)', 'ld_tick_cleanup(uuid, text, bigint[], boolean)', 'ld_approve_cleanup(uuid, uuid, text)', 'ld_run_cleanup(uuid, int)'] loop
+  foreach t in array array['ld_name_key(text)', 'ld_waited_for()', 'ld_cleanup_mark(uuid)', 'ld_last_use(uuid[])', 'ld_propose_cleanup(text)', 'ld_cleanup_counts(uuid)', 'ld_tick_cleanup(uuid, text, bigint[], boolean)', 'ld_approve_cleanup(uuid, uuid, text)', 'ld_run_cleanup(uuid, int)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', t);
     execute format('grant execute on function %s to service_role', t);
   end loop;

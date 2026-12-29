@@ -71,12 +71,14 @@ export async function creditsUsed(id: string): Promise<number> {
   const rows = ok(await supabaseAdmin.rpc('ld_request_credits', { p_ids: [id] })) as { provider: string; credits: number }[]
   return rows.filter(x => x.provider === 'apollo' || x.provider === 'lusha').reduce((a, x) => a + Number(x.credits), 0)
 }
+/** What it may still spend, read now. */
+export const creditsLeft = async (r: RequestRow) => capOf(r.approvals, (await getSettings()).requestCreditLimit) - await creditsUsed(r.id)
 /** True once the request has used what was approved. Asked at most every 10 seconds per request while a job runs. */
 const spend = new Map<string, { at: number; over: boolean }>()
 export async function overBudget(r: RequestRow): Promise<boolean> {
   const had = spend.get(r.id)
   if (had && Date.now() - had.at < 10_000 && !had.over) return false
-  const over = await creditsUsed(r.id) >= capOf(r.approvals, (await getSettings()).requestCreditLimit)
+  const over = await creditsLeft(r) <= 0
   spend.set(r.id, { at: Date.now(), over })
   return over
 }
@@ -120,7 +122,7 @@ export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: str
 
 export type Skip = (p: { company?: string | null; domain?: string | null; email?: string | null; linkedinUrl?: string | null }) => boolean
 /** Who and what to leave out, across every request for the same event (PRD 6): companies by website or name, people by LinkedIn link. */
-export async function exclusionLists(requestId: string): Promise<{ companies: { name: string; domain: string | null }[]; people: string[]; elsewhere: number }> {
+export async function exclusionLists(requestId: string): Promise<{ companies: { name: string; domain: string | null }[]; names: { name: string; domain: string | null }[]; people: string[]; elsewhere: number }> {
   const ids = (ok(await supabaseAdmin.rpc('ld_same_event', { p_request: requestId })) as unknown as string[] ?? [])
   const [companies, who] = await Promise.all([
     allRows<{ name: string; domain: string | null; request_id: string }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain, request_id').in('request_id', ids).eq('use', 'exclude').order('id').range(a, b)),
@@ -128,11 +130,12 @@ export async function exclusionLists(requestId: string): Promise<{ companies: { 
   ])
   // The same company or person may be left out in several requests of the event. Each counts once, as this request's own if it is there too.
   const own = <T extends { request_id: string }>(rows: T[], key: (x: T) => string) => { const m = new Map<string, T>(); for (const x of rows) if (!m.has(key(x)) || x.request_id === requestId) m.set(key(x), x); return [...m.values()] }
+  // `companies` keeps every name: "Etisalat" and "e&" share a website, and people from Apollo come with a company name only.
   const c = own(companies, x => x.domain ?? companyKey(x.name)), p = own(who, x => x.linkedin_key)
-  return { companies: c, people: p.map(x => x.linkedin_key), elsewhere: [...c, ...p].filter(x => x.request_id !== requestId).length }
+  return { companies: c, names: companies, people: p.map(x => x.linkedin_key), elsewhere: [...c, ...p].filter(x => x.request_id !== requestId).length }
 }
 export async function exclusions(requestId: string): Promise<Skip> {
-  const { companies: list, people: keys } = await exclusionLists(requestId), links = new Set(keys)
+  const { names: list, people: keys } = await exclusionLists(requestId), links = new Set(keys)
   const domains = new Set(list.map(c => c.domain).filter(Boolean)), names = new Set(list.map(c => companyKey(c.name))), near = new Map<string, typeof list>(), known = new Map<string, boolean>()
   for (const c of list) for (const t of companyTokens(c)) near.set(t, [...near.get(t) ?? [], c])
   const byName = (name: string, d: string | null) => {
@@ -183,7 +186,8 @@ export async function letBack(r: RequestRow, links: string[]): Promise<{ back: n
     const skip = await exclusions(o.id)
     for (const part of parts(keys, 100)) {
       const rows = ok(await people().select('id, input').eq('request_id', o.id).eq('status', 'excluded').in('key', part.map(k => `li:${k}`))) as { id: string; input: PersonInput }[], free = rows.filter(p => !skip(p.input)).map(p => p.id)
-      if (free.length) { ok(await people().update({ status: 'listed' }).in('id', free)); relisted += free.length; changed = true }
+      const n = free.length ? ok(await supabaseAdmin.rpc('ld_relist', { p_request: o.id, p_ids: free })) as number : 0   // 0 when the list was submitted a moment ago
+      if (n) { relisted += n; changed = true }
     }
     if (changed) await refreshEstimate(o)
   }

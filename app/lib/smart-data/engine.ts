@@ -1,7 +1,7 @@
 // The one enrichment engine (PRD 4.1), used by Lookup and by background jobs. It takes its storage and providers as arguments,
 // so the order of work and the money rules can be tested without a database or a paid call.
 import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, RateLimited, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
-import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, isEncodedLinkedin, sameCompany, samePersonName, companyKey, nameKey, domainOf, emailOf } from './normalize'
+import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, isEncodedLinkedin, sameCompany, samePersonName, surelySame, companyKey, nameKey, domainOf, emailOf } from './normalize'
 import { mvSettles, verdict, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
 import type { FoundPerson, FoundPhone, PersonQuery, Providers } from './providers'
 import { FINDER, suggest, type Colleague } from './email-finder'
@@ -269,7 +269,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
         if (await deps.taken?.(e, person)) continue
         let theirs: HubSpotHit | null
         try { theirs = await deps.hubspot({ email: e }) } catch (x) { if (opts.jobId) throw x; note('HubSpot could not be checked.'); break }
-        if (theirs && !samePersonName(nameOf(person), nameOf(theirs.person))) continue   // a colleague's
+        if (theirs && !surelySame(person, theirs.person)) continue   // a colleague's, or it may be
         if (theirs?.doNotContact) return blocked(theirs.doNotContact)
         // This is an extra, so a checker that is out of credits costs only the suggestion, not the person.
         try { await tryEmail(e, FINDER) } catch (x) { if (x instanceof RateLimited) throw x; note('An address was worked out, but it could not be checked, so it was not used.'); break }

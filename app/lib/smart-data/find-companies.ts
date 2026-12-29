@@ -1,24 +1,24 @@
-// Finding companies in Apollo: by filters, or similar to a list. Apollo charges 1 credit for each 100 companies, and the same search is not paid for twice in 90 days.
+// Finding companies in Apollo: by filters, similar to a list, or in the same group. Apollo charges 1 credit for each 100 companies, and the same search is not paid for twice in 90 days.
 import { createHash } from 'node:crypto'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { askAi } from './ask-ai'
 import { allRows, parts } from './db'
 import { INDUSTRY_ID, type Filters } from './filters'
 import { apolloPost, sizeOf, usual } from './find'
-import { paidCall } from './ledger'
-import { companyKey, domainOf } from './normalize'
-import { exclusions, overBudget, type RequestRow } from './requests'
+import { InProgress, NotCharged, OutOfCredits, paidCall, RateLimited, Uncertain } from './ledger'
+import { companyKey, domainOf, nameKey } from './normalize'
+import { creditsLeft, exclusions, overBudget, type RequestRow } from './requests'
+import { brandOf, sistersOf, type Org, type Sister } from './sisters'
 import { saveFound } from './sources'
 import { ledgerStore } from './store'
 
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
-interface Org { id: string; name: string; domain: string | null; country: string | null; size: number | null }
 
-async function orgs(r: RequestRow, body: Json, staffId: string): Promise<{ value: { total: number; list: Org[] }; credits: number }> {
+async function orgs(r: RequestRow, body: Json, staffId: string, path: 'mixed_companies/search' | 'organizations/search' = 'mixed_companies/search'): Promise<{ value: { total: number; list: Org[] }; credits: number }> {
   const key = createHash('sha1').update(JSON.stringify(body)).digest('hex')
-  return paidCall(ledgerStore, { provider: 'apollo', operation: 'companies', callKey: `apollo:companies:${key}`, staffId, eventId: r.event_id, requestId: r.id }, async () => {
-    const d = await apolloPost('mixed_companies/search', body), all = [...(d.organizations ?? []), ...(d.accounts ?? [])] as Json[]
-    return { credits: 1, estimated: true, value: { total: Number(d.pagination?.total_entries ?? all.length), list: all.map(o => ({ id: String(o.organization_id ?? o.id), name: String(o.name ?? ''), domain: domainOf(o.primary_domain ?? o.website_url ?? o.domain), country: o.organization_country ?? o.country ?? null, size: Number(o.estimated_num_employees ?? o.organization_num_employees) || null })).filter(o => o.name) } }
+  return paidCall(ledgerStore, { provider: 'apollo', operation: 'companies', callKey: `apollo:${path === 'organizations/search' ? 'sisters' : 'companies'}:${key}`, staffId, eventId: r.event_id, requestId: r.id }, async () => {
+    const d = await apolloPost(path, body), all = [...(d.organizations ?? []), ...(d.accounts ?? [])] as Json[]
+    return { credits: path === 'organizations/search' && !all.length ? 0 : 1, estimated: true, value: { total: Number(d.pagination?.total_entries ?? all.length), list: all.map(o => ({ id: String(o.organization_id ?? o.id), name: String(o.name ?? ''), domain: domainOf(o.primary_domain ?? o.website_url ?? o.domain), country: o.organization_country ?? o.country ?? null, size: Number(o.estimated_num_employees ?? o.organization_num_employees) || null })).filter(o => o.name) } }
   })
 }
 /** What a company search may use. Job titles and levels belong to people. */
@@ -73,6 +73,43 @@ export async function findCompanies(r: RequestRow, how: 'search' | 'similar', f:
   else if (total > n * 100) notes.push(`Apollo has ${total.toLocaleString('en-GB')} in all. These are the first ${n * 100}, without repeats and companies you already have.`)
   const id = await saveFound(r, how, label, list.map(o => ({ name: o.name, domain: o.domain!, country: o.country, info: poor.get(o.domain!) ?? (o.size ? `${o.size.toLocaleString('en-GB')} employees` : null), keep: !poor.has(o.domain!) })), notes, staffId)
   return { id, found: list.length, credits, total }
+}
+
+export const SISTERS = 20
+/** Companies of the same group as some of those on the request: "ABS-CBN" also finds "ABS-CBN Foundation". Apollo keeps them apart, so a search at the one never shows people at the other.
+ *  Uses Apollo's older company search: the usual one also returns our own saved accounts, one for each contact, without a size. */
+export async function findSisters(r: RequestRow, names: string[], staffId: string): Promise<{ id: string | null; found: number; credits: number } | { error: string }> {
+  const rows = await allRows<{ name: string; domain: string | null; country: string | null }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain, country').eq('request_id', r.id).order('created_at').order('id').range(a, b))
+  const asked = new Set(names), all = [...new Map(rows.filter(c => asked.has(c.name)).map(c => [c.domain ?? nameKey(c.name), c])).values()], bases = all.slice(0, SISTERS)
+  if (!bases.length) return { error: 'Choose at least one company that is on this request.' }
+  const isNew = await fresh(r), left = await creditsLeft(r), list: Sister[] = [], notes: string[] = [], noSite: string[] = [], failed: string[] = []; let credits = 0, tiny = 0, done = 0, cut = 0
+  const end = Date.now() + 60_000   // a web request may not take longer than about 100 seconds
+  if (all.length > SISTERS) notes.push(`The first ${SISTERS} companies were looked at. Do the rest in a second search.`)
+  for (const c of bases) {
+    if (Date.now() > end) { notes.push(`Apollo was slow, so it was stopped after ${done + failed.length} of ${bases.length} companies. Choose the others in a second search.`); break }
+    if (credits >= left) { if (!done) return { error: 'This request has used the credits it may use. Ask the DRT lead before spending more.' }; notes.push(`Stopped after ${done} of ${bases.length} companies: this request has used the credits it may use.`); break }
+    let got: Awaited<ReturnType<typeof orgs>>
+    // One company Apollo does not answer for must not lose what was found, and paid for, at the others.
+    try { got = await orgs(r, { q_organization_name: brandOf(c), page: 1, per_page: 100 }, staffId, 'organizations/search') }
+    catch (e) {
+      if (bases.length === 1 && (e instanceof NotCharged || e instanceof Uncertain || e instanceof InProgress)) throw e   // it says what is wrong
+      if (e instanceof OutOfCredits || e instanceof RateLimited) { if (!done) throw e; notes.push(`Stopped after ${done} of ${bases.length} companies: ${e.message}.`); break }
+      console.error('[smart-data] sister companies:', e instanceof Error ? e.message : e)
+      failed.push(c.name); continue
+    }
+    const s = sistersOf(c, got.value.list)
+    credits += got.credits; tiny += s.tiny; noSite.push(...s.noSite); done++; if (got.value.total > 100) cut++
+    list.push(...s.list.filter(x => isNew({ id: '', name: x.name, domain: x.domain, country: x.country, size: null })))
+  }
+  if (failed.length) notes.push(`Apollo did not answer for ${failed.join('; ')}. Everything else was saved.`)
+  if (failed.length === bases.length) return { error: 'Apollo did not answer for any of these companies. Try again later.' }
+  if (!list.length) notes.push('No other companies of the same group were found, apart from any already on this request or excluded.')
+  else notes.push('Found by name only, so look through them. Companies of the group with a different name are not found.')
+  if (cut) notes.push(`Apollo knows more than 100 companies with ${cut === 1 && bases.length === 1 ? 'this name' : `the name of ${cut} of these`}. Only the first 100 were looked at.`)
+  if (noSite.length) notes.push(`${noSite.length} more ${noSite.length === 1 ? 'has' : 'have'} no website in Apollo, so ${noSite.length === 1 ? 'its' : 'their'} people cannot be searched: ${noSite.slice(0, 8).join('; ')}${noSite.length > 8 ? '; and others' : ''}.`)
+  if (tiny) notes.push(`${tiny} one-person listing${tiny === 1 ? ' was' : 's were'} left out.`)
+  const label = `Sister companies of ${bases.slice(0, 3).map(c => c.name).join(', ')}${bases.length > 3 ? ` and ${bases.length - 3} more` : ''}`
+  return { id: await saveFound(r, 'search', label, list, notes, staffId), found: list.length, credits }
 }
 
 /** Which of these are plainly a different kind of company from the examples. They are only unticked: DRT decides. */

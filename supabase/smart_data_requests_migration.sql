@@ -176,6 +176,17 @@ begin
   update ld_requests set updated_at = clock_timestamp() where id = p_request;
   return n;
 end $$;
+-- People let back in after an exclusion, only onto a list that is still being built. Returns how many.
+create or replace function ld_relist(p_request uuid, p_ids uuid[]) returns int language plpgsql as $$
+declare n int;
+begin
+  perform 1 from ld_requests where id = p_request and stage in ('submitted', 'assigned', 'building') and side is distinct from 'cancelled' for update;
+  if not found then return 0; end if;
+  update ld_request_people set status = 'listed' where request_id = p_request and id = any(p_ids) and status = 'excluded';
+  get diagnostics n = row_count;
+  if n > 0 then update ld_requests set updated_at = clock_timestamp() where id = p_request; end if;
+  return n;
+end $$;
 -- A HubSpot job and its one item together, so an empty job can never look finished. False: one is already waiting or running.
 create or replace function ld_queue_hubspot(p_request uuid, p_kind text, p_staff uuid) returns boolean language plpgsql as $$
 declare v_job uuid;
@@ -186,7 +197,7 @@ begin
 exception when unique_violation then return false;
 end $$;
 do $$ declare t text; begin
-  foreach t in array array['ld_add_people(uuid, jsonb, uuid)', 'ld_queue_hubspot(uuid, text, uuid)'] loop
+  foreach t in array array['ld_add_people(uuid, jsonb, uuid)', 'ld_relist(uuid, uuid[])', 'ld_queue_hubspot(uuid, text, uuid)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', t);
     execute format('grant execute on function %s to service_role', t);
   end loop;

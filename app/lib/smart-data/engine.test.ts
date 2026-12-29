@@ -336,6 +336,14 @@ test('a worked-out address that belongs to someone else is never used, whether w
   const theirs = await run(deps({ providers, colleagues: async () => team, hubspot: async q => q.email && !q.linkedinUrl ? { hubspotId: '9', person: { firstName: 'Anil', lastName: 'Rao', emails: [q.email] }, phones: [], doNotContact: null } : null }))
   assert.equal(theirs.person.email ?? null, null); assert.equal(checks, 0)
 })
+test('a colleague with a similar name keeps their address: Mohsin Khan is not Mohammed Khan', async () => {
+  const team = [['Omar', 'Said'], ['Lena', 'Vogt'], ['Ivan', 'Petrov']].map(([firstName, lastName]) => ({ firstName, lastName, email: `${firstName[0]}${lastName}@acme.com`.toLowerCase(), status: 'good' }))
+  const providers = fake({ apolloMatch: async () => ({ credits: 1, value: { firstName: 'Mohammed', lastName: 'Khan', jobTitle: 'CTO', linkedinUrl: 'https://linkedin.com/in/mohammed-khan', company: { name: 'Acme', domain: 'acme.com' }, emails: [] } }) })
+  const held = (person: Record<string, unknown> | null) => enrich({ linkedinUrl: 'https://www.linkedin.com/in/mohammed-khan' }, {}, deps({ providers, colleagues: async () => team, hubspot: async q => person && q.email && !q.linkedinUrl ? { hubspotId: '9', person: { emails: [q.email], ...person }, phones: [], doNotContact: null } : null })) as Promise<EnrichResult>
+  assert.equal((await held(null)).person.email?.address, 'mkhan@acme.com')
+  for (const p of [{ firstName: 'Mohsin', lastName: 'Khan' }, {}, { lastName: 'Khan' }, { firstName: 'Mohammed', lastName: 'Khan', linkedinUrl: 'https://www.linkedin.com/in/another-khan' }]) assert.equal((await held(p)).person.email ?? null, null, JSON.stringify(p))
+  assert.equal((await held({ firstName: 'Mohammed', lastName: 'Khan' })).person.email?.address, 'mkhan@acme.com')
+})
 test('someone found by Apollo id is looked up in HubSpot by their link before an address is worked out', async () => {
   const seen: string[] = [], hit = (doNotContact: string | null) => async (q: { linkedinUrl?: string | null }) => q.linkedinUrl ? { hubspotId: '9', person: { firstName: 'Asha', lastName: 'Rao', emails: ['a.rao@group.com'] }, phones: [], doNotContact } : null
   const providers = fake({ ...bare, millionVerifier: async (e: string) => { seen.push(e); return { credits: 1, value: { result: 'ok', quality: 'good' } } } }), input = { apolloId: 'a'.repeat(24) }

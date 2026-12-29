@@ -5,7 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { api, Err, small, td, th } from '@/app/components/smart-data/kit'
 import { KINDS, PAGE, type Cleanup, type CleanupPerson, type Count, type Kind } from '@/app/lib/smart-data/cleanup-kinds'
 
-const n = (x: number) => x.toLocaleString('en-GB'), sum = (c: Count[], k: 'ticked' | 'removed' | 'merged' | 'skipped') => c.reduce((a, x) => a + x[k], 0)
+const n = (x: number) => x.toLocaleString('en-GB'), sum = (c: Count[], k: 'ticked' | 'phones' | 'removed' | 'merged' | 'skipped') => c.reduce((a, x) => a + x[k], 0)
 const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 const STATUS: Record<Cleanup['status'], string> = { proposed: 'Waiting for a decision', approved: 'Running', done: 'Done', dismissed: 'Nothing removed', expired: 'Not decided in time, nothing removed' }
 
@@ -35,7 +35,7 @@ export default function CleanUpPage() {
           <Card padded><div style={{ display: 'grid', gap: 10 }}>
             <b>{ticked ? `${n(ticked)} records are ticked for ${monthName(open.month)}` : 'Nobody is ticked'}</b>
             <span style={small}>Anyone on an open request is never proposed. Anyone used after this proposal was made is left alone. The credit log and the record of what was sent to HubSpot are kept.</span>
-            {sure ? <div style={{ display: 'grid', gap: 10 }}><div>This removes or joins {n(ticked)} records in Smart Data for good. It cannot be undone.</div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button variant="red" disabled={busy} onClick={() => void send({ action: 'approve', id: open.id, mark: open.mark })}>Yes, clean up {n(ticked)} records</Button><Button variant="ghost" onClick={() => setSure(false)}>Go back</Button></div></div>
+            {sure ? <div style={{ display: 'grid', gap: 10 }}><div>This removes or joins {n(ticked)} records in Smart Data for good. It cannot be undone.{sum(open.counts, 'phones') > 0 && <b> {n(sum(open.counts, 'phones'))} of them hold a phone number, which costs credits to buy again.</b>}</div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button variant="red" disabled={busy} onClick={() => void send({ action: 'approve', id: open.id, mark: open.mark })}>Yes, clean up {n(ticked)} records</Button><Button variant="ghost" onClick={() => setSure(false)}>Go back</Button></div></div>
               : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button disabled={busy || !ticked} onClick={() => setSure(true)}>Approve clean-up</Button><Button variant="ghost" disabled={busy} onClick={() => void send({ action: 'dismiss', id: open.id })}>Keep everything this month</Button></div>}
           </div></Card>
         </>}
@@ -56,7 +56,7 @@ function KindCard({ id, count, busy, send }: { id: string; count: Count; busy: b
     <Card padded><div style={{ display: 'grid', gap: 10 }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}><b>{title}</b><Badge>{`${n(count.ticked)} of ${n(count.total)} ticked`}</Badge></div>
       <span style={small}>{what}</span>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide the list' : 'Look through the list'}</Button><Button variant="ghost" disabled={busy || count.ticked === count.total} onClick={() => void tick({ kind: count.kind, on: true })}>{dup ? 'Tick all with the same email' : 'Tick all'}</Button><Button variant="ghost" disabled={busy || !count.ticked} onClick={() => void tick({ kind: count.kind, on: false })}>Untick all</Button></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide the list' : 'Look through the list'}</Button><Button variant="ghost" disabled={busy || count.ticked === count.total} onClick={() => void tick({ kind: count.kind, on: true })}>{dup ? 'Tick all with the same email' : count.kind === 'old' ? 'Tick all' : 'Tick all without a phone number'}</Button><Button variant="ghost" disabled={busy || !count.ticked} onClick={() => void tick({ kind: count.kind, on: false })}>Untick all</Button></div>
       <Err>{err}</Err>
       {open && !rows && !err && <span style={small}>Loading…</span>}
       {open && rows && <><div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr>{['', dup ? 'Joined into the other' : 'Person', dup ? 'Record that stays' : '', 'Why'].map((h, i) => <th key={i} style={th}>{h}</th>)}</tr></thead>

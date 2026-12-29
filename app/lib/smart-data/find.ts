@@ -99,7 +99,8 @@ export function apolloEngine(s: Pick<Scope, 'at' | 'not'>, post: typeof apolloPo
 
 /* ---------- HubSpot ---------- */
 const PROPS = ['firstname', 'lastname', 'email', 'jobtitle', 'company', 'country', 'linkedin', 'hs_linkedin_url', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum']
-/* The same rule as `reachable`, as search conditions: people who can be emailed meet all of CLEAR, the others at least one of STOPPED. */
+/* The same rule as `reachable`, as search conditions: people who can be emailed meet all of CLEAR, the others at least one of STOPPED. Checked with HubSpot
+   on 29 Dec 2026: NEQ includes people whose field is empty. A stored bounce count of 0 meets neither, but that was 1 person in 2,049. */
 const CLEAR = [{ propertyName: 'hs_email_optout', operator: 'NEQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'NOT_HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'NOT_HAS_PROPERTY' }]
 const STOPPED = [{ propertyName: 'hs_email_optout', operator: 'EQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'GT', value: '0' }]
 const reachable = (p: Json) => p.hs_email_optout !== 'true' && !p.hs_email_hard_bounce_reason_enum && !(Number(p.hs_email_bounce) > 0)
@@ -211,7 +212,7 @@ export async function addFound(r: RequestRow, at: Place, f: Filters, limit: numb
         const k = personKey(h.input)
         if (!k) unusable++; else if (have.has(k) || take.has(k) || (h.masked && named.get(spot(h.input))?.some(l => fitsMask(l, h.masked)))) repeated++; else if (s.skip(h.input)) excluded++; else take.set(k, h.input)
       }
-      if (Date.now() > end) { cut = 'This is a long search, so it was stopped part of the way. Press the button again for the rest.'; return false }
+      if (Date.now() > end) { cut = take.size ? 'This is a long search, so it was stopped part of the way. Press the button again for the rest.' : 'This is a long search, and everyone in the part that was read is already on the list or left out. Add a filter to reach the others.'; return false }
       return take.size < want
     })
     if (more && take.size < want) cut = `${at === 'apollo' ? 'Apollo shows only the first 50,000' : 'HubSpot shows only the first 10,000'} people of a search. Add a filter to reach the others.`

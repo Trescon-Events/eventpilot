@@ -42,5 +42,5 @@ export function suggest(person: { firstName?: string | null; lastName?: string |
     if (held.has(e)) return none(`${e} already belongs to a colleague.`)
     if (!out.includes(e)) out.push(e)
   }
-  return { addresses: out.slice(0, 2), why: `Written like ${usable[0].n} confirmed addresses at the same company.` }
+  return { addresses: out.slice(0, 2), why: `Written like ${usable[0].n} confirmed addresses at the same company.${usable[0].short ? ' It uses an initial, so a colleague with a similar name could own it. Check it before it is sent.' : ''}` }
 }

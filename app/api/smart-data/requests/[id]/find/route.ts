@@ -6,7 +6,7 @@ import { draftFilters } from '@/app/lib/smart-data/brief'
 import { howMany, ok } from '@/app/lib/smart-data/db'
 import { cleanFilters, INDUSTRY_NAMES, type Place } from '@/app/lib/smart-data/filters'
 import { addFound, MOST, preview, tooWide } from '@/app/lib/smart-data/find'
-import { findCompanies } from '@/app/lib/smart-data/find-companies'
+import { findCompanies, findSisters, SISTERS } from '@/app/lib/smart-data/find-companies'
 import { InProgress, NotCharged, Uncertain } from '@/app/lib/smart-data/ledger'
 import { act, audit, exclusionLists, excludePeople, letBack, LIVE_JOB, loadRequest } from '@/app/lib/smart-data/requests'
 import { findWebsites, listSources, removeSource, startReading, stopWork, tick, addSource } from '@/app/lib/smart-data/sources'
@@ -18,16 +18,17 @@ export const maxDuration = 90
 export const GET = (req: NextRequest, { params }: Ctx) => withRequest(req, params, async (who, r) => {
   if (!who.can.drt) return bad('Only the Data Research Team can look for people.', 403)
   const db = supabaseAdmin, of = (use: string, bare = false) => { const q = db.from('ld_request_companies').select('id', { count: 'exact' }).eq('request_id', r.id).eq('use', use); return howMany((bare ? q.is('domain', null) : q).limit(1)) }
-  const [sources, cats, ex, at, atBare, similar, similarBare, files, jobs, people] = await Promise.all([
+  const [sources, cats, ex, at, atBare, similar, similarBare, files, jobs, people, named] = await Promise.all([
     listSources(r.id), categories(), exclusionLists(r.id), of('at'), of('at', true), of('similar'), of('similar', true),
     db.from('ld_request_files').select('id, name').eq('request_id', r.id).order('created_at'), db.from('ld_jobs').select('id, kind, status, paused_why').eq('request_id', r.id).in('status', LIVE_JOB),
     howMany(db.from('ld_request_people').select('id', { count: 'exact' }).eq('request_id', r.id).eq('status', 'listed').limit(1)),
+    db.from('ld_request_companies').select('name').eq('request_id', r.id).order('name').limit(1000),
   ])
   const names = cats.map(c => c.l2), saved = r.search ?? {}, used = Object.keys(saved).length > 0
   return NextResponse.json({
     request: { name: r.name, number: r.number, stage: r.stage, side: r.side, wanted: r.wanted, estimate: r.estimate, brief: r.brief }, mayWork: mayWork(who, r) && !listClosed(who, r),
     filters: cleanFilters(used ? saved : { ...r.brief, listOnly: at > 0 }, names), fresh: !used, industries: INDUSTRY_NAMES, categories: names, sources, files: ok(files), jobs: ok(jobs), people,
-    companies: { at, atBare, similar, similarBare, excluded: ex.companies.length, excludedPeople: ex.people.length, elsewhere: ex.elsewhere }, most: MOST,
+    companies: { at, atBare, similar, similarBare, excluded: ex.companies.length, excludedPeople: ex.people.length, elsewhere: ex.elsewhere }, most: MOST, named: [...new Set((ok(named) ?? []).map(c => c.name as string))], sisters: SISTERS,
   })
 })
 
@@ -48,6 +49,7 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
       return added(await addFound(r, at, f, Number(b.limit) || MOST, me))
     }
     if (op === 'companies') { const x = await findCompanies(r, b.how === 'similar' ? 'similar' : 'search', f, Number(b.pages), me); if ('error' in x) return bad(x.error, 409); await audit(r.id, me, 'found_companies', { credits: x.credits }, r.event_id); return NextResponse.json(x) }
+    if (op === 'sisters') { const x = await findSisters(r, (Array.isArray(b.names) ? b.names : []).map(String).slice(0, 1000), me); if ('error' in x) return bad(x.error, 409); await audit(r.id, me, 'found_companies', { credits: x.credits }, r.event_id); return NextResponse.json(x) }
     if (op === 'read') { const x = await startReading(r, { url: typeof b.url === 'string' ? b.url.trim() : undefined, fileId: typeof b.fileId === 'string' ? b.fileId : undefined }, me); return 'error' in x ? bad(x.error, 409) : NextResponse.json(x) }
     if (op === 'tick') return say(await tick(r, id, Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 10_000) : null, b.on === true))
     if (op === 'remove_source') return say(await removeSource(r, id))
@@ -67,7 +69,8 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
       return NextResponse.json({ ok: true, ...x })
     }
   } catch (e) {
-    if (e instanceof NotCharged || e instanceof Uncertain || e instanceof InProgress) return bad(`${e.message}. Try again in a minute.`, 409)
+    if (e instanceof Uncertain) return bad(e.message, 409)   // repeating it could pay twice, so "try again" would be wrong
+    if (e instanceof NotCharged || e instanceof InProgress) return bad(`${e.message.replace(/\.$/, '')}. Try again in a minute.`, 409)
     throw e
   }
   return bad('Unknown action.')

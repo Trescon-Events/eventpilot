@@ -13,7 +13,7 @@ import { SENIORITIES, SIZES, USE_LABEL } from '@/app/lib/smart-data/summary'
 type SourceRow = Source & { companies: SourceCompany[]; total: number }
 type Data = {
   request: { name: string; number: number; wanted: number | null; estimate: number; brief: { directory?: string; description?: string } }; mayWork: boolean; filters: Filters; fresh: boolean; industries: string[]; categories: string[]; sources: SourceRow[]; files: { id: string; name: string }[]
-  jobs: { id: string; kind: string; status: string; paused_why: string | null }[]; people: number; companies: { at: number; atBare: number; similar: number; similarBare: number; excluded: number; excludedPeople: number; elsewhere: number }; most: number
+  jobs: { id: string; kind: string; status: string; paused_why: string | null }[]; people: number; companies: { at: number; atBare: number; similar: number; similarBare: number; excluded: number; excludedPeople: number; elsewhere: number }; most: number; named: string[]; sisters: number
 }
 type Shown = Preview & { filters_used: Filters }
 type Send = (body: Record<string, unknown>, busy: string) => Promise<Record<string, unknown> | null>
@@ -157,7 +157,7 @@ function Result({ at, r, changed, wanted, most, can, busy, onAdd, onDrop }: { at
 }
 
 function MoreCompanies({ d, f, can, busy, send, load, setMsg }: Part & { d: Data; f: Filters }) {
-  const [pages, setPages] = useState('1'), seeds = d.companies.similar - d.companies.similarBare
+  const [pages, setPages] = useState('1'), [group, setGroup] = useState<string[]>([]), seeds = d.companies.similar - d.companies.similarBare
   const go = async (how: 'search' | 'similar') => { const r = await send({ op: 'companies', how, filters: f, pages: Number(pages) }, how); if (r) { setMsg(`${n(Number(r.found))} new companies found, using ${n(Number(r.credits))} credits. Look through them at the top of this page.`); await load() } }
   return (
     <Card padded><div style={{ display: 'grid', gap: 10, fontSize: 13 }}><b style={{ fontSize: 14 }}>Find more companies in Apollo</b>
@@ -167,6 +167,9 @@ function MoreCompanies({ d, f, can, busy, send, load, setMsg }: Part & { d: Data
         <Button variant="ghost" disabled={!can || !(f.industries.length || f.keywords.length)} onClick={() => void go('search')}>{busy === 'search' ? 'Searching…' : 'Find companies with these filters'}</Button>
         <Button variant="ghost" disabled={!can || !seeds} onClick={() => void go('similar')}>{busy === 'similar' ? 'Searching…' : `Find companies similar to your ${n(seeds)} examples (up to 2 credits more)`}</Button></div>
       {!seeds && <span style={small}>For similar companies, first add examples with a website, as &ldquo;{USE_LABEL.similar}&rdquo;.</span>}
+      <Label text="Sister companies" hint={`Other companies of the same group, found by name. A search at one company does not show people at its sisters. Up to ${d.sisters} at a time.`}>
+        {d.named.length ? <Many value={group} onChange={setGroup} options={d.named} placeholder="Choose a company on this request" /> : <span style={small}>Add companies to this request first.</span>}
+        <div><Button variant="ghost" disabled={!can || !group.length || group.length > d.sisters} onClick={async () => { const r = await send({ op: 'sisters', names: group }, 'sisters'); if (r) { setGroup([]); setMsg(`${Number(r.found) === 1 ? '1 sister company' : `${n(Number(r.found))} sister companies`} found, using ${n(Number(r.credits))} ${Number(r.credits) === 1 ? 'credit' : 'credits'}. ${Number(r.found) ? 'Look through the list' : 'See the notes'} at the top of this page.`); await load() } }}>{busy === 'sisters' ? 'Searching…' : `Find sister companies${group.length ? ` (up to ${group.length} ${group.length === 1 ? 'credit' : 'credits'})` : ''}`}</Button></div></Label>
     </div></Card>
   )
 }

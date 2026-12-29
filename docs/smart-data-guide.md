@@ -13,12 +13,14 @@ Open EventPilot and choose **Smart Data**. It replaces the Lovable app and Lead 
 | **Unknown** | The check did not finish | Checked again, then left for you to look at |
 | **Invalid** | It will bounce | Never used. The app looks for another |
 
-If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check says Good.
+If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check says Good. If the company writes addresses with an initial (mkhan@), a colleague could own it: the person's note says so, so look before sending.
 
 ## Work on a data request
 1. A colleague fills in **New request**. The DRT lead gets a task and assigns it.
 2. Open the request and press **Start work**.
 3. Build the list with **Find companies and people**, by uploading Excel or CSV, or both. Search HubSpot first: those people cost nothing to find. Then search Apollo. Searching is free; the page shows what the details will cost.
+   - A search at one company does not show people at its sister companies. Use **Find sister companies** on the same page: choose the companies, 1 credit each at most, then look through the result. It goes by name only, so companies of the group with another name are not found, and those without a website in Apollo are only listed by name.
+   - If your list says one company and the person was found at another, the person gets a note. Often they changed jobs; sometimes it is the wrong person. Check before sending.
 4. If a search finds nobody, the page says which filter is responsible and offers to remove it.
 5. **Exhibitor, sponsor or member pages:** paste the link, look through the companies, then say what the list is for. PDF, Word and picture files work the same way.
 6. Press **Send the list for approval**. The requester approves it. Nothing is bought before that.

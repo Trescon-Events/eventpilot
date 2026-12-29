@@ -35,6 +35,8 @@ const PLACE = set('india indian uae ksa arab emirates dubai abu dhabi sharjah sa
 const wordsOf = (s: string | null | undefined, ...drop: Set<string>[]) => nameKey(s).split(' ').filter(w => w && !drop.some(d => d.has(w)))
 
 /** One key per company name: "Acme Ltd" and "ACME" are the same question, so they are not paid for twice. */
+/** Only words many companies share, such as "Emirates" or "National". */
+export const isGeneral = (s: string) => s.split(' ').every(w => PLACE.has(w) || WEAK.has(w) || FILLER.has(w))
 export const companyKey = (s: string | null | undefined) => wordsOf(s, LEGAL).join(' ') || nameKey(s)
 
 /** Two names that sameCompany accepts always share one of these. Used to narrow a long list before comparing. */
@@ -71,6 +73,15 @@ export function samePersonName(x: string, y: string): boolean {
   const [s, l] = [a.filter(w => !b.includes(w)), b.filter(w => !a.includes(w))].sort((p, q) => p.length - q.length)
   const alike = (p: string, q: string) => p[0] === q[0] && (Math.min(p.length, q.length) <= 2 || p.slice(0, 3) === q.slice(0, 3))
   return s.every(w => l.some(v => alike(w, v)))
+}
+
+/** Certainly one person: the same full name, or the same LinkedIn profile. A missing name proves nothing. For worked-out addresses, where a
+ *  colleague's is the main risk: Mohsin Khan and Mohammed Khan are both mkhan@. */
+export function surelySame(x: { firstName?: string | null; lastName?: string | null; linkedinUrl?: string | null }, y: typeof x): boolean {
+  const kx = linkedinKey(x.linkedinUrl), ky = linkedinKey(y.linkedinUrl)
+  if (kx && ky) return kx === ky
+  const full = (p: typeof x) => p.firstName && p.lastName ? nameKey(`${p.firstName} ${p.lastName}`) : ''
+  return !!full(x) && full(x) === full(y)
 }
 
 export function emailOf(s: string | null | undefined): string | null {
