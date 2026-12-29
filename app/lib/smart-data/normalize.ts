@@ -25,10 +25,10 @@ export const nameKey = (s: string | null | undefined) =>
 
 const set = (s: string) => new Set(s.split(' '))
 const LEGAL = set('the co company corp corporation inc incorporated ltd limited llc llp plc pvt private pte pt tbk pjsc psc qpsc saog gmbh ag sa spa bv nv fze fzco fzc fz dmcc com')
-const FILLER = set('and of for a an group holding holdings international global worldwide services service solutions technologies technology tech consulting management enterprises industries india uae ksa')
+const FILLER = set('and of for a an group holding holdings international global worldwide services service solutions technologies technology tech consulting management enterprises industries')
 /* Words many different companies share. On their own they do not show that two companies are the same. */
-const WEAK = set('bank banking islamic commercial national first central state federal city capital finance financial insurance investment investments invest ventures partners digital data media energy health healthcare medical hospital university college school institute ministry department government authority council foundation association airlines airways hotel hotels real estate properties property development trading general new united')
-const PLACE = set('arab emirates dubai abu dhabi sharjah saudi arabia arabian qatar oman kuwait bahrain egypt indonesia malaysia singapore philippines africa asia gulf middle east london american british')
+const WEAK = set('bank banking islamic commercial national first central state federal city capital finance financial insurance investment investments invest ventures partners digital data media energy health healthcare medical hospital university college school institute ministry department government authority council foundation association airlines airways hotel hotels real estate properties property development trading general new united police municipality chamber commerce customs court courts port ports airport airports air post tourism culture free zone stock exchange petroleum oil gas power water electricity telecom steel cement')
+const PLACE = set('india indian uae ksa arab emirates dubai abu dhabi sharjah saudi arabia arabian qatar oman kuwait bahrain egypt indonesia malaysia singapore philippines africa asia gulf middle east london american british')
 const wordsOf = (s: string | null | undefined, ...drop: Set<string>[]) => nameKey(s).split(' ').filter(w => w && !drop.some(d => d.has(w)))
 
 /** One key per company name: "Acme Ltd" and "ACME" are the same question, so they are not paid for twice. */
@@ -40,7 +40,10 @@ export function sameCompany(asked: { name?: string | null; domain?: string | nul
   const equal = (x: string[], y: string[]) => x.length > 0 && x.every(w => y.includes(w)) && y.every(w => x.includes(w))
   const all = wordsOf(asked.name, LEGAL), a = wordsOf(asked.name, LEGAL, FILLER), b = wordsOf(found.name, LEGAL, FILLER), allB = wordsOf(found.name, LEGAL)
   if (!all.length) return false
-  if (all.length >= 3 && ` ${allB.join(' ')} `.includes(` ${all.join(' ')} `)) return true
+  if (all.length >= 3 && `${allB.join(' ')} `.startsWith(`${all.join(' ')} `)) return true
+  // Dubai Police and Abu Dhabi Police, Air India and Air Arabia: two different places are two different organisations.
+  const placeA = a.filter(w => PLACE.has(w)), placeB = b.filter(w => PLACE.has(w)), [few, many] = placeA.length <= placeB.length ? [placeA, placeB] : [placeB, placeA]
+  if (few.length && !few.every(w => many.includes(w))) return false
   // "Acme Dubai" is Acme, but "Dubai Bank" is not "Abu Dhabi Bank": the place counts when no other word is distinctive.
   const coreA = a.filter(w => !PLACE.has(w)), coreB = b.filter(w => !PLACE.has(w)), distinctive = coreA.find(w => !WEAK.has(w))
   if (distinctive ? equal(coreA, coreB) : equal(a, b)) return true

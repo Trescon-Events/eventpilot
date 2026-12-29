@@ -12,7 +12,7 @@ export interface Person {
   company?: FoundPerson['company']
   /** When the job was last confirmed by a paid source. */
   detailsAt?: string | null
-  email?: { address: string; status: EmailStatus; source: string; checkedAt: string | null } | null
+  email?: { address: string; status: EmailStatus; source: string; checkedAt: string | null; /** at an earlier employer */ former?: boolean } | null
   phones: (FoundPhone & { source: string })[]
   /** Held or offered addresses that turned out to bounce, so the record can say so. */
   badEmails?: string[]
@@ -141,12 +141,16 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
 
   const hub = await hubCheck()
   if (hub?.doNotContact) return blocked(hub.doNotContact)
+  if (person.email?.former) note('This address is from an earlier employer.')
   if (complete() && phoneDone() && (!held || jobOk(person))) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
   // Found by a shared mailbox, the HubSpot record can be a colleague's.
   const sameHub = hub && samePersonName(nameOf(person), nameOf(hub.person)) ? hub : null
   if (sameHub) {
     person.hubspotId = sameHub.hubspotId
+    const hadJob = !!person.jobTitle || !!person.company?.name
     fill(person, sameHub.person)
+    // HubSpot is the master, so a job taken from it counts as confirmed today and a second lookup is free.
+    if (!hadJob && person.jobTitle && person.company?.name) person.detailsAt = new Date(now()).toISOString()
     for (const phone of sameHub.phones) if (!person.phones.some(p => p.phone === phone)) person.phones.push({ phone, kind: 'unknown', doNotCall: false, source: 'hubspot' })
   }
 
@@ -224,7 +228,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   if (previous && !emailOk()) {
     if (fresh(previous.checkedAt)) person.email = previous
     else await tryEmail(previous.address, previous.source)
-    if (person.email?.address === previous.address) note('This address is from an earlier employer.')
+    if (person.email?.address === previous.address) { person.email = { ...person.email, former: true }; note('This address is from an earlier employer.') }
   }
 
   // A link or address found just now may belong to someone who has unsubscribed.

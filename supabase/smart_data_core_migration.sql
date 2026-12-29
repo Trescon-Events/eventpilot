@@ -85,6 +85,7 @@ create table if not exists ld_emails (
   source     text not null,
   checked_at timestamptz,
   checks     int not null default 0,
+  former     boolean not null default false,   -- an address at an earlier employer
   created_at timestamptz not null default now(),
   unique (contact_id, email)
 );

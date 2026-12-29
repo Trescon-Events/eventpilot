@@ -277,6 +277,19 @@ test('an old job is asked again, and an address from the earlier employer is onl
 })
 const fresh = (iso?: string | null) => !!iso && Date.parse(iso) > Date.now() - 60_000
 
+test('two public bodies in different places are different organisations', () => {
+  for (const [x, y] of [['Dubai Police', 'Abu Dhabi Police'], ['Dubai Chamber', 'Sharjah Chamber'], ['Air India', 'Air Arabia'], ['Kuwait Petroleum', 'Bahrain Petroleum'], ['Bank of India', 'State Bank of India'], ['Dubai Municipality', 'Abu Dhabi Municipality']]) assert.ok(!sameCompany({ name: x }, { name: y }) && !sameCompany({ name: y }, { name: x }), `${x} / ${y}`)
+  assert.ok(sameCompany({ name: 'Dubai Police' }, { name: 'Dubai Police' }) && sameCompany({ name: 'Infosys' }, { name: 'Infosys India Pvt Ltd' }))
+})
+
+test('answered from HubSpot: the next lookup is free too', async () => {
+  calls.length = 0
+  const hubspot = async () => ({ hubspotId: '9', person: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', company: { name: 'Acme', domain: 'acme.com' }, emails: ['asha@acme.com'] }, phones: [], doNotContact: null })
+  const first = await run(deps({ hubspot })); assert.equal(first.outcome, 'found'); assert.ok(!calls.includes('apollo'))
+  calls.length = 0
+  const second = await run(deps({ hubspot, records: async () => ({ ...first.person, id: 'c1' }) })); assert.equal(second.fromRecords, true); assert.deepEqual(calls, [])
+})
+
 test('an old job at the same company: refreshed once, old address re-checked', async () => {
   calls.length = 0
   const r = await run(deps({ records: async () => heldPerson({ detailsAt: ago(200) }), providers: fake({ apolloMatch: async () => { calls.push('apollo'); return { credits: 1, value: { jobTitle: 'CTO', company: { name: 'Acme' }, emails: [] } } } }) }))
