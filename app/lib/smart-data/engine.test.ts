@@ -329,3 +329,27 @@ test('a worked-out address that is no longer good on a later check is given up',
   const r = await run(deps({ records: async () => held, colleagues: async () => team, providers: fake({ ...bare, millionVerifier: async () => ({ credits: 1, value: { result: 'catch_all', quality: '' } }), zeroBounce: async () => ({ credits: 1, value: { status: 'catch-all' } }) }) }))
   assert.equal(r.person.email ?? null, null); assert.deepEqual(r.person.badEmails, ['asha.rao@acme.com'])
 })
+test('a worked-out address that belongs to someone else is never used, whether we or HubSpot know them', async () => {
+  let checks = 0; const providers = fake({ ...bare, millionVerifier: async () => { checks++; return { credits: 1, value: { result: 'ok', quality: 'good' } } } })
+  const ours = await run(deps({ providers, colleagues: async () => team, taken: async () => true }))
+  assert.equal(ours.person.email ?? null, null)
+  const theirs = await run(deps({ providers, colleagues: async () => team, hubspot: async q => q.email && !q.linkedinUrl ? { hubspotId: '9', person: { firstName: 'Anil', lastName: 'Rao', emails: [q.email] }, phones: [], doNotContact: null } : null }))
+  assert.equal(theirs.person.email ?? null, null); assert.equal(checks, 0)
+})
+test('someone found by Apollo id is looked up in HubSpot by their link before an address is worked out', async () => {
+  const seen: string[] = [], hit = (doNotContact: string | null) => async (q: { linkedinUrl?: string | null }) => q.linkedinUrl ? { hubspotId: '9', person: { firstName: 'Asha', lastName: 'Rao', emails: ['a.rao@group.com'] }, phones: [], doNotContact } : null
+  const providers = fake({ ...bare, millionVerifier: async (e: string) => { seen.push(e); return { credits: 1, value: { result: 'ok', quality: 'good' } } } }), input = { apolloId: 'a'.repeat(24) }
+  const r = await enrich(input, {}, deps({ providers, colleagues: async () => team, hubspot: hit(null) as never })) as EnrichResult
+  assert.equal(r.person.email?.address, 'a.rao@group.com'); assert.deepEqual(seen, ['a.rao@group.com'])
+  const stop = await enrich(input, {}, deps({ providers, colleagues: async () => team, hubspot: hit('Unsubscribed') as never })) as EnrichResult
+  assert.equal(stop.blocked, 'Unsubscribed'); assert.equal(seen.length, 1)
+})
+test('nothing is worked out when a provider did not answer', async () => {
+  const r = await run(deps({ providers: fake({ ...bare, lushaEmail: async () => { throw new OutOfCredits('Lusha') } }), colleagues: async () => team }))
+  assert.equal(r.person.email ?? null, null); assert.ok(!r.notes.some(n => /worked out/.test(n)))
+})
+test('in a job, a checker without credits costs only the suggestion, not the person', async () => {
+  const out = async () => { throw new OutOfCredits('ZeroBounce') }
+  const r = await enrich({ linkedinUrl: 'https://www.linkedin.com/in/asha-rao' }, { jobId: 'j' }, deps({ providers: fake({ ...bare, millionVerifier: out, zeroBounce: out }), colleagues: async () => team })) as EnrichResult
+  assert.equal(r.person.jobTitle, 'CTO'); assert.equal(r.person.email ?? null, null); assert.ok(r.asked!.some(k => k.startsWith('apollo:email:')))
+})

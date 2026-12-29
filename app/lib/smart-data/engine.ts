@@ -27,6 +27,8 @@ export interface EngineDeps {
   records: (q: PersonQuery) => Promise<Person | null>
   /** People we hold at the same company, with their checked addresses. Without it, no address is ever worked out. */
   colleagues?: (company: { id?: string | null; domain?: string | null }) => Promise<Colleague[]>
+  /** True when we hold this address for someone with another name. A worked-out address that is a colleague's must never be used. */
+  taken?: (email: string, person: Person) => Promise<boolean>
   now?: () => number
   /** Pauses while waiting for Apollo's phone answer. After the last one the answer is collected later. */
   phoneWaits?: number[]
@@ -36,7 +38,7 @@ export interface EngineDeps {
 export interface EnrichInput { /** from an Apollo search */ apolloId?: string; linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string; /** an address that came with the list. It is checked before any is bought. */ email?: string }
 export interface EnrichOptions { wantsPhone?: boolean; staffId?: string | null; eventId?: string | null; jobId?: string | null; requestId?: string | null }
 export type Outcome = 'found' | 'partly_found' | 'not_found'
-export interface EnrichResult { outcome: Outcome; person: Person; credits: number; fromRecords: boolean; notes: string[]; blocked?: string | null; phonePending?: boolean; hubspotL2?: string[] }
+export interface EnrichResult { outcome: Outcome; person: Person; credits: number; fromRecords: boolean; notes: string[]; blocked?: string | null; phonePending?: boolean; hubspotL2?: string[]; /** the ledger keys of everything asked, so the log can be tied to the saved contact */ asked?: string[] }
 
 export function outcomeOf(p: Person, wantsPhone = false): Outcome {
   const usable = p.email && (p.email.status === 'good' || p.email.status === 'risky')
@@ -92,12 +94,14 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const note = (n: string) => { if (!notes.includes(n)) notes.push(n) }
 
   let phonePending = false, busy = false
+  const asked = new Set<string>(), answered = new Set<string>()
   type Got<T> = { value: T; credits: number; at?: string }
   const buy = <T,>(provider: string, operation: string, subject: string, run: () => Promise<Paid<T>>, reusable?: (v: T, ageMs: number) => boolean) =>
     ask<T>(provider, operation, subject, meta => paidCall(deps.ledger, meta, run, { reusable, now: now() }))
   async function ask<T>(provider: string, operation: string, subject: string, call: (meta: LedgerMeta) => Promise<Got<T>>, waits = opts.jobId ? [] : deps.busyWaits ?? [2000, 3000, 5000]): Promise<Got<T> | null> {
     if (busy && operation !== 'verify') return null
     const meta: LedgerMeta = { provider, operation, callKey: `${provider}:${operation}:${subject}`, staffId: opts.staffId, eventId: opts.eventId, jobId: opts.jobId, requestId: opts.requestId, contactId: person.id }
+    asked.add(meta.callKey)
     try {
       const r = await call(meta)
       credits += r.credits
@@ -135,7 +139,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const phoneDone = () => !opts.wantsPhone || person.phones.length > 0
 
   // HubSpot (free). Someone who unsubscribed, bounced or is do-not-contact is not shown or enriched.
-  let checked = ''
+  let checked = '', hubDown = false
   async function hubCheck(): Promise<HubSpotHit | null> {
     const email = person.email?.address ?? query.email, ids = `${person.linkedinUrl ?? ''}|${email ?? ''}`
     if (ids === checked) return null
@@ -143,7 +147,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email }) }
     catch (e) {
       if (opts.jobId) throw e   // in bulk, nobody is paid for before HubSpot has said whether they may be contacted
-      note('HubSpot could not be checked.'); return null
+      hubDown = true; note('HubSpot could not be checked.'); return null
     }
   }
   const blocked = (why: string): EnrichResult => ({ outcome: 'not_found', person: { phones: [] }, credits, fromRecords: false, notes, blocked: why })
@@ -208,11 +212,12 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   }
   let jobIsNew = false, previous = null as Person['email']
   async function askFor(provider: 'apollo' | 'lusha'): Promise<FoundPerson | null> {
-    if (provider === 'lusha' && query.apolloId && !q().linkedinUrl) return null   // Lusha does not know Apollo's ids
-    const asked = subject()
-    const got = await buy<FoundPerson | null>(provider, 'email', asked, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q()))
+    if (provider === 'lusha' && query.apolloId && !q().linkedinUrl) { answered.add('lusha'); return null }   // Lusha does not know Apollo's ids
+    const by = subject()
+    const got = await buy<FoundPerson | null>(provider, 'email', by, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q()))
+    if (got) answered.add(provider)
     const f = got?.value
-    if (!f || (asked === key && byName && !theSamePerson(f, provider === 'apollo' ? 'Apollo' : 'Lusha'))) return null
+    if (!f || (by === key && byName && !theSamePerson(f, provider === 'apollo' ? 'Apollo' : 'Lusha'))) return null
     const moved = !jobIsNew && !!person.company?.name && !!f.company?.name && !sameCompany(person.company, f.company) && !sameCompany(f.company, person.company)
     fill(person, f, !jobIsNew)
     if (f.company?.name) {
@@ -221,9 +226,9 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
       jobIsNew = true; person.detailsAt = got?.at ?? new Date(now()).toISOString()   // a reused answer keeps its own date
     }
     // Paid for by name; note the same answer under the link, so asking by link later is free.
-    if (subject() !== asked) await buy(provider, 'email', subject(), async () => ({ value: f, credits: 0 }))
+    if (subject() !== by) await buy(provider, 'email', subject(), async () => ({ value: f, credits: 0 }))
     // Asked by name, and now the link is known: what we already hold under it is ours to use.
-    if (asked === key && byName && !person.id && person.linkedinUrl) {
+    if (by === key && byName && !person.id && person.linkedinUrl) {
       const mine = await deps.records({ linkedinUrl: person.linkedinUrl })
       if (mine) {
         person.id = mine.id; person.phones.push(...mine.phones.filter(m => !person.phones.some(x => x.phone === m.phone)))
@@ -249,15 +254,32 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     if (person.email?.address === previous.address) { person.email = { ...person.email, former: true }; note('This address is from an earlier employer.') }
   }
 
-  // The last resort (PRD release 3): how colleagues' confirmed addresses are written. Only for someone who was really found, and never when any address is known.
-  if (!person.email && deps.colleagues && (person.jobTitle || person.linkedinUrl) && person.company && !hub?.person.emails.length) {
-    const s = suggest(person, await deps.colleagues(person.company))
-    for (const e of s.addresses) { if (person.email) break; await tryEmail(e, FINDER) }
-    if (person.email) note(`No provider had an email, so it was worked out and then confirmed. ${s.why}`)
+  // The last resort (PRD release 3): how colleagues' confirmed addresses are written. Only for someone who was really found, only when
+  // both providers have answered, and never when any address is known. HubSpot is asked first: a link found just now may lead to one.
+  let late = await hubCheck()
+  if (late?.doNotContact) return blocked(late.doNotContact)
+  if (!person.email && deps.colleagues && (person.jobTitle || person.linkedinUrl) && person.company && answered.has('apollo') && answered.has('lusha') && !hubDown) {
+    const known = [hub, late].flatMap(h => h && samePersonName(nameOf(person), nameOf(h.person)) ? h.person.emails : [])
+    for (const e of known) if (!emailOk()) await tryEmail(e, 'hubspot')
+    if (!known.length && !hub?.person.emails.length) {
+      const s = suggest(person, await deps.colleagues(person.company))
+      // In bulk one address is tried, not two: checks are not part of the request's credit limit.
+      for (const e of s.addresses.slice(0, opts.jobId ? 1 : 2)) {
+        if (person.email) break
+        if (await deps.taken?.(e, person)) continue
+        let theirs: HubSpotHit | null
+        try { theirs = await deps.hubspot({ email: e }) } catch (x) { if (opts.jobId) throw x; note('HubSpot could not be checked.'); break }
+        if (theirs && !samePersonName(nameOf(person), nameOf(theirs.person))) continue   // a colleague's
+        if (theirs?.doNotContact) return blocked(theirs.doNotContact)
+        // This is an extra, so a checker that is out of credits costs only the suggestion, not the person.
+        try { await tryEmail(e, FINDER) } catch (x) { if (x instanceof RateLimited) throw x; note('An address was worked out, but it could not be checked, so it was not used.'); break }
+      }
+      if (person.email) note(`No provider had an email, so it was worked out and then confirmed. ${s.why}`)
+    }
   }
 
-  // A link or address found just now may belong to someone who has unsubscribed.
-  const late = await hubCheck()
+  // An address found just now may belong to someone who has unsubscribed.
+  late = await hubCheck() ?? late
   if (late?.doNotContact) return blocked(late.doNotContact)
 
   if (opts.wantsPhone && !person.phones.length) {
@@ -275,5 +297,5 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const found = !!(person.email || person.jobTitle || person.company?.name || person.phones.length)
   person.firstName ||= query.firstName; person.lastName ||= query.lastName
   if (found && !person.company?.name && (query.company || query.domain)) person.company = { name: query.company ?? query.domain, domain: query.domain }
-  return { outcome: found ? outcomeOf(person, opts.wantsPhone) : 'not_found', person, credits, fromRecords: false, notes, phonePending, hubspotL2: (late ?? sameHub)?.l2 }
+  return { outcome: found ? outcomeOf(person, opts.wantsPhone) : 'not_found', person, credits, fromRecords: false, notes, phonePending, hubspotL2: (late ?? sameHub)?.l2, asked: [...asked] }
 }

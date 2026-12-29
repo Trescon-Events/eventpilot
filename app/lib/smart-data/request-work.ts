@@ -2,7 +2,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { hubspotCall } from '@/app/lib/hubspot/crm-client'
 import { enrich } from './engine'
-import { engineDeps, saveResult, savePerson } from './store'
+import { engineDeps, saveResult, savePerson, tieCalls } from './store'
 import { allRows, ok, parts } from './db'
 import { SpendLimit, Waiting } from './ledger'
 import { CHUNK, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
@@ -10,7 +10,7 @@ import { getMapping } from './mapping'
 import { exclusions, eventName, loadRequest, overBudget, type PersonInput, type RequestRow } from './requests'
 import { missing, relevantL2 } from './requirements'
 import { categories, checkEmail, guessCategories, profileLink, website } from './tools'
-import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigator, linkedinKey, linkedinUrl } from './normalize'
+import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigator, linkedinKey, linkedinUrl, nameKey } from './normalize'
 
 const people = () => supabaseAdmin.from('ld_request_people')
 type Row = { id: string; request_id: string; status: string; input: PersonInput; contact_id: string | null; email_tries: number; reasons: string[]; choice: string | null }
@@ -69,10 +69,11 @@ export async function enrichPerson(personId: string, job: { id: string; staffId:
     if (v.status === 'invalid') { notes.push(`${typed} will bounce, so it was not used.`); p.email = null } else p.email = { address: typed, status: v.status, source: 'drt', checkedAt: v.at }
   }
   const contactId = found ? await savePerson(p, `request ${r.number}`) : await saveResult(got, `request ${r.number}`)
+  if (found) await tieCalls(got.asked, contactId)
   if (got.phonePending) throw new Waiting('Apollo is still looking for the phone number')   // saved; come back for the phone
   if (!found || !contactId) return done('needs_completion', ['not_found'], { contact_id: contactId })
   if (typed && p.email) ok(await supabaseAdmin.from('ld_emails').update({ former: true }).eq('contact_id', contactId).neq('email', typed))   // DRT says the others are out of date
-  if (fix.firstName || fix.lastName) ok(await supabaseAdmin.from('ld_contacts').update({ first_name: p.firstName, last_name: p.lastName, full_name: `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim() }).eq('id', contactId))
+  if (fix.firstName || fix.lastName) ok(await supabaseAdmin.from('ld_contacts').update({ first_name: p.firstName, last_name: p.lastName, full_name: `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim(), name_key: nameKey(`${p.firstName ?? ''} ${p.lastName ?? ''}`) }).eq('id', contactId))
   if (ok(await people().select('id').eq('request_id', r.id).eq('contact_id', contactId).neq('id', row.id).not('status', 'in', '(duplicate,dropped)').limit(1))!.length) return done('duplicate', [], { contact_id: contactId })
 
   // 4. The company's categories, once per company. HubSpot's own values come first.

@@ -27,9 +27,9 @@ export const POST = (req: NextRequest) => guarded(req, 'lead', async who => {
     return ok(await supabaseAdmin.rpc('ld_tick_cleanup', { p_id: b.id, p_kind: items ? null : b.kind, p_items: items, p_on: b.on === true })) ? NextResponse.json({ ok: true }) : closed()
   }
   if (b.action === 'approve') {
-    const n = Math.floor(Number(b.ticked) || 0)
-    if (n < 1) return bad('Nobody is ticked.')
-    if (!ok(await supabaseAdmin.rpc('ld_approve_cleanup', { p_id: b.id, p_staff: who.staffId, p_ticked: n }))) return closed()
+    if (typeof b.mark !== 'string' || !/^[0-9a-f]{32}$/.test(b.mark)) return bad('Not found.', 404)
+    const n = ok(await supabaseAdmin.rpc('ld_approve_cleanup', { p_id: b.id, p_staff: who.staffId, p_mark: b.mark })) as number | null
+    if (!n) return closed()
     await audit(null, who.staffId, 'cleanup_approve', { cleanup: b.id, records: n })
     return NextResponse.json({ ok: true })
   }

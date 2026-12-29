@@ -1,0 +1,39 @@
+# Smart Data: a one-page guide for the Data Research Team
+
+Open EventPilot and choose **Smart Data**. It replaces the Lovable app and Lead Finder. What you see depends on your role.
+
+## Look up one person
+**Lookup** → paste a LinkedIn link, or type a name and company. You get the email first. The phone number is a separate button, because it costs more. The page says where each detail came from and how many lookups you have left today.
+
+## What the email results mean
+| Result | Meaning | What happens |
+|---|---|---|
+| **Good** | Confirmed | Can be sent to HubSpot |
+| **Risky** | The company's server accepts every address, so nobody can be sure | Goes to HubSpot on a separate "do not bulk send" list |
+| **Unknown** | The check did not finish | Checked again, then left for you to look at |
+| **Invalid** | It will bounce | Never used. The app looks for another |
+
+If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check says Good.
+
+## Work on a data request
+1. A colleague fills in **New request**. The DRT lead gets a task and assigns it.
+2. Open the request and press **Start work**.
+3. Build the list with **Find companies and people**, by uploading Excel or CSV, or both. Search HubSpot first: those people cost nothing to find. Then search Apollo. Searching is free; the page shows what the details will cost.
+4. If a search finds nobody, the page says which filter is responsible and offers to remove it.
+5. **Exhibitor, sponsor or member pages:** paste the link, look through the companies, then say what the list is for. PDF, Word and picture files work the same way.
+6. Press **Send the list for approval**. The requester approves it. Nothing is bought before that.
+7. The details are then filled in on their own. You can close the page.
+8. Under **DRT review**, correct whoever needs it, then press **Send for final approval**. The requester approves, and the contacts go to HubSpot.
+
+People and companies you leave out are left out of **every request for that event**. **Put them back** undoes this for people. Cancelling a request also ends the exclusions that were added on it.
+
+## For the DRT lead
+- **Usage and cost:** credits by person, request and event. A request that needs more than the limit waits for your approval.
+- **Clean-up:** once a month the app proposes records to remove or join: held twice, not used for 12 months, already in HubSpot and unused for 90 days, or without a working email. Look through the lists, untick anyone who should stay, then approve. Records with a phone number are left unticked, because numbers are expensive to buy again. **Nothing is removed until you approve, and it cannot be undone.** HubSpot is not touched.
+- **Undo a HubSpot send:** on the request page. It takes everyone off the request's HubSpot lists and puts back the values that were replaced. The contacts themselves stay in HubSpot.
+- **Going on leave:** switch on "The DRT lead is away" in Settings. Requests then go to the backup manager.
+
+## If something looks wrong
+- **Paused:** the page says why, usually a provider out of credits. Once that is fixed, press **Resume**.
+- **A page could not be opened:** some sites block automatic reading. Save the page as a PDF and upload it.
+- **Anything else:** send Madhu the request number.

@@ -126,7 +126,10 @@ export async function exclusionLists(requestId: string): Promise<{ companies: { 
     allRows<{ name: string; domain: string | null; request_id: string }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain, request_id').in('request_id', ids).eq('use', 'exclude').order('id').range(a, b)),
     allRows<{ linkedin_key: string; request_id: string }>((a, b) => supabaseAdmin.from('ld_exclusions').select('linkedin_key, request_id').in('request_id', ids).order('id').range(a, b)),
   ])
-  return { companies, people: [...new Set(who.map(x => x.linkedin_key))], elsewhere: [...companies, ...who].filter(x => x.request_id !== requestId).length }
+  // The same company or person may be left out in several requests of the event. Each counts once, as this request's own if it is there too.
+  const own = <T extends { request_id: string }>(rows: T[], key: (x: T) => string) => { const m = new Map<string, T>(); for (const x of rows) if (!m.has(key(x)) || x.request_id === requestId) m.set(key(x), x); return [...m.values()] }
+  const c = own(companies, x => x.domain ?? companyKey(x.name)), p = own(who, x => x.linkedin_key)
+  return { companies: c, people: p.map(x => x.linkedin_key), elsewhere: [...c, ...p].filter(x => x.request_id !== requestId).length }
 }
 export async function exclusions(requestId: string): Promise<Skip> {
   const { companies: list, people: keys } = await exclusionLists(requestId), links = new Set(keys)
@@ -170,20 +173,21 @@ export async function excludePeople(r: RequestRow, links: string[], staffId: str
   if (added) await applyExclusions(r)
   return { added, repeated: keys.filter(Boolean).length - added, unusable: keys.filter(k => !k).length }
 }
-/** Undoes that, for every request of the event. People come back onto lists that are still being built. */
-export async function letBack(r: RequestRow, links: string[]): Promise<{ back: number }> {
-  const keys = [...new Set(links.map(l => linkedinKey(l)).filter((k): k is string => !!k))], ids = ok(await supabaseAdmin.rpc('ld_same_event', { p_request: r.id })) as unknown as string[]; let back = 0
+/** Undoes that, for every request of the event. People come back onto lists that are still being built, also when only that half was left to do.
+ *  A list waiting for approval is not changed behind the approver's back. */
+export async function letBack(r: RequestRow, links: string[]): Promise<{ back: number; relisted: number }> {
+  const keys = [...new Set(links.map(l => linkedinKey(l)).filter((k): k is string => !!k))], ids = ok(await supabaseAdmin.rpc('ld_same_event', { p_request: r.id })) as unknown as string[]; let back = 0, relisted = 0
   for (const part of parts(keys, 100)) back += (ok(await supabaseAdmin.from('ld_exclusions').delete().in('request_id', ids).in('linkedin_key', part).select('id')) ?? []).length
-  if (!back) return { back }
-  for (const o of (ok(await requests().select('*').in('id', ids).in('stage', ['submitted', 'assigned', 'building']).or('side.is.null,side.eq.sent_back')) ?? []) as RequestRow[]) {
+  for (const o of (ok(await requests().select('*').in('id', ids).in('stage', ['submitted', 'assigned', 'building']).or('side.is.null,side.neq.cancelled')) ?? []) as RequestRow[]) {
+    let changed = false
     const skip = await exclusions(o.id)
     for (const part of parts(keys, 100)) {
       const rows = ok(await people().select('id, input').eq('request_id', o.id).eq('status', 'excluded').in('key', part.map(k => `li:${k}`))) as { id: string; input: PersonInput }[], free = rows.filter(p => !skip(p.input)).map(p => p.id)
-      if (free.length) ok(await people().update({ status: 'listed' }).in('id', free))
+      if (free.length) { ok(await people().update({ status: 'listed' }).in('id', free)); relisted += free.length; changed = true }
     }
-    await refreshEstimate(o)
+    if (changed) await refreshEstimate(o)
   }
-  return { back }
+  return { back, relisted }
 }
 /** Takes excluded people off this list, and off every other list for the same event that is still being built. */
 async function applyExclusions(r: RequestRow) {

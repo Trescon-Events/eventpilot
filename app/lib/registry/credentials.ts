@@ -215,9 +215,9 @@ export const CREDENTIALS: Credential[] = [
   /* ── AI & media ───────────────────────────────────────────────────── */
   {
     id: 'gemini', platform: 'Google Gemini (AI Studio)', group: 'AI & media',
-    what: 'Announcement copy, bios, intelligence features. Project "Default Gemini Project".',
+    what: 'Announcement copy, bios, intelligence features, Smart Data. Project "Default Gemini Project".',
     vars: ['GEMINI_API_KEY'], stores: ['railway', 'github-actions'],
-    alsoSet: 'GitHub Actions secret GEMINI_API_KEY',
+    alsoSet: 'GitHub Actions secret GEMINI_API_KEY. The data-worker service takes it from the web service by reference',
     consoleUrl: 'https://aistudio.google.com/apikey',
     login: 'confirm (which Google account created the key)',
     rotate: 'Create API key in the same project → Railway + GitHub secret → deploy → delete old.',
@@ -254,8 +254,9 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'firecrawl', platform: 'Firecrawl', group: 'AI & media',
-    what: 'Web scraping for Market Intel and KB Intel.',
+    what: 'Web scraping for Market Intel and KB Intel, and reading company lists in Smart Data.',
     vars: ['FIRECRAWL_API_KEY'], stores: ['railway'],
+    alsoSet: 'The data-worker service takes it from the web service by reference',
     consoleUrl: 'https://www.firecrawl.dev/app/api-keys',
     login: 'confirm',
     rotate: 'Create API key → Railway → deploy → delete old.',
@@ -263,8 +264,9 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'serper', platform: 'Serper', group: 'AI & media',
-    what: 'Web, video and image search for KB Intel and Speaker Proposals research.',
+    what: 'Web, video and image search for KB Intel and Speaker Proposals research, and the website finder in Smart Data.',
     vars: ['SERPER_API_KEY'], stores: ['railway'],
+    alsoSet: 'The data-worker service takes it from the web service by reference',
     consoleUrl: 'https://serper.dev/api-keys',
     login: 'confirm',
     rotate: 'Regenerate (old dies at once) → Railway → deploy.',

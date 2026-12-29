@@ -109,7 +109,18 @@ async function colleagues(c: { id?: string | null; domain?: string | null }) {
   return rows.flatMap(r => r.emails.map(e => ({ firstName: r.first_name, lastName: r.last_name, email: e.email, status: e.status })))
 }
 
-export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot, colleagues })
+/** Held for someone with another name, whatever its status and wherever they work. */
+async function taken(email: string, p: Person) {
+  const rows = ok(await supabaseAdmin.from('ld_emails').select('contact:ld_contacts!inner(first_name, last_name)').eq('email', email).limit(50)) as unknown as { contact: { first_name: string | null; last_name: string | null } }[]
+  return rows.some(r => !samePersonName(`${r.contact.first_name ?? ''} ${r.contact.last_name ?? ''}`.trim(), `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()))
+}
+
+export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot, colleagues, taken })
+
+/** A first purchase is logged before the person is saved. Tie it to them, so the clean-up can find the details in it. */
+export async function tieCalls(asked: string[] | undefined, contactId: string | null) {
+  if (asked?.length && contactId) ok(await supabaseAdmin.from('ld_credit_log').update({ contact_id: contactId }).in('call_key', asked).is('contact_id', null))
+}
 
 /** Keep the outcome of an enrichment. Returns the contact id. Someone who was not found is not kept, only what was typed is known. */
 export async function saveResult(r: EnrichResult, source: string): Promise<string | null> {
@@ -118,7 +129,9 @@ export async function saveResult(r: EnrichResult, source: string): Promise<strin
     if (r.person.id) ok(await supabaseAdmin.from('ld_contacts').update({ last_used_at: new Date().toISOString() }).eq('id', r.person.id))
     return r.person.id ?? null
   }
-  return r.person.id || r.outcome !== 'not_found' || r.phonePending ? savePerson(r.person, source) : null
+  const id = r.person.id || r.outcome !== 'not_found' || r.phonePending ? await savePerson(r.person, source) : null
+  await tieCalls(r.asked, id)
+  return id
 }
 
 const clash = (e: { code?: string } | null) => e?.code === '23505'
