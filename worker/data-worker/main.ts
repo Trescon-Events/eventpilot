@@ -1,4 +1,5 @@
-/* The data worker (Railway service `data-worker`, separate from the video workers): takes one person at a time from ld_job_items.
+/* The data worker (Railway service `data-worker`, separate from the video workers): takes one piece of work at a time from ld_job_items: a person to
+   enrich, a list to read, a website to find, or a HubSpot step.
    It writes to HubSpot only for a request its requester has approved. A killed worker's item is taken again after 5 minutes, and the paid-call ledger
    stops a call that already succeeded from being made twice. */
 import { supabaseAdmin } from '@/app/lib/supabase'
@@ -9,6 +10,7 @@ import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
 import { checkHubspot, enrichPerson, sendHubspot, undoHubspot } from '@/app/lib/smart-data/request-work'
+import { findOneWebsite, readSource, sourceFinished } from '@/app/lib/smart-data/sources'
 import { advance, leadId, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
 import { tell } from '@/app/lib/smart-data/request-tell'
 
@@ -21,6 +23,7 @@ const must = (r: { error: { message: string } | null }) => { if (r.error) throw 
 async function closeIfFinished(jobId: string) {
   const open = await items().select('id').eq('job_id', jobId).in('status', ['queued', 'running']).limit(1)
   if (open.error || open.data.length) return
+  await sourceFinished(jobId)
   const closed = await supabaseAdmin.from('ld_jobs').update({ status: 'done', finished_at: new Date().toISOString() }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
   must(closed)
   const request = closed.data?.[0]?.request_id
@@ -65,6 +68,8 @@ async function run(item: Item) {
   if (job.kind === 'hubspot_check') return { contactId: null, summary: await checkHubspot(requestId) }
   if (job.kind === 'hubspot_send') return { contactId: null, summary: await sendHubspot(requestId, () => stopping) }
   if (job.kind === 'hubspot_undo') return { contactId: null, summary: await undoHubspot(requestId) }
+  if (job.kind === 'read') return { contactId: null, summary: await readSource(item.input as { sourceId: string }, item.job_id) }
+  if (job.kind === 'websites') return { contactId: null, summary: await findOneWebsite(item.input.companyId as string, requestId, { staffId: job.created_by, jobId: item.job_id }) }
   if (job.kind !== 'enrich') throw new Error(`Unknown job kind ${job.kind}`)
   if (item.input.personId) return enrichPerson(item.input.personId as string, { id: item.job_id, staffId: job.created_by })
   const r = await enrich(item.input as EnrichInput, { wantsPhone: !!job.payload?.wantsPhone, staffId: job.created_by, eventId: job.event_id, jobId: item.job_id }, engineDeps())

@@ -21,9 +21,11 @@ export interface LedgerStore {
 export class NotCharged extends Error {}
 export class OutOfCredits extends NotCharged { constructor(public provider: string) { super(`${provider} is out of credits`) } }
 export class RateLimited extends NotCharged { constructor(public provider: string) { super(`${provider} asked us to slow down`) } }
-/** An earlier call may have charged and its answer was lost. A person decides; the app does not buy it again. */
+/** Trying again would give the same answer, so the person is told straight away. */
+export class GiveUp extends Error {}
 /** This request has used the credits it was approved for. */
 export class SpendLimit extends Error {}
+/** An earlier call may have charged and its answer was lost. A person decides; the app does not buy it again. */
 export class Uncertain extends Error {}
 export class InProgress extends Error {}
 /** The provider accepted the request and is still working on it. Collect the answer later; do not ask again. */

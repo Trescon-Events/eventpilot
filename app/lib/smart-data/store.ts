@@ -31,6 +31,7 @@ const CONTACT = `id, first_name, last_name, job_title, seniority, country, city,
 async function findContactRow(q: PersonQuery) {
   const key = linkedinKey(q.linkedinUrl)
   if (key) return ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('linkedin_key', key).maybeSingle())
+  if (q.apolloId) return ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('apollo_person_id', q.apolloId).order('enriched_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle())
   if (!q.firstName && q.email) {
     const ids = (ok(await supabaseAdmin.from('ld_emails').select('contact_id').eq('email', q.email).limit(2)) ?? []).map(e => e.contact_id)
     return ids.length === 1 ? ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('id', ids[0]).maybeSingle()) : null
@@ -89,7 +90,7 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
 
 /** HubSpot allows about 5 searches a second for the whole account, so this process starts at most 4. */
 let nextSearch = 0
-async function searchTurn(run: () => Promise<Response>): Promise<Response> {
+export async function searchTurn<R extends { status: number }>(run: () => Promise<R>): Promise<R> {
   for (let attempt = 0; ; attempt++) {
     const at = Math.max(Date.now(), nextSearch)
     nextSearch = at + 250

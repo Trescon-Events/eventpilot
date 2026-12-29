@@ -58,6 +58,7 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
     case 'submit_list': {
       if (!worker) return drtOnly
       if (r.stage !== 'building') return wrong
+      if (c.running) return busy
       if (!c.people) return no('Add at least one person first.')
       // PRD 3.1: the requester gave the exact people and it is within the limits, so there is nothing for them to approve.
       if (c.exactList && !startBlockers({ ...r, approvals: {} }, c).length) return go('enriching', ['enrich'], { approvals: {} })

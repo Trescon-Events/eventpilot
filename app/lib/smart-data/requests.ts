@@ -9,14 +9,14 @@ import { getMapping } from './mapping'
 import { tell } from './request-tell'
 import { createTask, mirrorTask } from './request-task'
 import { queryFrom, type EnrichInput } from './engine'
-import { companyKey, companyTokens, domainOf, emailOf, sameCompany } from './normalize'
+import { companyKey, companyTokens, domainOf, emailOf, linkedinKey, sameCompany } from './normalize'
 import { capOf, decide, estimateCredits, type Action, type Actor, type Approvals, type Context, type RequestState, type Side, type Stage } from './request-flow'
 
 export interface PersonInput extends EnrichInput { jobTitle?: string; country?: string; /** typed by DRT; wins over what was found */ fix?: Record<string, string>; /** the company's categories, chosen by DRT */ fixL2?: string[] }
 export interface Brief { has: string[]; directory?: string; description?: string; l1: string[]; l2: string[]; titles: string[]; seniorities: string[]; countries: string[]; sizes: string[] }
 export interface RequestRow {
   id: string; number: number; name: string; event_id: string | null; umbrella_id: string | null; no_event_reason: string | null; purpose: string; brief: Brief; wanted: number | null; needed_by: string | null; wants_phone: boolean; notes: string | null
-  stage: Stage; side: Side | null; side_note: string | null; approvals: Approvals; estimate: number; requester_id: string; assignee_id: string | null; task_id: string | null; lists: Record<string, string>; delivered_at: string | null; created_at: string; updated_at: string
+  stage: Stage; side: Side | null; side_note: string | null; approvals: Approvals; estimate: number; requester_id: string; assignee_id: string | null; task_id: string | null; lists: Record<string, string>; /** the filters last used */ search?: Record<string, unknown>; delivered_at: string | null; created_at: string; updated_at: string
 }
 export const PURPOSES = ['delegate', 'speaker', 'sponsor', 'partner', 'other'] as const
 const requests = () => supabaseAdmin.from('ld_requests'), people = () => supabaseAdmin.from('ld_request_people')
@@ -102,7 +102,7 @@ export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: str
   const out = { added: 0, repeated: 0, excluded: 0, unusable: 0 }, seen = new Map<string, Record<string, unknown>>()
   const skip = await exclusions(r.id)
   for (const row of rows) {
-    const p: PersonInput = Object.fromEntries((['linkedinUrl', 'firstName', 'lastName', 'company', 'domain', 'email', 'jobTitle', 'country'] as const).map(k => [k, text(row[k], 500)]).filter(([, v]) => v))
+    const p: PersonInput = Object.fromEntries((['apolloId', 'linkedinUrl', 'firstName', 'lastName', 'company', 'domain', 'email', 'jobTitle', 'country'] as const).map(k => [k, text(row[k], 500)]).filter(([, v]) => v))
     if (p.email) { const e = emailOf(p.email); if (e) p.email = e; else delete p.email }
     const key = personKey(p)
     if (!key) { out.unusable++; continue }
@@ -118,9 +118,18 @@ export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: str
   return out
 }
 
-/** The "Exclude" lists of this request: by website, by name. */
-export async function exclusions(requestId: string): Promise<(p: { company?: string | null; domain?: string | null; email?: string | null }) => boolean> {
-  const list = await allRows<{ name: string; domain: string | null }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain').eq('request_id', requestId).eq('use', 'exclude').order('id').range(a, b))
+export type Skip = (p: { company?: string | null; domain?: string | null; email?: string | null; linkedinUrl?: string | null }) => boolean
+/** Who and what to leave out, across every request for the same event (PRD 6): companies by website or name, people by LinkedIn link. */
+export async function exclusionLists(requestId: string): Promise<{ companies: { name: string; domain: string | null }[]; people: string[]; elsewhere: number }> {
+  const ids = (ok(await supabaseAdmin.rpc('ld_same_event', { p_request: requestId })) as unknown as string[] ?? [])
+  const [companies, who] = await Promise.all([
+    allRows<{ name: string; domain: string | null; request_id: string }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain, request_id').in('request_id', ids).eq('use', 'exclude').order('id').range(a, b)),
+    allRows<{ linkedin_key: string; request_id: string }>((a, b) => supabaseAdmin.from('ld_exclusions').select('linkedin_key, request_id').in('request_id', ids).order('id').range(a, b)),
+  ])
+  return { companies, people: [...new Set(who.map(x => x.linkedin_key))], elsewhere: [...companies, ...who].filter(x => x.request_id !== requestId).length }
+}
+export async function exclusions(requestId: string): Promise<Skip> {
+  const { companies: list, people: keys } = await exclusionLists(requestId), links = new Set(keys)
   const domains = new Set(list.map(c => c.domain).filter(Boolean)), names = new Set(list.map(c => companyKey(c.name))), near = new Map<string, typeof list>(), known = new Map<string, boolean>()
   for (const c of list) for (const t of companyTokens(c)) near.set(t, [...near.get(t) ?? [], c])
   const byName = (name: string, d: string | null) => {
@@ -130,6 +139,8 @@ export async function exclusions(requestId: string): Promise<(p: { company?: str
     return hit
   }
   return p => {
+    const link = links.size ? linkedinKey(p.linkedinUrl) : null
+    if (link && links.has(link)) return true
     if (!list.length) return false
     const d = domainOf(p.domain), mail = p.email?.split('@')[1]
     return (!!d && domains.has(d)) || (!!mail && domains.has(mail)) || (!!p.company && byName(p.company, d))
@@ -150,10 +161,22 @@ export async function addCompanies(r: RequestRow, use: string, rows: { name?: st
   if (use === 'exclude') await applyExclusions(r)
   return { added, repeated: repeated + seen.size - added, unusable }
 }
+/** Adds people who must be left out, by LinkedIn link. */
+export async function excludePeople(r: RequestRow, links: string[], staffId: string): Promise<{ added: number; repeated: number; unusable: number }> {
+  const keys = links.map(l => linkedinKey(l)), good = [...new Set(keys.filter((k): k is string => !!k))]; let added = 0
+  for (const part of parts(good, 500)) added += (ok(await supabaseAdmin.from('ld_exclusions').upsert(part.map(k => ({ request_id: r.id, linkedin_key: k, added_by: staffId })), { onConflict: 'request_id,linkedin_key', ignoreDuplicates: true }).select('id')) ?? []).length
+  if (added) await applyExclusions(r)
+  return { added, repeated: keys.filter(Boolean).length - added, unusable: keys.filter(k => !k).length }
+}
+/** Takes excluded people off this list, and off every other list for the same event that is still being built. */
 async function applyExclusions(r: RequestRow) {
-  const skip = await exclusions(r.id), rows = await allRows<{ id: string; input: PersonInput }>((a, b) => people().select('id, input').eq('request_id', r.id).eq('status', 'listed').order('seq').range(a, b))
-  for (const ids of parts(rows.filter(p => skip(p.input)).map(p => p.id), 100)) ok(await people().update({ status: 'excluded' }).in('id', ids))
-  await refreshEstimate(r)
+  const ids = ok(await supabaseAdmin.rpc('ld_same_event', { p_request: r.id })) as unknown as string[], open = (ok(await requests().select('*').in('id', ids).in('stage', ['submitted', 'assigned', 'building', 'list_approval'])) ?? []) as RequestRow[]
+  for (const o of open) {
+    const skip = await exclusions(o.id), rows = await allRows<{ id: string; input: PersonInput }>((a, b) => people().select('id, input').eq('request_id', o.id).eq('status', 'listed').order('seq').range(a, b)), out = rows.filter(p => skip(p.input)).map(p => p.id)
+    for (const part of parts(out, 100)) ok(await people().update({ status: 'excluded' }).in('id', part))
+    if (out.length || o.id === r.id) await refreshEstimate(o)
+    if (o.id === r.id) r.estimate = o.estimate
+  }
 }
 
 /** The most this may cost: people we already hold with a fresh, usable email cost nothing. */
@@ -236,7 +259,10 @@ export async function act(r: RequestRow, action: Action, staffId: string, can: A
     else if (e === 'undo') await hubspotJob(next, 'hubspot_undo', staffId)
     else if (e === 'pause_jobs') await jobs(['queued', 'running'], { status: 'paused', paused_why: 'On hold' })
     else if (e === 'resume_job') await jobs(['paused'], { status: 'queued', paused_why: null })
-    else if (e === 'cancel_jobs') await jobs(LIVE_JOB, { status: 'cancelled', finished_at: new Date().toISOString() })
+    else if (e === 'cancel_jobs') {
+      await jobs(LIVE_JOB, { status: 'cancelled', finished_at: new Date().toISOString() })
+      ok(await supabaseAdmin.from('ld_sources').update({ status: 'failed', notes: ['Reading stopped because the request was cancelled.'] }).eq('request_id', r.id).eq('status', 'reading'))
+    }
   }
   await mirrorTask(next)
   const [title, body] = MESSAGE[action] ?? ['', ''], say = `${body}${opts.note ? ` "${opts.note}"` : ''}`, others = (ids: (string | null)[]) => ids.filter(x => x !== staffId)

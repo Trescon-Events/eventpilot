@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { bad, mayWork, withRequest } from '@/app/lib/smart-data/guarded'
+import { bad, listClosed, mayWork, withRequest } from '@/app/lib/smart-data/guarded'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { howMany, ok } from '@/app/lib/smart-data/db'
 import { act, actor, addCompanies, addPeople, audit, contextOf, eventName, leadId, loadRequest, MAX_PEOPLE, stateOf, type PersonInput } from '@/app/lib/smart-data/requests'
@@ -40,8 +40,8 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
   }
   if (r.side === 'cancelled') return bad('This request was cancelled.', 409)
   if (action === 'add_people' || action === 'add_companies' || action === 'remove_company') {
-    if (!mayWork(who, r)) return bad('Only the DRT member on this request, or the DRT lead, can change the list.', 403)
-    if (!['submitted', 'assigned', 'building'].includes(r.stage) || r.side === 'on_hold') return bad('The list cannot be changed at this stage.', 409)
+    const closed = listClosed(who, r)
+    if (closed) return closed
     if (action === 'remove_company') { ok(await supabaseAdmin.from('ld_request_companies').delete().eq('request_id', r.id).eq('id', String(b.companyId))); await audit(r.id, who.staffId, action, {}, r.event_id); return NextResponse.json({ ok: true }) }
     if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > MAX_PEOPLE) return bad(`Give between 1 and ${MAX_PEOPLE.toLocaleString('en-GB')} rows.`)
     if (action === 'add_companies' && !['at', 'exclude', 'similar'].includes(String(b.use))) return bad('Say what this list is for.')

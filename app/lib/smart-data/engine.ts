@@ -30,7 +30,7 @@ export interface EngineDeps {
   /** Pauses while someone else is buying the same detail, to share their answer. */
   busyWaits?: number[]
 }
-export interface EnrichInput { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string; /** an address that came with the list. It is checked before any is bought. */ email?: string }
+export interface EnrichInput { /** from an Apollo search */ apolloId?: string; linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string; /** an address that came with the list. It is checked before any is bought. */ email?: string }
 export interface EnrichOptions { wantsPhone?: boolean; staffId?: string | null; eventId?: string | null; jobId?: string | null; requestId?: string | null }
 export type Outcome = 'found' | 'partly_found' | 'not_found'
 export interface EnrichResult { outcome: Outcome; person: Person; credits: number; fromRecords: boolean; notes: string[]; blocked?: string | null; phonePending?: boolean; hubspotL2?: string[] }
@@ -52,6 +52,7 @@ export function queryFrom(input: EnrichInput): { query: PersonQuery; key: string
     if (!k) return { error: 'That is not a LinkedIn profile link (linkedin.com/in/…).' }
     return { query: { linkedinUrl: linkedinUrl(k), ...(email ? { email } : {}) }, key: `li:${k}` }
   }
+  if (input.apolloId && /^[0-9a-f]{24}$/.test(input.apolloId)) return { query: { apolloId: input.apolloId }, key: `ap:${input.apolloId}` }
   const first = input.firstName?.trim(), last = input.lastName?.trim(), company = input.company?.trim(), domain = domainOf(input.domain) ?? domainOf(company)
   if (email && (!first || !last || !(company || domain))) return { query: { email }, key: `em:${email}` }
   if (!first || !last || !(company || domain)) return { error: 'Give a LinkedIn link, or first name, last name and company.' }
@@ -198,6 +199,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   }
   let jobIsNew = false, previous = null as Person['email']
   async function askFor(provider: 'apollo' | 'lusha'): Promise<FoundPerson | null> {
+    if (provider === 'lusha' && query.apolloId && !q().linkedinUrl) return null   // Lusha does not know Apollo's ids
     const asked = subject()
     const got = await buy<FoundPerson | null>(provider, 'email', asked, () => provider === 'apollo' ? deps.providers.apolloMatch(q()) : deps.providers.lushaEmail(q()))
     const f = got?.value

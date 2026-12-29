@@ -1,5 +1,5 @@
 // What the data worker does with one item. Storage is passed in, so stopping, retrying and pausing can be tested.
-import { OutOfCredits, RateLimited, InProgress, SpendLimit, Waiting } from './ledger'
+import { GiveUp, OutOfCredits, RateLimited, InProgress, SpendLimit, Waiting } from './ledger'
 
 export const MAX_ATTEMPTS = 4
 export interface Item { id: string; job_id: string; input: Record<string, unknown>; attempts: number }
@@ -22,7 +22,7 @@ export async function handleItem(item: Item, run: (item: Item) => Promise<unknow
       return 'paused'
     }
     if (e instanceof RateLimited || e instanceof InProgress || e instanceof Waiting) { await store.retry(item, msg, 60_000, false); return 'retry' }
-    if (item.attempts >= MAX_ATTEMPTS) { await store.fail(item, msg); return 'failed' }
+    if (item.attempts >= MAX_ATTEMPTS || e instanceof GiveUp) { await store.fail(item, msg); return 'failed' }
     await store.retry(item, msg, item.attempts * 30_000, true)
     return 'retry'
   }

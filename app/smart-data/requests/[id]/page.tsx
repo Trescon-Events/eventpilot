@@ -1,5 +1,6 @@
 'use client'
 import { use, useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Badge, Button, Card, type BadgeColor } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
@@ -27,7 +28,7 @@ const ASKS: Partial<Record<Action, string>> = { send_back: 'What needs to change
 const SURE: Partial<Record<Action, string>> = {
   undo: 'This takes everyone in this request off both HubSpot lists, and puts back the values that were replaced. The contacts themselves stay in HubSpot.', approve_final: 'The contacts are written to HubSpot now, and added to the lists for this request.', finish_without: 'The request closes as delivered. The contacts that failed are not sent.',
 }
-const HISTORY: Record<string, string> = { submitted: 'Request sent', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
+const HISTORY: Record<string, string> = { submitted: 'Request sent', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', found_people: 'People found and added', found_companies: 'Companies looked for in Apollo', read_list: 'List read', exclude_people: 'People to leave out added', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export default function RequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -97,6 +98,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
 
         {(d.companies.length > 0 || listOpen) && <Card padded><div style={{ display: 'grid', gap: 10 }}><b style={{ fontSize: 13 }}>Companies</b>
           {(['at', 'similar', 'exclude'] as const).filter(u => d.companyCounts[u]).map(u => <details key={u}><summary style={{ fontSize: 13, cursor: 'pointer' }}>{USE_LABEL[u]}: {d.companyCounts[u].toLocaleString('en-GB')}</summary><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 8 }}>{d.companies.filter(x => x.use === u).map(x => <span key={x.id} style={{ ...field, padding: '3px 8px' }}>{x.name}{x.domain && x.domain !== x.name ? ` (${x.domain})` : ''}{listOpen && <button type="button" aria-label={`Remove ${x.name}`} style={{ border: 'none', background: 'none', color: 'var(--ink3)', cursor: 'pointer' }} onClick={() => void send({ action: 'remove_company', companyId: x.id })}>✕</button>}</span>)}</div></details>)}
+          {listOpen && <Link href={`/smart-data/requests/${id}/find`} style={{ fontSize: 13, fontWeight: 600 }}>Find companies and people: directory, file, HubSpot, Apollo</Link>}
           {listOpen && <AddList busy={busy} onAdd={async (body, what) => { const x = await send(body); if (x) setMsg(`${x.added} ${what} added.${x.repeated ? ` ${x.repeated} were already there.` : ''}${x.excluded ? ` ${x.excluded} are excluded.` : ''}${x.unusable ? ` ${x.unusable} had too little to look for: a link, an email, or a full name with a company is needed.` : ''}`) }} />}
         </div></Card>}
 

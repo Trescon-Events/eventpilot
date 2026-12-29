@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleItem, type Item, type QueueStore } from './worker-loop'
-import { OutOfCredits, RateLimited } from './ledger'
+import { GiveUp, OutOfCredits, RateLimited } from './ledger'
 
 function fake() {
   const log: string[] = []
@@ -30,4 +30,9 @@ test('other errors retry, then give up', async () => {
   await handleItem(item(2), boom(new Error('x')), store)
   await handleItem(item(4), boom(new Error('x')), store)
   assert.deepEqual(log, ['retry 60000 true', 'fail'])
+})
+test('an error that would come back the same is not tried again', async () => {
+  const { log, store } = fake()
+  assert.equal(await handleItem(item(), boom(new GiveUp('This page could not be opened.')), store), 'failed')
+  assert.deepEqual(log, ['fail'])
 })

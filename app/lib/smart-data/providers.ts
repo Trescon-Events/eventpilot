@@ -7,7 +7,7 @@ import { NotCharged, OutOfCredits, RateLimited, type Paid } from './ledger'
 import { emailOf, domainOf, phoneOf } from './normalize'
 import type { MvResult, ZbResult } from './email-rules'
 
-export interface PersonQuery { linkedinUrl?: string | null; firstName?: string | null; lastName?: string | null; fullName?: string | null; company?: string | null; domain?: string | null; email?: string | null }
+export interface PersonQuery { /** from an Apollo search, which does not show the last name or the link */ apolloId?: string | null; linkedinUrl?: string | null; firstName?: string | null; lastName?: string | null; fullName?: string | null; company?: string | null; domain?: string | null; email?: string | null }
 export interface FoundPerson {
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; matchConfidence?: string | null
@@ -51,6 +51,7 @@ export function liveProviders(env: Record<string, string | undefined> = process.
 
   const apolloParams = (q: PersonQuery) => {
     const p = new URLSearchParams()
+    if (q.apolloId) { p.set('id', q.apolloId); return p }
     if (q.linkedinUrl) p.set('linkedin_url', q.linkedinUrl)
     if (q.firstName) p.set('first_name', q.firstName)
     if (q.lastName) p.set('last_name', q.lastName)

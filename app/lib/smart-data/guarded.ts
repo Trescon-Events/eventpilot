@@ -20,3 +20,8 @@ export const withRequest = (req: NextRequest, params: Promise<{ id: string }>, w
   return r && canSee(r, who.staffId, who.can) ? work(who, r) : bad('This request was not found.', 404)
 })
 export const mayWork = (who: Who, r: RequestRow) => who.can.lead || (who.can.drt && r.assignee_id === who.staffId)
+/** Why this person may not change the list now, or null. */
+export const listClosed = (who: Who, r: RequestRow): NextResponse | null =>
+  !mayWork(who, r) ? bad('Only the DRT member on this request, or the DRT lead, can change the list.', 403)
+    : r.side === 'cancelled' ? bad('This request was cancelled.', 409)
+      : !['submitted', 'assigned', 'building'].includes(r.stage) || r.side === 'on_hold' ? bad('The list cannot be changed at this stage.', 409) : null

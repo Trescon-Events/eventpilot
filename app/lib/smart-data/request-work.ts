@@ -30,6 +30,7 @@ export async function enrichPerson(personId: string, job: { id: string; staffId:
 
   // 1. A normal profile link, if there is any way to get one.
   const input: PersonInput = { ...given, ...Object.fromEntries(['firstName', 'lastName', 'linkedinUrl', 'email'].filter(k => fix[k]).map(k => [k, fix[k]])), ...(fix.company ? { company: fix.company, domain: undefined } : {}), ...(fix.website ? { domain: fix.website } : {}) }
+  if (!row.contact_id && input.firstName && input.lastName && (fix.firstName || fix.lastName || fix.company)) delete input.apolloId   // Apollo's own record led nowhere, so ask by name
   const link = input.linkedinUrl
   if (link && (isEncodedLinkedin(link) || isSalesNavigator(link))) {
     const normal = await profileLink(input)
@@ -44,7 +45,7 @@ export async function enrichPerson(personId: string, job: { id: string; staffId:
   notes.push(...got.notes)
   if (got.blocked) { notes.push(got.blocked); return done('blocked', []) }
   const p = got.person
-  if (skip({ company: p.company?.name, domain: p.company?.domain, email: p.email?.address })) return done('excluded', [])
+  if (skip({ company: p.company?.name, domain: p.company?.domain, email: p.email?.address, linkedinUrl: p.linkedinUrl })) return done('excluded', [])
   const found = got.outcome !== 'not_found' || !!Object.keys(fix).length
 
   // 3. Corrections typed by DRT win. What came with the list only fills gaps.
@@ -99,13 +100,14 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: string[]): Promise<{ people: Outgoing[]; unfit: string[] }> {
   const cats = new Map((await categories()).map(c => [c.l2, c])), saved = new Map<string, Saved>()
   for (const ids of parts(rows.map(x => x.contact_id).filter((x): x is string => !!x), 100)) for (const c of ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).in('id', ids)) as unknown as Saved[]) saved.set(c.id, c)
-  const out: Outgoing[] = [], unfit: string[] = []
+  const out: Outgoing[] = [], unfit: string[] = [], late: string[] = [], skip = await exclusions(r.id)   // someone may have been excluded for this event since
   for (const x of rows) {
     const c = x.contact_id ? saved.get(x.contact_id) : undefined, order = ['good', 'risky']
     const typed = emailOf(x.input.fix?.email), e = c?.emails.filter(m => order.includes(m.status) && emailOf(m.email) && (!typed || m.email === typed)).sort((a, b) => Number(a.former) - Number(b.former) || order.indexOf(a.status) - order.indexOf(b.status))[0], domain = domainOf(c?.company?.domain ?? c?.company?.website)
     const l2 = (x.l2.length ? x.l2 : c?.company?.l2 ?? []).map(k => cats.get(k)).filter((k): k is NonNullable<typeof k> => !!k?.hubspot_l2)
     // The last gate: whatever happened before, a contact without every required field is not sent.
     if (!c || !e || !domain || !l2.length || !c.first_name || !c.last_name || !c.job_title || !c.country || !linkedinKey(c.linkedin_url) || isEncodedLinkedin(c.linkedin_url)) { unfit.push(x.id); continue }
+    if (skip({ company: c.company!.name, domain, email: e.email, linkedinUrl: c.linkedin_url })) { late.push(x.id); continue }
     const all = (c.company!.l2 ?? []).map(k => cats.get(k)).filter((k): k is NonNullable<typeof k> => !!k?.hubspot_l2)
     const mobile = c.phones.find(p => /mobile|cell/i.test(p.kind ?? '')), other = c.phones.find(p => p !== mobile)
     out.push({
@@ -118,6 +120,7 @@ async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: s
       company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, checkedAt: null, values: { name: c.company!.name, country: c.company!.country, l1: all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
     })
   }
+  if (late.length) ok(await people().update({ status: 'excluded' }).in('id', late))
   return { people: out, unfit }
 }
 
