@@ -5,6 +5,19 @@
 
 ---
 
+## Smart Data release 1b (29 Dec 2026) — Claude Code with Madhu. Same branch, on top of 1a. NOT pushed, NOT deployed, migration NOT applied
+
+- Built: data requests (form, request path, approvals, Task Manager link, files), link fixer, website finder, categories, HubSpot sending and undo, DRT tools, records, HubSpot field list. SQL: `supabase/smart_data_requests_migration.sql` (after the core one; also makes the private bucket `smart-data-files`).
+- Tested on `eventpilot-test` with made-up people and fake providers and a fake HubSpot: the full path, access per role, outage and retry, undo, hold, cancel, credit limit, and 2,500 people in one request with no page open (each bought once, also after a worker was killed). Nothing has been written to the real HubSpot.
+- An independent review found 15 points. All fixed; tests cover the main ones. Point 15 (people sent after delivery) settled from the spec: people on the approved list who were completed later can be sent; removed or excluded people cannot come back.
+- Sending is locked until a module admin approves the HubSpot field list, and approval needs five fields that do not exist in HubSpot yet: Smart Data tags, Email check result, Email checked on, Details checked on, Do not call (data provider).
+- First real HubSpot write: at most 5 contacts that Madhu names.
+- The Railway `data-worker` service also needs the GEMINI, SERPER, FIRECRAWL, RESEND and Supabase variables.
+- **For Khalifa (Task Manager):** a task made from a data request (`data_request_id`) has its status, event and type locked, can only be given to DRT, cannot be dragged on the board, and shows an "Open data request" banner. Files: `app/api/task-manager/route.ts`, `[id]/route.ts`, `[id]/timer/route.ts`, `teams-action/route.ts`, TaskTable, TaskKanban, TaskModal, types.
+- Next: Madhu's yes to go live, then release 2.
+
+---
+
 ## Smart Data release 1a (29 Dec 2026) — Claude Code with Madhu. Branch `feat/smart-data` (worktree ../EventPilot-smart-data). NOT pushed, NOT deployed, migration NOT applied
 
 Spec: `docs/build_suggestions/smart-data.md`.
@@ -12,10 +25,9 @@ Spec: `docs/build_suggestions/smart-data.md`.
 - Import: `scripts/smart-data/import-lovable.ts` writes files to `~/smartdata-export/import/`; load with `psql -f load.sql` from that folder. Loaded twice into an empty local database, same counts. Refresh `staff.json` from production just before the real load.
 - Tested on the `eventpilot-test` project with made-up people and fake provider replies: who can get in (signed out, vendor, no role, lookup, lead, admin), daily limit, no second charge, late phone answers, backup manager change, credit warnings, worker killed mid-job, clean stop on deploy.
 - Real provider facts: Apollo match 1 credit every time, repeats included; phone +5 when found; the phone answer comes later through `webhook_result`. Lusha phone about 6, email 1 to 3, repeat 1. Balances: Apollo `users/api_profile?include_credit_usage=true`, Lusha `account/usage`.
-- An independent review found 9 defects and a re-review 4 more; all fixed with tests, except that nothing resumes a paused background job yet (1b must add it; 1a has no bulk jobs).
+- An independent review found 9 defects and a re-review 4 more; all fixed with tests.
 - NOT done: MillionVerifier has no key, so it has never been called live and the accuracy test has only used ZeroBounce. Without it, ZeroBounce checks emails alone.
 - Go-live needs, in this order (the load must finish before anyone can use the app): migration, data load, roles, a Railway service `data-worker` (variables and drain time are listed in its Dockerfile), APOLLO/LUSHA/MILLION_VERIFIER/ZEROBOUNCE keys on the web service too, then the push.
-- Tell Khalifa about Task Manager changes when 1b adds them (none yet).
 ---
 
 ## Website Admin: second website (DFWS) — 29 Dec 2026
