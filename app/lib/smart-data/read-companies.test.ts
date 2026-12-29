@@ -40,7 +40,7 @@ test('a directory is read to the end, and says what it could not read', async ()
 test('a directory that repeats itself for ever is stopped', async () => {
   let n = 0
   const r = await readDirectory('https://e.com/x', async u => { n++; return { text: 'Alpha', links: [`https://e.com/x?page=${Number(u.split('=')[1] ?? 1) + 1}`] } }, ai(() => ({ companies: [{ name: 'Alpha' }] })))
-  assert.ok(n <= 6, `${n} pages`); assert.equal(r.companies.length, 1)
+  assert.ok(n <= 6, `${n} pages`); assert.equal(r.companies.length, 1); assert.match(r.notes[0], /stopped after three pages/)
 })
 test('a page that cannot be opened is an error, not an empty list', async () => {
   await assert.rejects(readDirectory('https://e.com/x', async () => null, ai(() => ({}))), /could not be opened/)
@@ -54,4 +54,13 @@ test('a company page gives its own website, not the organiser\'s', async () => {
   assert.deepEqual(await companyPage('Acme Bank', 'https://e.com/ex/acme', page, new Set(['agency.com']), ai(() => ({ website: 'https://made-up.com', country: 'Oman' }))), { domain: 'acmebank.com', country: 'Oman' })
   assert.deepEqual(await companyPage('Zed', 'https://e.com/ex/zed', page, new Set(['agency.com']), ai(() => ({ website: 'https://made-up.com' }))), { domain: null, country: null })
   assert.equal((await companyPage('Zed', 'https://e.com/ex/zed', page, new Set(['agency.com']), ai(() => ({ website: 'partner.org' })))).domain, 'partner.org')
+})
+test('empty letters of the alphabet do not end the reading', async () => {
+  const at = 'https://e.com/x', all = 'abcdefgh'.split('').map(l => `${at}?letter=${l}`)
+  const r = await readDirectory(at, async u => ({ text: u.endsWith('=h') ? 'Hotel One' : u === at ? 'Alpha' : 'nothing', links: all }), ai(m => ({ companies: /Alpha|Hotel/.test(m) ? [{ name: m }] : [] })))
+  assert.deepEqual(r.companies.map(c => c.name), ['Alpha', 'Hotel One']); assert.deepEqual(r.notes, [])
+})
+test('a share button is not the website of every company', async () => {
+  const page = { text: 'Zed. Share', links: ['https://addtoany.com/share'] }
+  assert.equal((await companyPage('Zed', 'https://e.com/ex/zed', page, new Set(), ai(() => ({ website: null })))).domain, null)
 })

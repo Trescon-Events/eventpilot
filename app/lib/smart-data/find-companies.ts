@@ -7,7 +7,7 @@ import { INDUSTRY_ID, type Filters } from './filters'
 import { apolloPost, sizeOf, usual } from './find'
 import { paidCall } from './ledger'
 import { companyKey, domainOf } from './normalize'
-import { exclusions, type RequestRow } from './requests'
+import { exclusions, overBudget, type RequestRow } from './requests'
 import { saveFound } from './sources'
 import { ledgerStore } from './store'
 
@@ -38,6 +38,7 @@ async function fresh(r: RequestRow): Promise<(o: Org) => boolean> {
 
 export async function findCompanies(r: RequestRow, how: 'search' | 'similar', f: Filters, pages: number, staffId: string): Promise<{ id: string; found: number; credits: number; total: number } | { error: string }> {
   const n = Math.min(PAGES, Math.max(1, Math.round(pages) || 1)), notes: string[] = []
+  if (await overBudget(r)) return { error: 'This request has used the credits it may use. Ask the DRT lead before spending more.' }
   let credits = 0, body = companyBody(f), label = '', seeds: { name: string; domain: string }[] = []
   if (how === 'search') {
     if (!f.industries.length && !f.keywords.length) return { error: 'Choose at least one industry or keyword to find companies.' }

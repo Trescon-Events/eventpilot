@@ -147,11 +147,13 @@ export async function exclusions(requestId: string): Promise<Skip> {
   }
 }
 
+/** "booking.com" in the name column is a website. "E.ON" and "B.Braun" are names. */
+const looksLikeSite = (s: string | undefined) => !!s && /^(https?:\/\/|www\.)|\.(com|org|net|io|ai|co|gov|edu)(\.[a-z]{2})?\/?$/i.test(s.trim()) || !!s && s === s.toLowerCase() && !/\s/.test(s.trim())
 export async function addCompanies(r: RequestRow, use: string, rows: { name?: string; domain?: string; country?: string }[], staffId: string): Promise<{ added: number; repeated: number; unusable: number }> {
   if (!['at', 'exclude', 'similar'].includes(use)) throw new Error('Say what this list is for.')
   const seen = new Map<string, Record<string, unknown>>(); let unusable = 0, repeated = 0
   for (const c of rows) {
-    const domain = domainOf(c.domain) ?? domainOf(c.name), name = text(c.name) || domain
+    const domain = domainOf(c.domain) ?? (looksLikeSite(c.name) ? domainOf(c.name) : null), name = text(c.name) || domain
     if (!name) { unusable++; continue }
     const key = domain ?? companyKey(name)
     if (seen.has(key)) repeated++; else seen.set(key, { request_id: r.id, use, key, name, domain, country: text(c.country, 80) || null, added_by: staffId })
@@ -167,6 +169,21 @@ export async function excludePeople(r: RequestRow, links: string[], staffId: str
   for (const part of parts(good, 500)) added += (ok(await supabaseAdmin.from('ld_exclusions').upsert(part.map(k => ({ request_id: r.id, linkedin_key: k, added_by: staffId })), { onConflict: 'request_id,linkedin_key', ignoreDuplicates: true }).select('id')) ?? []).length
   if (added) await applyExclusions(r)
   return { added, repeated: keys.filter(Boolean).length - added, unusable: keys.filter(k => !k).length }
+}
+/** Undoes that, for every request of the event. People come back onto lists that are still being built. */
+export async function letBack(r: RequestRow, links: string[]): Promise<{ back: number }> {
+  const keys = [...new Set(links.map(l => linkedinKey(l)).filter((k): k is string => !!k))], ids = ok(await supabaseAdmin.rpc('ld_same_event', { p_request: r.id })) as unknown as string[]; let back = 0
+  for (const part of parts(keys, 100)) back += (ok(await supabaseAdmin.from('ld_exclusions').delete().in('request_id', ids).in('linkedin_key', part).select('id')) ?? []).length
+  if (!back) return { back }
+  for (const o of (ok(await requests().select('*').in('id', ids).in('stage', ['submitted', 'assigned', 'building']).or('side.is.null,side.eq.sent_back')) ?? []) as RequestRow[]) {
+    const skip = await exclusions(o.id)
+    for (const part of parts(keys, 100)) {
+      const rows = ok(await people().select('id, input').eq('request_id', o.id).eq('status', 'excluded').in('key', part.map(k => `li:${k}`))) as { id: string; input: PersonInput }[], free = rows.filter(p => !skip(p.input)).map(p => p.id)
+      if (free.length) ok(await people().update({ status: 'listed' }).in('id', free))
+    }
+    await refreshEstimate(o)
+  }
+  return { back }
 }
 /** Takes excluded people off this list, and off every other list for the same event that is still being built. */
 async function applyExclusions(r: RequestRow) {

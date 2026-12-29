@@ -8,8 +8,8 @@ import { cleanFilters, INDUSTRY_NAMES, type Place } from '@/app/lib/smart-data/f
 import { addFound, MOST, preview, tooWide } from '@/app/lib/smart-data/find'
 import { findCompanies } from '@/app/lib/smart-data/find-companies'
 import { InProgress, NotCharged, Uncertain } from '@/app/lib/smart-data/ledger'
-import { act, audit, exclusionLists, excludePeople, LIVE_JOB, loadRequest } from '@/app/lib/smart-data/requests'
-import { findWebsites, listSources, removeSource, startReading, tick, addSource } from '@/app/lib/smart-data/sources'
+import { act, audit, exclusionLists, excludePeople, letBack, LIVE_JOB, loadRequest } from '@/app/lib/smart-data/requests'
+import { findWebsites, listSources, removeSource, startReading, stopWork, tick, addSource } from '@/app/lib/smart-data/sources'
 import { categories } from '@/app/lib/smart-data/tools'
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -57,6 +57,8 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
       return 'error' in x ? bad(x.error, 409) : added(x)
     }
     if (op === 'websites') { const x = await findWebsites(r, me); return 'error' in x ? bad(x.error, 409) : NextResponse.json(x) }
+    if (op === 'stop_websites') { await stopWork(r, 'websites'); return NextResponse.json({ ok: true }) }
+    if (op === 'let_back') { const x = await letBack(r, (Array.isArray(b.links) ? b.links : []).map(String).slice(0, 10_000)); await audit(r.id, me, 'let_back', { people: x.back }, r.event_id); return NextResponse.json({ ok: true, ...x }) }
     if (op === 'exclude_people') {
       const links = (Array.isArray(b.links) ? b.links : []).map(String).slice(0, 10_000)
       if (!links.length) return bad('Give at least one LinkedIn link.')

@@ -56,10 +56,13 @@ create or replace function ld_same_event(p_request uuid) returns setof uuid lang
 $$;
 
 -- A background job and its items together, so an empty job can never look finished. False: one of this kind is already waiting or running.
+-- Null: the list was closed, held or cancelled a moment ago, so no work may start.
 create or replace function ld_queue_work(p_request uuid, p_kind text, p_items jsonb, p_staff uuid) returns boolean language plpgsql as $$
 declare v_job uuid;
 begin
   if jsonb_array_length(p_items) = 0 then return false; end if;
+  perform 1 from ld_requests where id = p_request and stage in ('submitted', 'assigned', 'building') and side is distinct from 'cancelled' and side is distinct from 'on_hold' for update;
+  if not found then return null; end if;
   insert into ld_jobs (kind, request_id, event_id, created_by) select p_kind, id, event_id, p_staff from ld_requests where id = p_request returning id into v_job;
   insert into ld_job_items (job_id, seq, input) select v_job, n, x || jsonb_build_object('requestId', p_request) from jsonb_array_elements(p_items) with ordinality as t(x, n);
   return true;

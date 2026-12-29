@@ -4,10 +4,10 @@ import { extractPdfText } from '@/app/lib/pdf-text'
 import { docxText } from '@/app/lib/proposals/files'
 import { askAi, readPicture } from './ask-ai'
 import { allRows, ok, parts } from './db'
-import { GiveUp, NotCharged, OutOfCredits, RateLimited } from './ledger'
+import { GiveUp, NotCharged, OutOfCredits, RateLimited, SpendLimit } from './ledger'
 import { companyKey, domainOf } from './normalize'
 import { companiesIn, companyPage, inTurn, readDirectory, type FoundCompany, type Page } from './read-companies'
-import { addCompanies, audit, loadRequest, type RequestRow } from './requests'
+import { addCompanies, audit, LIVE_JOB, loadRequest, overBudget, type RequestRow } from './requests'
 import { website, type Payer } from './tools'
 
 const sources = () => supabaseAdmin.from('ld_sources'), found = () => supabaseAdmin.from('ld_source_companies')
@@ -26,13 +26,18 @@ async function scrape(url: string, unfold: boolean): Promise<Page | null> {
   const key = process.env.FIRECRAWL_API_KEY
   if (!key) throw new NotCharged('Reading web pages is not set up (FIRECRAWL_API_KEY is missing)')
   let res: Response
+  for (let attempt = 0; ; attempt++) {
   try {
     res = await fetch('https://api.firecrawl.dev/v2/scrape', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(100_000),
       body: JSON.stringify({ url, formats: ['markdown', 'links'], onlyMainContent: false, waitFor: 1500, timeout: 90_000, ...(unfold ? { actions: [{ type: 'executeJavascript', script: UNFOLD }, { type: 'wait', milliseconds: 11_000 }] } : {}) }),
     })
   } catch { return null }
-  if (res.status === 429) throw new RateLimited('Firecrawl')
+  if (res.status !== 429) break
+  // Waiting here keeps the pages already read. Starting the whole directory again would pay for them twice.
+  if (attempt === 3) throw new RateLimited('Firecrawl')
+  await new Promise(x => setTimeout(x, 8000 * (attempt + 1)))
+  }
   if (res.status === 402) throw new OutOfCredits('Firecrawl')
   if (!res.ok) return null
   const d = ((await res.json()) as { data?: { markdown?: string; links?: string[]; metadata?: { statusCode?: number } } }).data
@@ -40,6 +45,9 @@ async function scrape(url: string, unfold: boolean): Promise<Page | null> {
   return { text: d.markdown, links: d.links ?? [] }
 }
 
+/** True: queued. False: one of this kind is already waiting or running. Null: the list has been closed meanwhile. */
+const queue = async (r: RequestRow, kind: string, items: object[], staffId: string) => ok(await supabaseAdmin.rpc('ld_queue_work', { p_request: r.id, p_kind: kind, p_items: items, p_staff: staffId })) as boolean | null
+const CLOSED = 'The list cannot be changed at this stage.'
 const BLOCKED = /(^|\.)(linkedin|facebook|instagram|twitter|x)\.com$/i
 export async function startReading(r: RequestRow, what: { url?: string; fileId?: string }, staffId: string): Promise<{ id: string } | { error: string }> {
   let label = '', file: string | null = null
@@ -55,8 +63,8 @@ export async function startReading(r: RequestRow, what: { url?: string; fileId?:
     label = f.name; file = f.id
   }
   const s = ok(await sources().insert({ request_id: r.id, kind: file ? 'file' : 'link', label, file_id: file, added_by: staffId }).select('id').single())!
-  const queued = ok(await supabaseAdmin.rpc('ld_queue_work', { p_request: r.id, p_kind: 'read', p_items: [{ sourceId: s.id }], p_staff: staffId }))
-  if (!queued) { ok(await sources().delete().eq('id', s.id)); return { error: 'Another list is being read for this request. Wait for it to finish.' } }
+  const queued = await queue(r, 'read', [{ sourceId: s.id }], staffId).catch(async e => { await sources().delete().eq('id', s.id); throw e })
+  if (!queued) { ok(await sources().delete().eq('id', s.id)); return { error: queued === null ? CLOSED : 'Another list is being read for this request. Wait for it to finish.' } }
   await audit(r.id, staffId, 'read_list', { note: label }, r.event_id)
   return { id: s.id }
 }
@@ -148,7 +156,10 @@ export async function addSource(r: RequestRow, sourceId: string, as: string, sta
 export async function removeSource(r: RequestRow, sourceId: string): Promise<string | null> {
   const s = await mine(r, sourceId)
   if (!s) return 'This list was not found.'
-  if (s.status === 'reading') return 'This list is still being read.'
+  if (s.status === 'reading') {   // stop it first, also when it is paused because credits ran out
+    const jobs = (ok(await supabaseAdmin.from('ld_jobs').select('id, items:ld_job_items(input)').eq('request_id', r.id).eq('kind', 'read').in('status', LIVE_JOB).eq('items.seq', 1)) ?? []) as unknown as { items: { input: { sourceId?: string } }[] }[]
+    if (jobs.some(j => j.items[0]?.input.sourceId === s.id)) await stopWork(r, 'read')
+  }
   ok(await sources().delete().eq('id', s.id))
   return null
 }
@@ -163,12 +174,17 @@ export async function saveFound(r: RequestRow, kind: 'search' | 'similar', label
 export async function findWebsites(r: RequestRow, staffId: string): Promise<{ n: number } | { error: string }> {
   const rows = await allRows<{ id: string }>((a, b) => supabaseAdmin.from('ld_request_companies').select('id').eq('request_id', r.id).in('use', ['at', 'similar']).is('domain', null).order('id').range(a, b))
   if (!rows.length) return { error: 'Every company already has a website.' }
-  const queued = ok(await supabaseAdmin.rpc('ld_queue_work', { p_request: r.id, p_kind: 'websites', p_items: rows.map(c => ({ companyId: c.id })), p_staff: staffId }))
-  return queued ? { n: rows.length } : { error: 'Websites are already being looked for.' }
+  const queued = await queue(r, 'websites', rows.map(c => ({ companyId: c.id })), staffId)
+  return queued ? { n: rows.length } : { error: queued === null ? CLOSED : 'Websites are already being looked for.' }
+}
+/** Stops the work of one kind. What was found so far is kept. */
+export async function stopWork(r: RequestRow, kind: 'read' | 'websites'): Promise<void> {
+  ok(await supabaseAdmin.from('ld_jobs').update({ status: 'cancelled', finished_at: new Date().toISOString() }).eq('request_id', r.id).eq('kind', kind).in('status', LIVE_JOB))
 }
 export async function findOneWebsite(companyId: string, requestId: string, payer: Payer): Promise<unknown> {
   const c = ok(await supabaseAdmin.from('ld_request_companies').select('id, name, domain, country').eq('id', companyId).maybeSingle()), r = await loadRequest(requestId)
   if (!c || !r || c.domain) return { outcome: 'not needed any more' }
+  if (await overBudget(r)) throw new SpendLimit('This request has used the credits approved for it. The DRT lead can approve more')
   const w = await website(c.name, c.country, { ...payer, requestId, eventId: r.event_id })
   if (w.domain) ok(await supabaseAdmin.from('ld_request_companies').update({ domain: w.domain }).eq('id', c.id))
   return { domain: w.domain, reason: w.reason }

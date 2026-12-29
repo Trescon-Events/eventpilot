@@ -71,7 +71,7 @@ function Lists({ d, can, busy, send, load, setMsg }: Part & { d: Data }) {
       <Label text="PDF, Word or picture" hint={files.length ? 'From the files on this request.' : 'Add the file on the request page, under Files. It then appears here. Excel and CSV lists are added there under Companies.'}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{files.map(x => <Button key={x.id} variant="ghost" disabled={!can} onClick={() => void read({ fileId: x.id })}>Read {x.name}</Button>)}</div></Label>
       {bare > 0 && <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}><span>{n(bare)} of the companies on this request {bare === 1 ? 'has' : 'have'} no website, so Apollo and HubSpot cannot be searched for them.</span>
-        <Button variant="ghost" disabled={!can || looking} onClick={async () => { const r = await send({ op: 'websites' }, 'websites'); if (r) { setMsg('Looking for the websites. This goes on in the background.'); await load() } }}>{looking ? 'Looking for websites…' : `Find the websites (up to ${n(bare)} credits)`}</Button></div>}
+        <Button variant="ghost" disabled={!can || looking} onClick={async () => { const r = await send({ op: 'websites' }, 'websites'); if (r) { setMsg('Looking for the websites. This goes on in the background.'); await load() } }}>{looking ? 'Looking for websites…' : `Find the websites (up to ${n(bare)} credits)`}</Button>{looking && <Button variant="ghost" disabled={!can} onClick={async () => { if (await send({ op: 'stop_websites' }, 'stop')) await load() }}>Stop looking</Button>}</div>}
       {d.sources.map(s => <SourceCard key={s.id} s={s} can={can} busy={busy} send={send} load={load} setMsg={setMsg} />)}
     </div></Card>
   )
@@ -92,10 +92,10 @@ function SourceCard({ s, can, busy, send, load, setMsg }: Part & { s: SourceRow 
           <tbody>{shown.slice(0, 1000).map(c => <tr key={c.id} style={{ opacity: on(c) ? 1 : 0.55 }}><td style={td}><input type="checkbox" aria-label={`Use ${c.name}`} disabled={!can || reading} checked={on(c)} onChange={e => void tick([c], e.target.checked)} /></td><td style={td}>{c.name}</td><td style={td}>{c.domain ?? <span style={small}>Not shown there</span>}</td><td style={td}>{c.country}</td><td style={{ ...td, ...small }}>{c.info}</td></tr>)}</tbody></table>
           {shown.length > 1000 && <div style={small}>The first 1,000 are shown. All {n(kept)} ticked ones are used.</div>}</div>
       </details>}
-      {!reading && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        {s.total > 0 && <><select aria-label="What these companies are for" style={field} value={as} disabled={!can} onChange={e => setAs(e.target.value)}><option value="">What are these companies for?</option>{Object.entries(USE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      {<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {!reading && s.total > 0 && <><select aria-label="What these companies are for" style={field} value={as} disabled={!can} onChange={e => setAs(e.target.value)}><option value="">What are these companies for?</option>{Object.entries(USE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
           <Button disabled={!can || !as || !kept} onClick={async () => { const r = await send({ op: 'use_source', sourceId: s.id, use: as }, 'use'); if (r) { setMsg(`${n(Number(r.added))} companies added${r.repeated ? `, ${n(Number(r.repeated))} were already there` : ''}: ${USE_LABEL[as].toLowerCase()}.`); await load() } }}>{busy === 'use' ? 'Adding…' : `Add all ${n(kept)} companies to this request`}</Button></>}
-        <Button variant="ghost" disabled={!can} onClick={async () => { if (await send({ op: 'remove_source', sourceId: s.id }, 'remove')) await load() }}>Remove this list</Button>
+        <Button variant="ghost" disabled={!can} onClick={async () => { if (await send({ op: 'remove_source', sourceId: s.id }, 'remove')) await load() }}>{reading ? 'Stop reading and remove' : 'Remove this list'}</Button>
       </div>}
     </div>
   )
@@ -149,7 +149,7 @@ function Result({ at, r, changed, wanted, most, can, busy, onAdd, onDrop }: { at
       {r.sample.length > 0 && <div style={{ overflowX: 'auto' }}><table style={{ borderCollapse: 'collapse', width: '100%' }}><thead><tr><th style={th}>Examples</th><th style={th}>Job title</th><th style={th}>Company</th><th style={th}>Why they match</th></tr></thead>
         <tbody>{r.sample.map((p, i) => <tr key={i}><td style={td}>{p.name || 'Name not shown'}</td><td style={td}>{p.title}</td><td style={td}>{p.company}</td><td style={{ ...td, ...small }}>{p.why.join('. ')}</td></tr>)}</tbody></table>{at === 'apollo' && <div style={small}>Apollo shows first names only until someone is looked up.</div>}</div>}
       {r.total > 0 && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Button disabled={!can || changed} onClick={() => void onAdd(all)}>{adding ? 'Adding…' : all < r.total ? `Add the first ${n(all)} people to this request` : `Add all ${n(all)} people to this request`}</Button>
+        <Button disabled={!can || changed} onClick={() => void onAdd(all < r.total ? all : most)}>{adding ? 'Adding…' : all < r.total ? `Add the first ${n(all)} people to this request` : `Add all ${n(all)} people to this request`}</Button>
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Button variant="ghost" disabled={!can || changed || !(few > 0)} onClick={() => void onAdd(few)}>Add only</Button><input aria-label="How many to add" type="number" min={1} max={all} style={{ ...field, width: 90 }} value={some} onChange={e => setSome(e.target.value)} /></span>
         <span style={small}>{at === 'apollo' ? `Adding is free. Their details cost about ${n(all)} credits, after the list is approved.` : 'Adding is free. Details that are missing or old may cost credits, after the list is approved.'}</span></div>}
     </div>
@@ -177,7 +177,7 @@ function LeaveOut({ can, busy, send, load, setMsg }: Part) {
     <Card padded><div style={{ display: 'grid', gap: 10, fontSize: 13 }}><b style={{ fontSize: 14 }}>Leave people out</b>
       <span style={small}>They are left out of every request for this event. To leave out companies, add them as &ldquo;{USE_LABEL.exclude}&rdquo;.</span>
       <textarea aria-label="LinkedIn links to leave out" style={{ ...field, minHeight: 56, width: '100%' }} value={t} onChange={e => setT(e.target.value)} placeholder="Paste LinkedIn links, one per line" />
-      <div><Button variant="ghost" disabled={!can || !t.trim()} onClick={async () => { const r = await send({ op: 'exclude_people', links: t.split(/\s+/).filter(Boolean) }, 'leave'); if (r) { setT(''); setMsg(`${n(Number(r.added))} people will be left out.${r.repeated ? ` ${n(Number(r.repeated))} were already on the list.` : ''}${r.unusable ? ` ${n(Number(r.unusable))} are not normal profile links, so they were not used.` : ''}`); await load() } }}>{busy === 'leave' ? 'Saving…' : 'Leave them out'}</Button></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Button variant="ghost" disabled={!can || !t.trim()} onClick={async () => { const r = await send({ op: 'exclude_people', links: t.split(/\s+/).filter(Boolean) }, 'leave'); if (r) { setT(''); setMsg(`${n(Number(r.added))} people will be left out.${r.repeated ? ` ${n(Number(r.repeated))} were already on the list.` : ''}${r.unusable ? ` ${n(Number(r.unusable))} are not normal profile links, so they were not used.` : ''}`); await load() } }}>{busy === 'leave' ? 'Saving…' : 'Leave them out'}</Button><Button variant="ghost" disabled={!can || !t.trim()} onClick={async () => { const r = await send({ op: 'let_back', links: t.split(/\s+/).filter(Boolean) }, 'back'); if (r) { setT(''); setMsg(r.back ? `${n(Number(r.back))} people are no longer left out for this event.` : 'None of these people were left out.'); await load() } }}>Put them back</Button></div>
     </div></Card>
   )
 }

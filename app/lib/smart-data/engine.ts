@@ -122,7 +122,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   // People change jobs, so a job held for over 90 days is asked again (PRD 4.1).
   const jobOk = (p: Person) => fresh(p.detailsAt)
   // A name match without a LinkedIn link is only a suggestion (PRD 9.1): it can be shown, but nothing bought is added to it.
-  if (held && byName && !held.linkedinUrl && !(isComplete(held) && jobOk(held) && (!opts.wantsPhone || held.phones.length))) held = null
+  if (held && byName && !query.apolloId && !held.linkedinUrl && !(isComplete(held) && jobOk(held) && (!opts.wantsPhone || held.phones.length))) held = null
   const person: Person = held ? { ...held, phones: [...held.phones] } : { linkedinUrl: query.linkedinUrl, phones: [] }
   // An address confirmed long ago is not shown as confirmed until it has been checked again.
   const old = person.email && !fresh(person.email.checkedAt) ? person.email : null

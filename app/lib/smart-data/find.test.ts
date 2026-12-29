@@ -17,10 +17,10 @@ const hubspot = async (_m: string, _p: string, b: any) => { // eslint-disable-li
   assert.ok(b.filterGroups.length <= 5); assert.ok(b.filterGroups.reduce((a: number, g: any) => a + g.filters.length, 0) <= 18) // eslint-disable-line @typescript-eslint/no-explicit-any
   assert.ok(b.filterGroups.every((g: any) => g.filters.length <= 6)) // eslint-disable-line @typescript-eslint/no-explicit-any
   const val = (p: P, k: string) => (({ jobtitle: p.title, country: p.country, hs_email_domain: p.domain, hs_email_optout: p.id === '7' ? 'true' : '' }) as Record<string, string>)[k]
-  const hit = W.filter(p => b.filterGroups.some((g: any) => g.filters.every((f: any) => { assert.ok(!f.values || f.values.length <= 100); return ['GT', 'HAS_PROPERTY'].includes(f.operator) ? false : f.operator === 'IN' ? f.values.includes(val(p, f.propertyName)) : val(p, f.propertyName) === f.value }))), at = Number(b.after ?? 0) // eslint-disable-line @typescript-eslint/no-explicit-any
+  const hit = W.filter(p => b.filterGroups.some((g: any) => g.filters.every((f: any) => { assert.ok(!f.values || f.values.length <= 100); return ['GT', 'HAS_PROPERTY'].includes(f.operator) ? false : f.operator === 'NOT_HAS_PROPERTY' ? true : f.operator === 'NEQ' ? val(p, f.propertyName) !== f.value : f.operator === 'IN' ? f.values.includes(val(p, f.propertyName)) : val(p, f.propertyName) === f.value }))), at = Number(b.after ?? 0) // eslint-disable-line @typescript-eslint/no-explicit-any
   return { status: 200, body: { total: hit.length, results: hit.slice(at, at + b.limit).map(p => ({ id: p.id, properties: { firstname: 'A', lastname: 'B', email: `p${p.id}@${p.domain}`, jobtitle: p.title, country: p.country, hs_email_optout: p.id === '7' ? 'true' : null } })), paging: at + b.limit < hit.length ? { next: { after: String(at + b.limit) } } : undefined } }
 }
-const all = async (e: { page(f: Filters, t: (h: Hit[]) => boolean): Promise<void> }, f: Filters) => { const ids = new Set<string>(); await e.page(f, h => { h.forEach(x => ids.add(x.id)); return true }); return ids }
+const all = async (e: { page(f: Filters, t: (h: Hit[]) => boolean): Promise<boolean> }, f: Filters) => { const ids = new Set<string>(); await e.page(f, h => { h.forEach(x => ids.add(x.id)); return true }); return ids }
 const list134 = Array.from({ length: 134 }, (_, i) => `c${i}.com`)
 
 test('the number shown is the number that would be added, whatever the filters', async () => {
@@ -57,4 +57,11 @@ test('a brief becomes only filters that exist, and says how each sector was read
 test('a half-hidden last name', async () => {
   const { fitsMask } = await import('./find')
   assert.ok(fitsMask('Karimi', 'Ka***i')); assert.ok(!fitsMask('Khan', 'Ka***i')); assert.ok(!fitsMask('', 'Ka***i')); assert.ok(!fitsMask('Karimi', undefined)); assert.ok(!fitsMask('Karimi', 'Karimi')); assert.ok(!fitsMask('Kai', 'Kai***i'))
+})
+
+test('someone who fits two titles, or is past the end of what HubSpot shows, is handled', async () => {
+  const all = Array.from({ length: 60 }, (_, i) => i), ask = async (_m: string, _p: string, b: any) => { const at = Number(b.after ?? 0); return { status: 200, body: { total: 60, results: all.slice(0, 1).map(() => ({ id: String(at), properties: { firstname: 'A', lastname: 'B', email: `p${at}@x.com`, jobtitle: 'Director' } })), paging: { next: { after: String(at + 2000) } } } } } // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { hubspotEngine } = await import('./find')
+  let n = 0; const more = await hubspotEngine({ at: [], not: [] }, x => x, ask as never).page({ ...EMPTY, titles: ['Director', 'Marketing Director'] }, h => { n += h.length; return true })
+  assert.equal(more, true); assert.equal(n, 5)
 })

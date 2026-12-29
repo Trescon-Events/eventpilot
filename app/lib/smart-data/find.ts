@@ -13,7 +13,7 @@ import { categories } from './tools'
 
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 export interface Hit { input: PersonInput; id: string; /** the last name as Apollo half shows it: "Ka***i" */ masked?: string; title: string | null; country: string | null }
-interface Engine { count(f: Filters): Promise<number>; page(f: Filters, take: (hits: Hit[]) => boolean): Promise<void> }
+interface Engine { count(f: Filters): Promise<number>; /** True when there are more people than the provider will show. */ page(f: Filters, take: (hits: Hit[]) => boolean): Promise<boolean> }
 
 const SENIOR: Record<Place, Record<string, string[]>> = {
   apollo: { 'Owner or founder': ['owner', 'founder'], 'C-level': ['c_suite'], Partner: ['partner'], VP: ['vp'], Head: ['head'], Director: ['director'], Manager: ['manager'], Senior: ['senior'], 'Entry level': ['entry'] },
@@ -69,12 +69,12 @@ export function apolloEngine(s: Pick<Scope, 'at' | 'not'>, post: typeof apolloPo
   }
   const add = async (domains: string[], f: Filters) => (await Promise.all(parts(domains, 1000).map(d => either({ ...apolloBase(f), q_organization_domains_list: d }, f)))).reduce((x, y) => x + y, 0)
   const listed = (f: Filters) => f.listOnly ? s.at.filter(d => !s.not.includes(d)) : null
-  async function pages(body: Json, take: (p: Json[]) => boolean) {
-    for (let page = 1; page <= 500; page++) {
-      const people = ((await post('mixed_people/api_search', { ...body, page, per_page: 100 })).people ?? []) as Json[]
-      if (people.length && !take(people)) return
-      if (people.length < 100) return
+  async function pages(body: Json, take: (p: Json[]) => boolean): Promise<boolean> {
+    for (let page = 1, wave = 1; page <= 500; page += wave, wave = 4) {   // the first alone, then four at a time
+      const got = await Promise.all(Array.from({ length: Math.min(wave, 501 - page) }, async (_, i) => ((await post('mixed_people/api_search', { ...body, page: page + i, per_page: 100 })).people ?? []) as Json[]))
+      for (const people of got) if ((people.length && !take(people)) || people.length < 100) return false
     }
+    return true
   }
   return {
     async count(f) {
@@ -85,20 +85,22 @@ export function apolloEngine(s: Pick<Scope, 'at' | 'not'>, post: typeof apolloPo
     },
     async page(f, take) {
       const list = listed(f)
-      if (list && !list.length) return
+      if (list && !list.length) return false
       const kinds = [...tag(f), ...word(f)], bodies = (list ? parts(list, 1000).map(d => ({ q_organization_domains_list: d })) : [{}]).flatMap(d => (kinds.length ? kinds : [{}]).map(k => ({ ...apolloBase(f), ...d, ...k })))
       // Apollo cannot be told to leave companies out, so the people there are looked up first.
       const out = new Set<string>()
       if (!list) for (const d of parts(s.not, 1000)) for (const k of kinds.length ? kinds : [{}]) await pages({ ...apolloBase(f), ...k, q_organization_domains_list: d }, p => { p.forEach(x => out.add(String(x.id))); return out.size < 5000 })
-      let go = true
-      for (const b of bodies) if (go) await pages(b, p => go = take(p.filter(x => !out.has(String(x.id))).map(x => ({ id: String(x.id), masked: x.last_name_obfuscated ?? undefined, title: x.title ?? null, country: null, input: { apolloId: String(x.id), firstName: x.first_name ?? undefined, jobTitle: x.title ?? undefined, company: x.organization?.name ?? undefined } }))))
+      let go = true, more = false
+      for (const b of bodies) if (go) more = await pages(b, p => go = take(p.filter(x => !out.has(String(x.id))).map(x => ({ id: String(x.id), masked: x.last_name_obfuscated ?? undefined, title: x.title ?? null, country: null, input: { apolloId: String(x.id), firstName: x.first_name ?? undefined, jobTitle: x.title ?? undefined, company: x.organization?.name ?? undefined } })))) || more
+      return more
     },
   }
 }
 
 /* ---------- HubSpot ---------- */
 const PROPS = ['firstname', 'lastname', 'email', 'jobtitle', 'company', 'country', 'linkedin', 'hs_linkedin_url', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum']
-/* The same rule as `reachable`, as search conditions: any one of these means the person cannot be emailed. */
+/* The same rule as `reachable`, as search conditions: people who can be emailed meet all of CLEAR, the others at least one of STOPPED. */
+const CLEAR = [{ propertyName: 'hs_email_optout', operator: 'NEQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'NOT_HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'NOT_HAS_PROPERTY' }]
 const STOPPED = [{ propertyName: 'hs_email_optout', operator: 'EQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'GT', value: '0' }]
 const reachable = (p: Json) => p.hs_email_optout !== 'true' && !p.hs_email_hard_bounce_reason_enum && !(Number(p.hs_email_bounce) > 0)
 /** `l2` maps our categories to HubSpot's own values. Companies are matched by the contact's email domain, which finds more people than HubSpot's own company links. */
@@ -110,18 +112,19 @@ export function hubspotEngine(s: Pick<Scope, 'at' | 'not'>, l2: (names: string[]
     return r.body as Json
   }
   const inside = (propertyName: string, values: string[]) => ({ propertyName, operator: 'IN', values: uniq(values).slice(0, 100) })
+  const fits = (f: Filters, domains: string[] | null) => [f.seniorities, f.l2, f.countries, f.titles, domains ?? []].filter(x => x.length).length + CLEAR.length <= 6
   const queries = (f: Filters, domains: string[] | null): Json[][] => {
     const base = [
       ...(f.seniorities.length ? [inside('hs_seniority', f.seniorities.flatMap(x => SENIOR.hubspot[x] ?? []))] : []), ...(f.l2.length ? [inside('sub_industry_l2', l2(f.l2))] : []),
       ...(f.countries.length ? [inside('country', f.countries.flatMap(c => [usual(c), c, ...ALSO[nameKey(usual(c))] ?? []]))] : []),
     ]
-    // HubSpot takes 18 conditions in a search, and up to 5 alternatives.
-    return (domains ? parts(domains, 100).map(d => [...base, inside('hs_email_domain', d)]) : [base]).flatMap(b => f.titles.length ? parts(f.titles, Math.min(5, Math.floor(18 / (b.length + 1)))).map(ts => ts.map(value => ({ filters: [...b, { propertyName: 'jobtitle', operator: 'CONTAINS_TOKEN', value }] }))) : [b.length ? [{ filters: b }] : []])
+    // HubSpot takes 6 conditions in each alternative, 18 in a search, and up to 5 alternatives.
+    return (domains ? parts(domains, 100).map(d => [...base, inside('hs_email_domain', d)]) : [base]).map(b => fits(f, domains) ? [...b, ...CLEAR] : b).flatMap(b => f.titles.length ? parts(f.titles, Math.min(5, Math.floor(18 / (b.length + 1)))).map(ts => ts.map(value => ({ filters: [...b, { propertyName: 'jobtitle', operator: 'CONTAINS_TOKEN', value }] }))) : [b.length ? [{ filters: b }] : []])
   }
   const listed = (f: Filters) => f.listOnly ? s.at.filter(d => !s.not.includes(d)) : null
   const sum = async (list: Json[][]) => (await inTurn(list, 3, q => search({ limit: 1, filterGroups: q, properties: ['email'] }))).reduce((a, r) => a + Number(r.total ?? 0), 0)
-  // People who unsubscribed or bounced are not offered, so they are not counted either. HubSpot takes 6 conditions per alternative, which leaves room for one of these.
-  const total = async (f: Filters, domains: string[] | null) => { const q = queries(f, domains), stopped = q.flat().map(g => STOPPED.map(s => ({ filters: [...g.filters, s] }))); const [all, out] = await Promise.all([sum(q), sum(stopped)]); return Math.max(0, all - out) }
+  // People who unsubscribed or bounced are not offered, so they are not counted either. With many filters there is no room to ask for that, so they are counted apart.
+  const total = async (f: Filters, domains: string[] | null) => { const q = queries(f, domains); if (fits(f, domains)) return sum(q); const stopped = q.flat().map(g => STOPPED.map(s => ({ filters: [...g.filters, s] }))); const [all, out] = await Promise.all([sum(q), sum(stopped)]); return Math.max(0, all - out) }
   return {
     async count(f) {
       const list = listed(f)
@@ -131,7 +134,8 @@ export function hubspotEngine(s: Pick<Scope, 'at' | 'not'>, l2: (names: string[]
     },
     async page(f, take) {
       const list = listed(f), not = new Set(s.not)
-      if (list && !list.length) return
+      if (list && !list.length) return false
+      let more = false
       for (const q of queries(f, list)) {
         let after: string | undefined
         do {
@@ -140,10 +144,12 @@ export function hubspotEngine(s: Pick<Scope, 'at' | 'not'>, l2: (names: string[]
             const k = linkedinKey(p.linkedin) ?? linkedinKey(p.hs_linkedin_url)
             return { id, title: p.jobtitle, country: p.country, input: Object.fromEntries(Object.entries({ linkedinUrl: k && linkedinUrl(k), firstName: p.firstname, lastName: p.lastname, email: p.email, jobTitle: p.jobtitle, company: p.company, country: p.country }).filter(([, v]) => v)) as PersonInput }
           })
-          if (hits.length && !take(hits)) return
+          if (hits.length && !take(hits)) return false
           after = r.paging?.next?.after
         } while (after && Number(after) < 10_000)
+        if (after) more = true
       }
+      return more
     },
   }
 }
@@ -162,7 +168,8 @@ export const tooWide = (f: Filters, at: Place): string | null => active(f, at).l
 export async function preview(r: RequestRow, at: Place, f: Filters): Promise<Preview> {
   const s = await scopeOf(r), e = await engineFor(at, s), on = active(f, at), notes: string[] = []
   const sample: Hit[] = []
-  const [total] = await Promise.all([e.count(f), e.page(f, hits => { sample.push(...hits.filter(h => !s.skip(h.input)).slice(0, 8 - sample.length)); return false })])
+  const [counted] = await Promise.all([e.count(f), e.page(f, hits => { sample.push(...hits.filter(h => !s.skip(h.input)).slice(0, 8 - sample.length)); return false })])
+  const total = Math.max(counted, sample.length)   // someone who fits two titles can be taken off twice in a big HubSpot search
   // A long list of titles and companies would take HubSpot minutes to count again for every filter.
   const queries = at === 'hubspot' ? (Math.ceil(f.titles.length / 3) + Math.max(1, f.titles.length)) * Math.ceil((f.listOnly ? s.at.length : 1) / 100) * on.length : 0
   const x = queries > 80 ? { filters: [], fixes: [] } : await effects(f, at, total, e.count)
@@ -194,8 +201,9 @@ export async function addFound(r: RequestRow, at: Place, f: Filters, limit: numb
   const spot = (p: PersonInput) => `${nameKey(p.firstName)}|${companyKey(p.company)}`, named = new Map<string, string[]>()
   for (const { input: p } of there) if (p.firstName && p.lastName && p.company) named.set(spot(p), [...named.get(spot(p)) ?? [], p.lastName])
   let repeated = 0, excluded = 0, unusable = 0, cut: string | null = null
+  const end = Date.now() + 70_000   // a web request may not take longer than about 100 seconds
   try {
-    await e.page(f, hits => {
+    const more = await e.page(f, hits => {
       for (const h of hits) {
         if (take.size >= want) return false
         if (seen.has(h.id)) continue
@@ -203,8 +211,10 @@ export async function addFound(r: RequestRow, at: Place, f: Filters, limit: numb
         const k = personKey(h.input)
         if (!k) unusable++; else if (have.has(k) || take.has(k) || (h.masked && named.get(spot(h.input))?.some(l => fitsMask(l, h.masked)))) repeated++; else if (s.skip(h.input)) excluded++; else take.set(k, h.input)
       }
+      if (Date.now() > end) { cut = 'This is a long search, so it was stopped part of the way. Press the button again for the rest.'; return false }
       return take.size < want
     })
+    if (more && take.size < want) cut = `${at === 'apollo' ? 'Apollo shows only the first 50,000' : 'HubSpot shows only the first 10,000'} people of a search. Add a filter to reach the others.`
   } catch (err) {
     if (!take.size) throw err   // nothing to keep; otherwise what was found so far is added, and the rest is said to be missing
     cut = `${at === 'apollo' ? 'Apollo' : 'HubSpot'} stopped answering part of the way. Press the button again for the rest.`
