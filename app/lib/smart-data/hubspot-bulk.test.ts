@@ -52,6 +52,8 @@ test('the same LinkedIn profile with another email goes to review, and is only u
   const t = await setup(), rec = t.hs.add('contacts', { email: 'asha@old.example', linkedin: 'https://www.linkedin.com/in/asha/' })
   const [r] = await t.send([person('asha')]); assert.equal(r.action, 'review'); assert.match(r.why!, /asha@old\.example/); assert.equal(t.contacts().length, 1)
   const [again] = await t.send([person('asha', { keepHubspotEmail: true })]); assert.equal(again.action, 'update'); assert.equal(rec.properties.email, 'asha@old.example')
+  // The address HubSpot keeps was never checked by us.
+  assert.equal(rec.properties.email_check_result ?? null, null); const l = t.hs.state.lists as never as Record<string, { ids: string[] }>; assert.deepEqual([l[t.lists.ready].ids, l[t.lists.risky].ids], [[], [rec.id]])
 })
 
 test('unsubscribed and bounced people are left alone and out of the lists', async () => {
@@ -85,4 +87,18 @@ test('owner, lifecycle, consent and email settings can never be mapped; a choice
   for (const p of ['email', 'hubspot_owner_id', 'lifecyclestage', 'magure_lifecycle__stage', 'consent_ai', 'hs_email_optout', 'cf_dnc_screening_result', 'hs_legal_basis']) assert.ok(NEVER.test(p), p)
   assert.ok(!NEVER.test('jobtitle') && !NEVER.test('email_check_result'))
   assert.deepEqual(changesFor('contact', { l2: ['Made up'], jobTitle: 'CTO' }, null, null, { 'contact.jobTitle': 'lifecyclestage' }, { sub_industry_l2: { type: 'enumeration', fieldType: 'checkbox', options: [] }, lifecyclestage: { type: 'string', fieldType: 'text', options: [] } }), {})
+})
+
+test('a company HubSpot refuses stops only its own people, and a new company is never created twice', async () => {
+  const t = await setup(), other = (n: string, d: string, id?: string, hubspotId?: string) => { const p = person(n); return { ...p, company: { ...p.company, domain: d, id, hubspotId, values: { name: d } } } }
+  const saved: Record<string, string> = {}, store = { ...t.store, company: async (id: string, h: string) => { saved[id] = h } }
+  let hidden = true   // HubSpot's search does not show a new company at once
+  const api = makeHubSpot((async (m: string, p: string, b: { properties?: { domain?: string } }) => p === '/crm/v3/objects/companies' && b.properties?.domain === 'bad.example' ? { status: 400, body: { message: 'not valid' } } : p.endsWith('companies/search') && hidden ? { status: 200, body: { results: [] } } : t.hs.call(m, p, b)) as never, MAP, await readDefs(t.hs.call as never, MAP))
+  const r = await api.send([other('asha', 'bank.example', 'c1'), other('ravi', 'bad.example', 'c2')], t.lists, store as never)
+  assert.deepEqual(Object.fromEntries(r.map(x => [x.id, x.action])), { asha: 'create', ravi: 'failed' }); assert.match(r.find(x => x.id === 'ravi')!.why!, /refused the company/)
+  await api.send([other('mina', 'bank.example', 'c1')], t.lists, store as never)   // same worker, moments later
+  const next = makeHubSpot((async (m: string, p: string, b: unknown) => p.endsWith('companies/search') && hidden ? { status: 200, body: { results: [] } } : t.hs.call(m, p, b)) as never, MAP, await readDefs(t.hs.call as never, MAP))
+  await next.send([other('leela', 'bank.example', 'c1', saved.c1)], t.lists, store as never)   // after a restart
+  hidden = false
+  assert.equal(Object.keys(t.hs.state.companies).length, 1)
 })

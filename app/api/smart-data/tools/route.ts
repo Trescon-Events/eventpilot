@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { bad, guarded } from '@/app/lib/smart-data/guarded'
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { guessCategories, profileLink, website } from '@/app/lib/smart-data/tools'
-import { paidCall, NotCharged } from '@/app/lib/smart-data/ledger'
-import { liveProviders } from '@/app/lib/smart-data/providers'
-import { ledgerStore } from '@/app/lib/smart-data/store'
-import { mvSettles, verdict } from '@/app/lib/smart-data/email-rules'
+import { checkEmail, guessCategories, profileLink, website } from '@/app/lib/smart-data/tools'
 import { domainOf, emailOf, isEncodedLinkedin, linkedinKey, linkedinUrl } from '@/app/lib/smart-data/normalize'
 
 /* One-off jobs for DRT, one row per call: the page sends the next row when this one is done, so nothing runs into the time limit. */
@@ -24,13 +20,10 @@ export const POST = (req: NextRequest) => guarded(req, 'drt', async who => {
     case 'website': { if (!t('company')) return done(null, 'Needs the company name'); const r = await website(t('company'), t('country') || null, payer); return done(r.domain, r.reason) }
     case 'category': { if (!t('company') && !t('website')) return done(null, 'Needs the company name or website'); const r = await guessCategories({ name: t('company') || t('website'), domain: domainOf(t('website')), country: t('country') || null }); return done(r.l2.join('; ') || null, `${r.sure ? 'Sure' : 'A guess, check it'}. ${r.why}`) }
     case 'email': {
-      const e = emailOf(t('email')), p = liveProviders()
+      const e = emailOf(t('email'))
       if (!e) return done(null, 'Not an email address')
-      const day = 864e5, meta = (provider: string) => ({ provider, operation: 'verify', callKey: `${provider}:verify:${e}`, ...payer })
-      const mv = await paidCall(ledgerStore, meta('millionverifier'), () => p.millionVerifier(e), { reusable: (v, age) => v.result !== 'unknown' || age < day }).catch(x => { if (x instanceof NotCharged) return null; throw x })
-      const zb = mvSettles(mv?.value ?? null) ? null : await paidCall(ledgerStore, meta('zerobounce'), () => p.zeroBounce(e), { reusable: (v, age) => v.status !== 'unknown' || age < day })
-      const v = verdict(mv?.value ?? null, zb?.value ?? null)
-      return done({ good: 'Good', risky: 'Risky', unknown: 'Could not be confirmed', invalid: 'Invalid, will bounce' }[v])
+      const { status } = await checkEmail(e, payer)
+      return done({ good: 'Good', risky: 'Risky', unknown: 'Could not be confirmed', invalid: 'Invalid, will bounce' }[status])
     }
   }
   return bad('Unknown tool.')

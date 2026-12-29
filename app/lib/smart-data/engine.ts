@@ -117,7 +117,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   let held = await deps.records(query)
   const fresh = (iso?: string | null) => !!iso && now() - Date.parse(iso) < 90 * 864e5
   const usable = (p: Person) => !!p.email && (p.email.status === 'good' || p.email.status === 'risky')
-  const isComplete = (p: Person) => !!(p.firstName && p.lastName && p.jobTitle && p.company?.name && usable(p) && fresh(p.email!.checkedAt))
+  const isComplete = (p: Person) => !!(p.firstName && p.lastName && p.jobTitle && p.company?.name && usable(p) && fresh(p.email!.checkedAt) && (!opts.requestId || (p.country && p.linkedinUrl)))   // HubSpot needs these two as well
   // People change jobs, so a job held for over 90 days is asked again (PRD 4.1).
   const jobOk = (p: Person) => fresh(p.detailsAt)
   // A name match without a LinkedIn link is only a suggestion (PRD 9.1): it can be shown, but nothing bought is added to it.
@@ -137,7 +137,10 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     if (ids === checked) return null
     checked = ids
     try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email }) }
-    catch { note('HubSpot could not be checked.'); return null }
+    catch (e) {
+      if (opts.jobId) throw e   // in bulk, nobody is paid for before HubSpot has said whether they may be contacted
+      note('HubSpot could not be checked.'); return null
+    }
   }
   const blocked = (why: string): EnrichResult => ({ outcome: 'not_found', person: { phones: [] }, credits, fromRecords: false, notes, blocked: why })
 

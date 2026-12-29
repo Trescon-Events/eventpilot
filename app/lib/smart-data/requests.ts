@@ -2,15 +2,15 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import type { Abilities } from './roles'
 import { getAbilities } from './abilities'
-import { allRows, ok, parts } from './db'
+import { allRows, howMany, ok, parts } from './db'
 import { readBalances } from './credits'
 import { getSettings } from './settings'
 import { getMapping } from './mapping'
 import { tell } from './request-tell'
 import { createTask, mirrorTask } from './request-task'
 import { queryFrom, type EnrichInput } from './engine'
-import { companyKey, domainOf, emailOf, sameCompany } from './normalize'
-import { decide, estimateCredits, type Action, type Actor, type Approvals, type Context, type RequestState, type Side, type Stage } from './request-flow'
+import { companyKey, companyTokens, domainOf, emailOf, sameCompany } from './normalize'
+import { capOf, decide, estimateCredits, type Action, type Actor, type Approvals, type Context, type RequestState, type Side, type Stage } from './request-flow'
 
 export interface PersonInput extends EnrichInput { jobTitle?: string; country?: string; /** typed by DRT; wins over what was found */ fix?: Record<string, string>; /** the company's categories, chosen by DRT */ fixL2?: string[] }
 export interface Brief { has: string[]; directory?: string; description?: string; l1: string[]; l2: string[]; titles: string[]; seniorities: string[]; countries: string[]; sizes: string[] }
@@ -45,25 +45,40 @@ let phones: { at: number; low: boolean } | null = null
 async function phonesNeedAdmin(): Promise<boolean> {
   if (!phones || Date.now() - phones.at > 300_000) {
     const [b, s] = await Promise.all([readBalances(), getSettings()])
-    phones = { at: Date.now(), low: !!b.apollo && (b.apollo.used / b.apollo.total) * 100 >= s.apolloAlertSecond }
+    phones = { at: Date.now(), low: !b.apollo || (b.apollo.used / b.apollo.total) * 100 >= s.apolloAlertSecond }
   }
   return phones.low
 }
 
 export async function contextOf(r: RequestRow): Promise<Context & { counts: Counts; jobs: { id: string; kind: string; status: string; paused_why: string | null }[] }> {
-  const [counts, jobs, settings, map, others, low] = await Promise.all([
+  const [counts, jobs, settings, map, others, used, logged, low] = await Promise.all([
     countsOf([r.id]),
     supabaseAdmin.from('ld_jobs').select('id, kind, status, paused_why').eq('request_id', r.id).in('status', LIVE_JOB).order('created_at'),
     getSettings(), getMapping(),
-    people().select('id', { count: 'exact', head: true }).eq('request_id', r.id).neq('added_by', r.requester_id),
+    howMany(people().select('id', { count: 'exact' }).eq('request_id', r.id).neq('added_by', r.requester_id).limit(1)),
+    creditsUsed(r.id), howMany(supabaseAdmin.from('ld_hubspot_log').select('id', { count: 'exact' }).eq('request_id', r.id).is('undone_at', null).limit(1)),
     r.wants_phone ? phonesNeedAdmin() : false,
   ])
   const c = counts.get(r.id) ?? { total: 0, sent: 0, failed: 0 }, live = ok(jobs) ?? []
-  if (others.error) throw new Error(others.error.message)
   return {
     counts: c, jobs: live, people: c.listed ?? 0, ready: c.ready ?? 0, unsent: (c.ready ?? 0) - c.sent, failed: c.failed, running: live.length > 0,
-    creditLimit: settings.requestCreditLimit, phonesNeedAdmin: low, exactList: c.total > 0 && others.count === 0, mappingApproved: !!map.approved,
+    creditLimit: settings.requestCreditLimit, used, written: logged > 0 || c.sent > 0, phonesNeedAdmin: low, exactList: c.total > 0 && others === 0, mappingApproved: !!map.approved,
   }
+}
+
+/** Apollo and Lusha credits spent on this request so far. */
+export async function creditsUsed(id: string): Promise<number> {
+  const rows = ok(await supabaseAdmin.rpc('ld_request_credits', { p_ids: [id] })) as { provider: string; credits: number }[]
+  return rows.filter(x => x.provider === 'apollo' || x.provider === 'lusha').reduce((a, x) => a + Number(x.credits), 0)
+}
+/** True once the request has used what was approved. Asked at most every 10 seconds per request while a job runs. */
+const spend = new Map<string, { at: number; over: boolean }>()
+export async function overBudget(r: RequestRow): Promise<boolean> {
+  const had = spend.get(r.id)
+  if (had && Date.now() - had.at < 10_000 && !had.over) return false
+  const over = await creditsUsed(r.id) >= capOf(r.approvals, (await getSettings()).requestCreditLimit)
+  spend.set(r.id, { at: Date.now(), over })
+  return over
 }
 
 /** Who gets new requests: the backup manager when the lead is away, otherwise the DRT lead. */
@@ -94,9 +109,9 @@ export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: str
     if (seen.has(key)) { out.repeated++; continue }
     const no = skip(p)
     if (no) out.excluded++
-    seen.set(key, { request_id: r.id, key, input: p, added_by: staffId, status: no ? 'excluded' : 'listed', reasons: [] })
+    seen.set(key, { key, input: p, status: no ? 'excluded' : 'listed' })
   }
-  for (const part of parts([...seen.values()], 500)) out.added += (ok(await people().upsert(part, { onConflict: 'request_id,key', ignoreDuplicates: true }).select('id')) ?? []).length
+  for (const part of parts([...seen.values()], 500)) out.added += ok(await supabaseAdmin.rpc('ld_add_people', { p_request: r.id, p_rows: part, p_staff: staffId })) as number
   out.repeated += seen.size - out.added
   out.added -= Math.min(out.added, out.excluded)
   await refreshEstimate(r)
@@ -106,11 +121,18 @@ export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: str
 /** The "Exclude" lists of this request: by website, by name. */
 export async function exclusions(requestId: string): Promise<(p: { company?: string | null; domain?: string | null; email?: string | null }) => boolean> {
   const list = await allRows<{ name: string; domain: string | null }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain').eq('request_id', requestId).eq('use', 'exclude').order('id').range(a, b))
-  const domains = new Set(list.map(c => c.domain).filter(Boolean)), names = new Set(list.map(c => companyKey(c.name)))
+  const domains = new Set(list.map(c => c.domain).filter(Boolean)), names = new Set(list.map(c => companyKey(c.name))), near = new Map<string, typeof list>(), known = new Map<string, boolean>()
+  for (const c of list) for (const t of companyTokens(c)) near.set(t, [...near.get(t) ?? [], c])
+  const byName = (name: string, d: string | null) => {
+    const k = `${companyKey(name)}|${d ?? ''}`
+    let hit = known.get(k)
+    if (hit === undefined) { hit = names.has(companyKey(name)) || [...new Set(companyTokens({ name, domain: d }).flatMap(t => near.get(t) ?? []))].some(c => sameCompany(c, { name, domain: d })); known.set(k, hit) }
+    return hit
+  }
   return p => {
     if (!list.length) return false
     const d = domainOf(p.domain), mail = p.email?.split('@')[1]
-    return (!!d && domains.has(d)) || (!!mail && domains.has(mail)) || (!!p.company && (names.has(companyKey(p.company)) || list.some(c => sameCompany(c, { name: p.company, domain: d }))))
+    return (!!d && domains.has(d)) || (!!mail && domains.has(mail)) || (!!p.company && byName(p.company, d))
   }
 }
 
@@ -188,7 +210,8 @@ const MESSAGE: Partial<Record<Action, [string, string]>> = {
   cancel: ['Data request cancelled', 'No more work is needed on it.'],
 }
 
-export async function act(r: RequestRow, action: Action, staffId: string, can: Abilities, opts: { note?: string; assigneeId?: string } = {}): Promise<{ ok: true } | { error: string }> {
+export async function act(r: RequestRow, action: Action, staffId: string, can: Abilities, opts: { note?: string; assigneeId?: string; /** the state the person was looking at */ version?: string } = {}): Promise<{ ok: true } | { error: string }> {
+  if (/^approve_/.test(action) && (!opts.version || Date.parse(opts.version) !== Date.parse(r.updated_at))) return { error: 'This request has changed since you opened it. Look at it again before you approve.' }
   const ctx = await contextOf(r), d = decide(stateOf(r), action, actor(staffId, can), ctx, { note: opts.note })
   if ('error' in d) return d
   let assignee = r.assignee_id
@@ -199,7 +222,7 @@ export async function act(r: RequestRow, action: Action, staffId: string, can: A
   }
   if (action === 'start' && !assignee) assignee = staffId
   // Only from the exact state this decision was made on: two people pressing at once cannot both win.
-  let q = requests().update({ stage: d.stage, side: d.side, side_note: action === 'assign' || action === 'resume_job' ? r.side_note : d.note, approvals: d.approvals, assignee_id: assignee, ...(d.stage === 'delivered' && r.stage !== 'delivered' ? { delivered_at: new Date().toISOString() } : {}), updated_at: new Date().toISOString() }).eq('id', r.id).eq('updated_at', r.updated_at)
+  let q = requests().update({ stage: d.stage, side: d.side, side_note: ['assign', 'resume_job', 'undo'].includes(action) ? r.side_note : d.note, approvals: d.approvals, assignee_id: assignee, ...(d.stage === 'delivered' && r.stage !== 'delivered' ? { delivered_at: new Date().toISOString() } : {}), updated_at: new Date().toISOString() }).eq('id', r.id).eq('updated_at', r.updated_at)
   q = r.side ? q.eq('side', r.side) : q.is('side', null)
   const next = (ok(await q.select('*')) as RequestRow[])[0]
   if (!next) return { error: 'Someone else changed this request a moment ago. Look at it again.' }
@@ -231,9 +254,7 @@ export async function notDrt(staffId: unknown): Promise<string | null> {
 }
 
 export async function hubspotJob(r: RequestRow, kind: 'hubspot_check' | 'hubspot_send' | 'hubspot_undo', staffId: string | null): Promise<void> {
-  const j = await supabaseAdmin.from('ld_jobs').insert({ kind, request_id: r.id, event_id: r.event_id, created_by: staffId }).select('id').single()
-  if (j.error?.code === '23505') return   // one is already waiting or running
-  ok(await supabaseAdmin.from('ld_job_items').insert({ job_id: ok(j)!.id, seq: 1, input: { requestId: r.id } }))
+  ok(await supabaseAdmin.rpc('ld_queue_hubspot', { p_request: r.id, p_kind: kind, p_staff: staffId }))   // does nothing when one is already waiting or running
 }
 
 /** Moves a request on when its background work has finished. Safe to call any number of times: it only looks at what is there. */
@@ -243,7 +264,7 @@ export async function advance(requestId: string): Promise<void> {
   const jobs = (ok(await supabaseAdmin.from('ld_jobs').select('id, kind, status').eq('request_id', r.id).order('created_at', { ascending: false }).limit(50)) ?? []) as { id: string; kind: string; status: string }[]
   if (jobs.some(j => LIVE_JOB.includes(j.status))) return
   const move = async (to: Partial<RequestRow>) => (ok(await requests().update({ ...to, updated_at: new Date().toISOString() }).eq('id', r.id).eq('updated_at', r.updated_at).select('*')) as RequestRow[])[0] ?? null
-  const failed = async (j?: { id: string }) => !!j && ((await supabaseAdmin.from('ld_job_items').select('id', { count: 'exact', head: true }).eq('job_id', j.id).eq('status', 'failed')).count ?? 0) > 0
+  const failed = async (j?: { id: string }) => !!j && ok(await supabaseAdmin.from('ld_job_items').select('id').eq('job_id', j.id).eq('status', 'failed').limit(1))!.length > 0
   const last = jobs[0]
 
   if (r.stage === 'enriching') {
@@ -260,10 +281,12 @@ export async function advance(requestId: string): Promise<void> {
     if (n) { await audit(r.id, null, 'checked', {}, r.event_id); await mirrorTask(n); await tell([r.requester_id], n, 'Data ready for your final approval', 'Check the totals and the sample, then approve it to send the contacts to HubSpot.') }
   } else if (r.stage === 'delivering') {
     if (last?.kind !== 'hubspot_send') return last?.kind === 'hubspot_undo' ? undefined : hubspotJob(r, 'hubspot_send', null)
-    const c = (await countsOf([r.id])).get(r.id), left = (c?.ready ?? 0) - (c?.sent ?? 0)
-    if (left > 0 || await failed(last)) {
+    const c = (await countsOf([r.id])).get(r.id), left = (c?.ready ?? 0) - (c?.sent ?? 0), broke = await failed(last)
+    // Cut short by a hold: some have been neither sent nor refused, so carry on.
+    if (!broke && left - (c?.failed ?? 0) > 0) return hubspotJob(r, 'hubspot_send', null)
+    if (left > 0 || broke) {
       if (r.side_note) return
-      const n = await move({ side_note: `${left} contact${left === 1 ? '' : 's'} could not be sent. The reason is shown next to each one.` })
+      const n = await move({ side_note: broke ? `HubSpot stopped the send, with ${left} still to go. Press "Try the failed ones again".` : `${left} contact${left === 1 ? '' : 's'} could not be sent. The reason is shown next to each one.` })
       if (n) await tell([r.assignee_id], n, 'Some contacts could not be sent', `${left} of ${c?.ready ?? 0} were not sent to HubSpot.`)
       return
     }

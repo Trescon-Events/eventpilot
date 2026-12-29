@@ -5,21 +5,24 @@ export type Side = 'sent_back' | 'on_hold' | 'cancelled'
 export const STAGE_LABEL: Record<Stage, string> = { submitted: 'Submitted', assigned: 'Assigned', building: 'Building the list', list_approval: 'List approval', enriching: 'Enriching', drt_review: 'DRT review', final_approval: 'Final approval', delivering: 'Sending to HubSpot', delivered: 'Delivered' }
 export const SIDE_LABEL: Record<Side, string> = { sent_back: 'Sent back', on_hold: 'On hold', cancelled: 'Cancelled' }
 
-export interface Approval { by: string; for?: string; at: string }
+export interface Approval { by: string; for?: string; at: string; /** credits this cost approval covers */ upTo?: number }
 export type Approvals = Partial<Record<'list' | 'cost' | 'phones' | 'review' | 'final', Approval>>
 export interface RequestState { stage: Stage; side: Side | null; approvals: Approvals; requesterId: string; assigneeId: string | null; estimate: number; wantsPhone: boolean }
 export interface Actor { staffId: string; drt: boolean; lead: boolean; admin: boolean; /** backup manager or admin: may approve for a requester who is away */ cover: boolean }
-export interface Context { people: number; ready: number; unsent: number; failed: number; running: boolean; creditLimit: number; phonesNeedAdmin: boolean; exactList: boolean; mappingApproved: boolean }
+export interface Context { people: number; ready: number; unsent: number; failed: number; running: boolean; creditLimit: number; /** Apollo and Lusha credits used so far */ used: number; /** something from this request is in HubSpot */ written: boolean; phonesNeedAdmin: boolean; exactList: boolean; mappingApproved: boolean }
 export type Action = 'assign' | 'start' | 'submit_list' | 'approve_list' | 'approve_cost' | 'approve_phones' | 'send_back' | 'finish_review' | 'approve_final' | 'retry_send' | 'finish_without' | 'send_more' | 'undo' | 'resume_job' | 'hold' | 'resume' | 'cancel'
 export type Effect = 'enrich' | 'check_hubspot' | 'send' | 'undo' | 'resume_job' | 'pause_jobs' | 'cancel_jobs' | 'tell_requester' | 'tell_worker' | 'tell_lead' | 'tell_admin'
 export interface Decision { stage: Stage; side: Side | null; note: string | null; approvals: Approvals; effects: Effect[] }
 
 export const taskStatus = (stage: Stage, side: Side | null) => side === 'cancelled' || stage === 'delivered' ? 'Completed' : stage === 'submitted' || stage === 'assigned' ? 'Not-Started' : 'In-Progress'
 
+/** How many credits this request may use before the DRT lead is asked again. */
+export const capOf = (a: Approvals, creditLimit: number) => Math.max(creditLimit, a.cost?.upTo ?? 0)
+
 /** What still stops an approved list from being enriched. */
 export function startBlockers(r: Pick<RequestState, 'approvals' | 'estimate' | 'wantsPhone'>, c: Pick<Context, 'creditLimit' | 'phonesNeedAdmin'>): ('cost' | 'phones')[] {
   const out: ('cost' | 'phones')[] = []
-  if (r.estimate > c.creditLimit && !r.approvals.cost) out.push('cost')
+  if (r.estimate > capOf(r.approvals, c.creditLimit)) out.push('cost')
   if (r.wantsPhone && c.phonesNeedAdmin && !r.approvals.phones) out.push('phones')
   return out
 }
@@ -33,8 +36,8 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
   const sign = (): Approval => ({ by: who.staffId, at, ...(requester ? {} : { for: r.requesterId }) })
   const wrong = no(`This cannot be done while the request is at "${r.side && r.side !== 'sent_back' ? SIDE_LABEL[r.side] : STAGE_LABEL[r.stage]}".`)
 
-  if (r.side === 'cancelled') return wrong
-  if (r.side === 'on_hold' && !['resume', 'cancel', 'assign'].includes(action)) return wrong
+  if (r.side === 'cancelled' && action !== 'undo') return wrong
+  if (r.side === 'on_hold' && !['resume', 'cancel', 'assign', 'undo'].includes(action)) return wrong
   const drtOnly = no('Only the DRT member on this request, or the DRT lead, can do this.')
   const busy = no('Work is still running. Wait for it to finish.')
   const ownerOnly = no('Only the person who asked for the data, or the backup manager, can approve this.')
@@ -66,10 +69,10 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
       return enrichIfClear({ ...r.approvals, list: sign() })
     case 'approve_cost':
     case 'approve_phones': {
-      if (r.stage !== 'list_approval') return wrong
+      if (r.stage !== 'list_approval' || !startBlockers(r, c).includes(action === 'approve_cost' ? 'cost' : 'phones')) return wrong
       const cost = action === 'approve_cost'
       if (cost ? !who.lead : !who.admin) return no(cost ? 'Only the DRT lead can approve the cost.' : 'Only a module admin can approve phones now.')
-      const approvals = { ...r.approvals, [cost ? 'cost' : 'phones']: { by: who.staffId, at } }
+      const approvals = { ...r.approvals, [cost ? 'cost' : 'phones']: { by: who.staffId, at, ...(cost ? { upTo: Math.max(r.estimate, c.creditLimit) } : {}) } }
       return r.approvals.list ? enrichIfClear(approvals) : go('list_approval', [], { approvals, side: r.side })
     }
     case 'send_back':
@@ -107,11 +110,17 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
     case 'undo':
       if (!who.lead) return no('Only the DRT lead can undo a HubSpot send.')
       if (r.stage !== 'delivered' && r.stage !== 'delivering') return wrong
-      if (c.running) return busy
-      if (c.ready <= c.unsent) return no('Nothing from this request is in HubSpot.')
-      return go(r.stage, ['undo'])
+      if (r.stage === 'delivering' && !r.side) return no('Put the request on hold first, so nothing more is sent.')
+      if (c.running && r.side !== 'on_hold') return busy
+      if (!c.written) return no('Nothing from this request is in HubSpot.')
+      return { ...go(r.stage, ['undo']), side: r.side }
     case 'resume_job':
-      return worker ? { ...go(r.stage, ['resume_job']), side: r.side } : drtOnly
+      if (!worker) return drtOnly
+      if (c.used >= capOf(r.approvals, c.creditLimit)) {
+        if (!who.lead) return no('The approved credits are used up. Only the DRT lead can approve more.')
+        return { ...go(r.stage, ['resume_job'], { approvals: { ...r.approvals, cost: { by: who.staffId, at, upTo: Math.ceil(c.used) + c.creditLimit } } }), side: r.side }
+      }
+      return { ...go(r.stage, ['resume_job']), side: r.side }
     case 'hold':
       if (!worker && !requester) return drtOnly
       if (r.stage === 'delivered') return wrong

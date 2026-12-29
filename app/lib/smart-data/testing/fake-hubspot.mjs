@@ -2,7 +2,7 @@
 const enumOf = (fieldType, ...v) => ({ type: 'enumeration', fieldType, options: v.map(value => ({ label: value, value })) })
 const text = { type: 'string', fieldType: 'text', options: [] }
 export const PROPS = {
-  contacts: Object.fromEntries([...'firstname lastname jobtitle company website country city linkedin hs_linkedin_url mobilephone phone'.split(' ').map(n => [n, text]), ['industry_sector_l1', enumOf('select', 'Banking', 'Retail')], ['sub_industry_l2', enumOf('checkbox', 'Banks', 'Insurance', 'Retail Chains')], ['industry_field', enumOf('select', 'BANKING')], ['hs_seniority', enumOf('select', 'executive', 'director')], ['lead_source', enumOf('checkbox', 'DRT Bulk Upload', 'KonfHub')], ['smart_data_tags', { ...text, fieldType: 'textarea' }], ['email_check_result', enumOf('select', 'Good', 'Risky')]]),
+  contacts: Object.fromEntries([...'firstname lastname jobtitle company website country city linkedin hs_linkedin_url mobilephone phone'.split(' ').map(n => [n, text]), ['industry_sector_l1', enumOf('select', 'Banking', 'Retail')], ['sub_industry_l2', enumOf('checkbox', 'Banks', 'Insurance', 'Retail Chains')], ['industry_field', enumOf('select', 'BANKING')], ['hs_seniority', enumOf('select', 'executive', 'director')], ['lead_source', enumOf('checkbox', 'DRT Bulk Upload', 'KonfHub')], ['smart_data_tags', { ...text, fieldType: 'textarea' }], ['email_check_result', enumOf('select', 'Good', 'Risky')], ['email_checked_on', { ...text, type: 'date', fieldType: 'date' }], ['details_checked_on', { ...text, type: 'date', fieldType: 'date' }], ['provider_do_not_call', { type: 'enumeration', fieldType: 'booleancheckbox', options: [{ label: 'Yes', value: 'true' }, { label: 'No', value: 'false' }] }]]),
   companies: { name: text, domain: text, country: text, industry_sector: enumOf('select', 'Banking', 'Retail'), sub_industry_l2: enumOf('checkbox', 'Banks', 'Insurance', 'Retail Chains') },
 }
 export function fakeHubSpot(state = { contacts: {}, companies: {}, lists: {}, next: 1000 }) {
@@ -37,8 +37,10 @@ export function fakeHubSpot(state = { contacts: {}, companies: {}, lists: {}, ne
       return dup ? ok({ message: `Contact already exists. Existing ID: ${dup.id}` }, 409) : ok(view(add(type, body.properties)), 201)
     }
     if (path.includes('/batch/associate/default')) { for (const i of body.inputs) if (!links.some(l => l.from === i.from.id && l.to === i.to.id)) links.push({ from: i.from.id, to: i.to.id }); return ok({}) }
+    if ((m = path.match(/^\/crm\/v3\/objects\/companies\/batch\/read$/))) return ok({ results: body.inputs.map(i => state.companies[i.id]).filter(Boolean).map(r => view(r, body.properties)) })
+    if (method === 'GET' && (m = path.match(/^\/crm\/v3\/lists\/(\d+)$/))) return state.lists[m[1]] ? ok({ list: { listId: m[1] } }) : ok({}, 404)
     if (path === '/crm/v3/lists') { if (Object.values(state.lists).some(l => l.name === body.name)) return ok({ message: 'A list with this name exists' }, 400); const listId = String(state.next++); state.lists[listId] = { name: body.name, ids: [] }; return ok({ list: { listId } }) }
-    if ((m = path.match(/^\/crm\/v3\/lists\/(\d+)\/memberships\/(add|remove)$/))) { const l = state.lists[m[1]]; l.ids = m[2] === 'add' ? [...new Set([...l.ids, ...body])] : l.ids.filter(x => !body.includes(x)); return ok({}) }
+    if ((m = path.match(/^\/crm\/v3\/lists\/(\d+)\/memberships\/(add|remove)$/))) { const l = state.lists[m[1]]; if (!l) return ok({ message: 'List not found' }, 404); l.ids = m[2] === 'add' ? [...new Set([...l.ids, ...body])] : l.ids.filter(x => !body.includes(x)); return ok({}) }
     if ((m = path.match(/\/name\/(.+)$/))) { const e = Object.entries(state.lists).find(([, l]) => l.name === decodeURIComponent(m[1])); return e ? ok({ list: { listId: e[0] } }) : ok({}, 404) }
     throw new Error(`fake HubSpot has no ${method} ${path}`)
   }

@@ -18,11 +18,11 @@ export const GET = (req: NextRequest, { params }: Ctx) => withRequest(req, param
   if (status === 'failed') q = q.not('send_error', 'is', null); else if (status) q = q.eq('status', status)
   const rows = ok(await q) as unknown as { reasons: string[]; contact: C | null; [k: string]: unknown }[], rank: Record<string, number> = { good: 3, risky: 2, unknown: 1 }
   const people = rows.slice(0, size).map(({ contact: c, ...x }) => {
-    const e = c?.emails.filter(m => m.status !== 'invalid').sort((a, b) => Number(a.former) - Number(b.former) || rank[b.status] - rank[a.status])[0]
+    const typed = (x.input as { fix?: { email?: string } }).fix?.email?.toLowerCase(), e = c?.emails.filter(m => m.status !== 'invalid' && (!typed || m.email === typed)).sort((a, b) => Number(a.former) - Number(b.former) || rank[b.status] - rank[a.status])[0]
     return {
       ...x, why: x.reasons.map(k => REASONS[k] ?? k), hubspot_id: undefined, name: c ? `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim() : '', jobTitle: c?.job_title, country: c?.country, linkedinUrl: c?.linkedin_url, company: c?.company && { id: c.company.id, name: c.company.name, domain: c.company.domain, l2: c.company.l2, guess: c.company.extra?.l2Guess, guessWhy: c.company.extra?.l2Why },
       email: e && (who.can.drt ? { address: e.email, status: e.status } : { status: e.status }), phones: who.can.drt ? c?.phones ?? [] : undefined, hasPhone: !!c?.phones.length,
-      ...(who.can.drt ? {} : { input: { ...(x.input as object), email: undefined, fix: undefined }, notes: [], plan: undefined }),
+      ...(who.can.drt ? {} : { send_error: x.send_error ? 'Not sent to HubSpot. The Data Research Team can see why.' : null, input: { ...(x.input as object), email: undefined, fix: undefined }, notes: [], plan: undefined }),
     }
   })
   return NextResponse.json({ people, more: who.can.drt && rows.length > size })
@@ -41,6 +41,7 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
 
   if (b.op === 'drop' || b.op === 'restore') {
     if (!list && !review) return bad('The list cannot be changed at this stage.', 409)
+    if (b.op === 'restore' && r.stage === 'delivered') return bad('This person was not in the list the requester approved. Raise a new request for them.', 409)
     let n = 0
     for (const part of parts(ids, 100)) {
       const q = people().update(b.op === 'drop' ? { status: 'dropped' } : { status: list ? 'listed' : 'needs_completion', reasons: list ? [] : ['error'] }).eq('request_id', r.id).in('id', part).is('sent_at', null)

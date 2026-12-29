@@ -1,10 +1,10 @@
 // The database and HubSpot behind the engine. Server only.
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
-import type { LedgerStore } from './ledger'
+import { RateLimited, type LedgerStore } from './ledger'
 import type { EngineDeps, EnrichResult, HubSpotHit, Person } from './engine'
 import { liveProviders, type PersonQuery } from './providers'
-import { linkedinKey, linkedinUrl, nameKey, companyKey, samePersonName, emailOf, domainOf, phoneOf } from './normalize'
+import { linkedinKey, linkedinUrl, nameKey, companyKey, sameCompany, samePersonName, emailOf, domainOf, phoneOf } from './normalize'
 
 const ok = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
 
@@ -68,10 +68,11 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
     filterGroups.push({ filters: [{ propertyName: 'linkedin', operator: 'IN', values: variants }] }, { filters: [{ propertyName: 'hs_linkedin_url', operator: 'IN', values: variants }] })
   }
   if (!filterGroups.length) return null
-  const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts/search', {
+  const res = await searchTurn(() => fetch('https://api.hubapi.com/crm/v3/objects/contacts/search', {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({ limit: 10, filterGroups, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'country', 'city', 'website', 'linkedin', 'hs_linkedin_url', 'phone', 'mobilephone', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum', 'sub_industry_l2'] }),
-  })
+  }))
+  if (res.status === 429) throw new RateLimited('HubSpot')
   if (!res.ok) throw new Error(`HubSpot search failed (${res.status})`)
   const hits = ((await res.json()).results ?? []) as { id: string; properties: Record<string, string | null> }[]
   const hit = hits.find(h => slug && [h.properties.linkedin, h.properties.hs_linkedin_url].some(u => linkedinKey(u) === slug)) ?? hits[0]
@@ -83,6 +84,19 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   return {
     hubspotId: hit.id, doNotContact, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
     person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: linkedinKey(p.linkedin) ? p.linkedin : p.hs_linkedin_url, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
+  }
+}
+
+/** HubSpot allows about 5 searches a second for the whole account, so this process starts at most 4. */
+let nextSearch = 0
+async function searchTurn(run: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const at = Math.max(Date.now(), nextSearch)
+    nextSearch = at + 250
+    if (at > Date.now()) await new Promise(r => setTimeout(r, at - Date.now()))
+    const res = await run()
+    if (res.status !== 429 || attempt === 2) return res
+    nextSearch = Math.max(nextSearch, Date.now() + 1100)
   }
 }
 
@@ -105,7 +119,10 @@ async function saveCompany(c: NonNullable<Person['company']>, source: string, no
   let id: string | null = null
   if (c.id) {   // the same employer as before: stay on its record, and never move its website onto or off another one
     const mine = ok(await table().select('id, domain').eq('id', c.id).maybeSingle())
-    if (mine) { id = mine.id; if (mine.domain || (domain && ok(await table().select('id').eq('domain', domain).maybeSingle()))) domain = null }
+    const other = domain && !mine?.domain ? ok(await table().select('id, name').eq('domain', domain).maybeSingle()) : null
+    // The same employer is held twice, once without its website: use the complete record. This is not a job change.
+    if (mine && other && other.id !== mine.id && (c.siteConfirmed || sameCompany({ name: c.name }, { name: other.name }))) { c.sameEmployer = true; ok(await table().update({ last_used_at: now }).eq('id', other.id)); return other.id }
+    if (mine) { id = mine.id; if (mine.domain || other) domain = null }
   } else if (domain) id = ok(await table().select('id').eq('domain', domain).maybeSingle())?.id ?? null
   else {
     // A name alone does not prove which business it is: link to it, but do not change its details.
@@ -143,7 +160,7 @@ export async function savePerson(p: Person, source: string, again = false): Prom
   const fields = clean({ job_title: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, company_id: companyId, linkedin_key: key, linkedin_url: key ? linkedinUrl(key) : null, apollo_person_id: p.apolloId, hubspot_id: p.hubspotId, enriched_at: p.detailsAt })
   const row = await whichContact(p, key)
   // A new employer replaces the whole job: the old title does not carry over.
-  const moved = !!row?.company_id && !!companyId && companyId !== row.company_id
+  const moved = !!row?.company_id && !!companyId && companyId !== row.company_id && !p.company?.sameEmployer
   if (moved) { fields.job_title = p.jobTitle ?? null; fields.seniority = p.seniority ?? null }
   const w = row
     ? await supabaseAdmin.from('ld_contacts').update({ ...fields, ...(row.first_name && row.last_name ? {} : names), last_used_at: now, updated_at: now }).eq('id', row.id).select('id').single()

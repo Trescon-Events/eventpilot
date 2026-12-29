@@ -12,7 +12,7 @@ import type { RequestRow } from '@/app/lib/smart-data/requests'
 type Data = {
   request: RequestRow; event: string; names: Record<string, string>; counts: Record<string, number>; jobs: { id: string; kind: string; status: string; paused_why: string | null }[]; running: boolean
   companies: { id: string; use: string; name: string; domain: string | null; country: string | null }[]; companyCounts: { at: number; exclude: number; similar: number }; history: { action: string; detail: Record<string, unknown>; created_at: string; staff_id: string | null }[]; files: { id: string; name: string; size: number }[]
-  credits: { provider: string; credits: number }[]; plan: { create: number; update: number; same: number }; blockers: string[]; creditLimit: number; mappingApproved: boolean; actions: Action[]; mayWork: boolean; drt: boolean; lead: boolean; links: Record<string, string>
+  credits: { provider: string; credits: number }[]; plan: { create: number; update: number; same: number }; blockers: string[]; creditLimit: number; mappingApproved: boolean; actions: Action[]; mayWork: boolean; requesterLeft: boolean; drt: boolean; lead: boolean; links: Record<string, string>
 }
 type Person = {
   id: string; status: string; why: string[]; reasons: string[]; notes: string[]; input: Record<string, string>; l2: string[]; plan?: { action: string } | null; sent_at: string | null; send_error: string | null; name: string; jobTitle?: string; country?: string; linkedinUrl?: string
@@ -33,10 +33,10 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-di
 export default function RequestPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params), url = `/api/smart-data/requests/${id}`, lostFiles = useSearchParams().get('files')
   const [d, setD] = useState<Data | null>(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [ask, setAsk] = useState<Action | null>(null), [note, setNote] = useState(''), [version, setVersion] = useState(0)
-  const [team, setTeam] = useState<{ id: string; name: string }[]>([]), [cats, setCats] = useState<string[]>([])
+  const [team, setTeam] = useState<{ id: string; name: string }[]>([]), [owners, setOwners] = useState<{ id: string; name: string }[]>([]), [cats, setCats] = useState<string[]>([])
   useBreadcrumbLabel(id, d ? `${d.request.number}. ${d.request.name}` : undefined)
   const load = useCallback(() => api<Data>(url).then(r => { if (r.error) setErr(r.error); else setD(r) }), [url])
-  useEffect(() => { void load(); void api<{ team: { id: string; name: string }[]; categories: { l2: string }[] }>('/api/smart-data/options').then(r => { if (!r.error) { setTeam(r.team); setCats(r.categories.map(c => c.l2)) } }) }, [load])
+  useEffect(() => { void load(); void api<{ team: { id: string; name: string }[]; requesters: { id: string; name: string }[]; categories: { l2: string }[] }>('/api/smart-data/options').then(r => { if (!r.error) { setTeam(r.team); setOwners(r.requesters); setCats(r.categories.map(c => c.l2)) } }) }, [load])
   // While work is running the page keeps itself up to date. The work goes on without it.
   const live = !!d && (d.jobs.some(j => j.status !== 'paused') || ['enriching', 'delivering'].includes(d.request.stage)) && !d.request.side
   useEffect(() => { if (!live) return; const t = setInterval(() => { void load(); setVersion(v => v + 1) }, 5000); return () => clearInterval(t) }, [live, load])
@@ -53,7 +53,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
   const r = d.request, name = (x?: string | null) => x ? d.names[x] ?? 'Someone who has left' : 'Nobody yet', c = d.counts, paused = d.jobs.find(j => j.status === 'paused'), listOpen = d.mayWork && ['submitted', 'assigned', 'building'].includes(r.stage) && !r.side?.match(/hold|cancel/)
   const lines = summary({ event: r.event_id || r.umbrella_id ? d.event : `no particular event (${r.no_event_reason})`, purpose: r.purpose, brief: r.brief, wanted: r.wanted, neededBy: r.needed_by, wantsPhone: r.wants_phone, people: 0, companies: d.companyCounts })
   const main: Action[] = ['start', 'submit_list', 'approve_list', 'approve_cost', 'approve_phones', 'finish_review', 'approve_final', 'retry_send', 'send_more', 'resume_job', 'resume'], paid = d.credits.filter(x => x.provider === 'apollo' || x.provider === 'lusha'), used = paid.reduce((a, x) => a + Number(x.credits), 0), checks = d.credits.filter(x => !paid.includes(x)).reduce((a, x) => a + Number(x.credits), 0)
-  const press = (a: Action) => ASKS[a] || SURE[a] ? (setAsk(a), setNote('')) : void send({ action: a })
+  const press = (a: Action) => ASKS[a] || SURE[a] ? (setAsk(a), setNote('')) : void send({ action: a, version: r.updated_at })
   const at = r.approvals, signed = ([['list', 'List approved'], ['cost', 'Cost approved'], ['phones', 'Phone numbers approved'], ['review', 'Checked by DRT'], ['final', 'Final approval']] as const).filter(([k]) => at[k])
   return (
     <div>
@@ -65,18 +65,19 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{STAGES.map((s, i) => { const now = STAGES.indexOf(r.stage); return <span key={s} aria-current={i === now ? 'step' : undefined} style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: '1px solid var(--border-light)', fontWeight: i === now ? 700 : 400, opacity: i > now ? 0.5 : 1, background: i === now ? 'var(--purple-light)' : 'none' }}>{i < now ? '✓ ' : ''}{STAGE_LABEL[s]}</span> })}</div>
           {r.side_note && <div style={{ fontSize: 13 }}><b>Note:</b> {r.side_note}</div>}
           {paused && r.side !== 'on_hold' && <div style={{ fontSize: 13, color: 'var(--red)' }}>Paused: {paused.paused_why}. Nothing done so far is lost.</div>}
+          {d.lead && d.requesterLeft && r.side !== 'cancelled' && <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}><span>The requester has left. Choose who approves this request now:</span><select aria-label="New requester" style={field} disabled={busy} value="" onChange={e => { if (e.target.value) void send({ action: 'new_requester', staffId: e.target.value }) }}><option value="">Choose…</option>{owners.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>}
           {live && <div style={small}>Working in the background. You can close this page.</div>}
           {d.blockers.includes('cost') && <div style={{ fontSize: 13 }}>The estimate is over {d.creditLimit.toLocaleString('en-GB')} credits, so the DRT lead must approve the cost.</div>}
           {d.blockers.includes('phones') && <div style={{ fontSize: 13 }}>Apollo credits are nearly used up, so a module admin must approve phone numbers.</div>}
           {r.stage === 'final_approval' && !d.mappingApproved && <div style={{ fontSize: 13 }}>The HubSpot field list has to be approved in Settings before anything can be sent.</div>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {d.actions.filter(a => main.includes(a)).map(a => <Button key={a} disabled={busy} onClick={() => press(a)}>{a === 'submit_list' || a === 'approve_list' ? `${LABEL[a]} (up to ${r.estimate.toLocaleString('en-GB')} credits)` : LABEL[a]}</Button>)}
+            {d.actions.filter(a => main.includes(a)).map(a => <Button key={a} disabled={busy} onClick={() => press(a)}>{a === 'submit_list' || a === 'approve_list' ? `${LABEL[a]} (about ${r.estimate.toLocaleString('en-GB')} credits)` : LABEL[a]}</Button>)}
             {d.actions.filter(a => !main.includes(a) && a !== 'assign').map(a => <Button key={a} variant="ghost" disabled={busy} onClick={() => press(a)}>{LABEL[a]}</Button>)}
             {d.actions.includes('assign') && <select aria-label="Assign to" style={field} disabled={busy} value={r.assignee_id ?? ''} onChange={e => { if (e.target.value) void send({ action: 'assign', assigneeId: e.target.value }) }}><option value="">Assign to…</option>{team.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}
           </div>
           {ask && <div style={{ display: 'grid', gap: 8, borderTop: '1px solid var(--border-light)', paddingTop: 12 }}>
             <b style={{ fontSize: 13 }}>{ASKS[ask] ?? SURE[ask]}</b>{ASKS[ask] && <textarea autoFocus aria-label={ASKS[ask]} style={{ ...field, minHeight: 60 }} value={note} onChange={e => setNote(e.target.value)} />}
-            <div style={{ display: 'flex', gap: 8 }}><Button disabled={busy || (!!ASKS[ask] && !note.trim())} onClick={() => void send({ action: ask, note })}>{LABEL[ask]}</Button><Button variant="ghost" onClick={() => setAsk(null)}>Go back</Button></div>
+            <div style={{ display: 'flex', gap: 8 }}><Button disabled={busy || (!!ASKS[ask] && !note.trim())} onClick={() => void send({ action: ask, note, version: r.updated_at })}>{LABEL[ask]}</Button><Button variant="ghost" onClick={() => setAsk(null)}>Go back</Button></div>
           </div>}
         </div></Card>
 
@@ -86,7 +87,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
           </div></Card>
           <Card padded><div style={{ display: 'grid', gap: 6, fontSize: 13 }}><b>Numbers and cost</b>
             <div>{(c.total ?? 0).toLocaleString('en-GB')} people{Object.entries(STATUS).filter(([k]) => c[k]).map(([k, [l]]) => `, ${c[k].toLocaleString('en-GB')} ${l.toLowerCase()}`).join('')}</div>
-            <div>Estimate: up to {r.estimate.toLocaleString('en-GB')} credits</div><div>Used so far: {used.toLocaleString('en-GB')}{used ? ` (${paid.map(x => `${x.provider === 'apollo' ? 'Apollo' : 'Lusha'} ${Number(x.credits).toLocaleString('en-GB')}`).join(', ')})` : ''}{checks ? `, plus ${checks.toLocaleString('en-GB')} email checks` : ''}</div>
+            <div>Estimate: about {r.estimate.toLocaleString('en-GB')} credits</div><div>Used so far: {used.toLocaleString('en-GB')}{used ? ` (${paid.map(x => `${x.provider === 'apollo' ? 'Apollo' : 'Lusha'} ${Number(x.credits).toLocaleString('en-GB')}`).join(', ')})` : ''}{checks ? `, plus ${checks.toLocaleString('en-GB')} email checks` : ''}</div>
             {(d.plan.create + d.plan.update + d.plan.same > 0) && !c.sent && <div>In HubSpot, sending would create {d.plan.create.toLocaleString('en-GB')}, update {d.plan.update.toLocaleString('en-GB')}, and leave {d.plan.same.toLocaleString('en-GB')} as they are.</div>}
             {c.sent > 0 && <div>{c.sent.toLocaleString('en-GB')} sent to HubSpot.</div>}
             {d.links.ready && <a href={d.links.ready} target="_blank" rel="noreferrer">Open the Ready list in HubSpot</a>}{d.links.risky && <a href={d.links.risky} target="_blank" rel="noreferrer">Open the Risky list in HubSpot (do not bulk send)</a>}

@@ -164,6 +164,33 @@ begin
 end $$;
 revoke all on function ld_queue_people(uuid, uuid[], text[], uuid) from public, anon, authenticated;
 grant execute on function ld_queue_people(uuid, uuid[], text[], uuid) to service_role;
+-- Adds people only while the list is open: a long upload cannot slip people in after someone has approved it.
+create or replace function ld_add_people(p_request uuid, p_rows jsonb, p_staff uuid) returns int language plpgsql as $$
+declare n int;
+begin
+  perform 1 from ld_requests where id = p_request and stage in ('submitted', 'assigned', 'building') and side is distinct from 'cancelled' and side is distinct from 'on_hold' for update;
+  if not found then raise exception 'LIST_CLOSED'; end if;
+  insert into ld_request_people (request_id, key, input, status, added_by)
+    select p_request, r->>'key', r->'input', r->>'status', p_staff from jsonb_array_elements(p_rows) r on conflict (request_id, key) do nothing;
+  get diagnostics n = row_count;
+  update ld_requests set updated_at = clock_timestamp() where id = p_request;
+  return n;
+end $$;
+-- A HubSpot job and its one item together, so an empty job can never look finished. False: one is already waiting or running.
+create or replace function ld_queue_hubspot(p_request uuid, p_kind text, p_staff uuid) returns boolean language plpgsql as $$
+declare v_job uuid;
+begin
+  insert into ld_jobs (kind, request_id, event_id, created_by) select p_kind, id, event_id, p_staff from ld_requests where id = p_request returning id into v_job;
+  insert into ld_job_items (job_id, seq, input) values (v_job, 1, jsonb_build_object('requestId', p_request));
+  return true;
+exception when unique_violation then return false;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['ld_add_people(uuid, jsonb, uuid)', 'ld_queue_hubspot(uuid, text, uuid)'] loop
+    execute format('revoke all on function %s from public, anon, authenticated', t);
+    execute format('grant execute on function %s to service_role', t);
+  end loop;
+end $$;
 -- One HubSpot job of each kind at a time per request.
 create unique index if not exists uq_ld_jobs_request_live on ld_jobs (request_id, kind) where kind <> 'enrich' and status in ('queued', 'running', 'paused');
 insert into storage.buckets (id, name, public, file_size_limit) values ('smart-data-files', 'smart-data-files', false, 26214400) on conflict (id) do nothing;

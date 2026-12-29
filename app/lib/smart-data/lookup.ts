@@ -1,4 +1,5 @@
 // A single lookup: check the daily limit, run the engine, keep the result.
+import { howMany } from './db'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, queryFrom, type EnrichInput, type EnrichResult, type Outcome } from './engine'
 import { linkedinKey } from './normalize'
@@ -8,7 +9,7 @@ import { dayStart, getSettings } from './settings'
 export async function lookupsLeft(staffId: string) {
   const s = await getSettings()
   const since = dayStart()
-  const count = async (phone: boolean) => (await supabaseAdmin.from('ld_lookups').select('id', { count: 'exact', head: true }).eq('staff_id', staffId).eq('wants_phone', phone).gte('created_at', since)).count ?? 0
+  const count = (phone: boolean) => howMany(supabaseAdmin.from('ld_lookups').select('id', { count: 'exact' }).eq('staff_id', staffId).eq('wants_phone', phone).gte('created_at', since).limit(1))
   const [used, phonesUsed] = await Promise.all([count(false), count(true)])
   return { lookups: Math.max(0, s.lookupsPerDay - used), phones: Math.max(0, s.phonesPerDay - phonesUsed) }
 }

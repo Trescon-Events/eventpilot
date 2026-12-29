@@ -9,7 +9,7 @@ import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
 import { checkHubspot, enrichPerson, sendHubspot, undoHubspot } from '@/app/lib/smart-data/request-work'
-import { advance, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
+import { advance, leadId, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
 import { tell } from '@/app/lib/smart-data/request-tell'
 
 const POLL_MS = Number(process.env.DATA_WORKER_POLL_MS ?? 5000)
@@ -19,12 +19,20 @@ const items = () => supabaseAdmin.from('ld_job_items')
 const must = (r: { error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message) }
 
 async function closeIfFinished(jobId: string) {
-  const { count } = await items().select('id', { count: 'exact', head: true }).eq('job_id', jobId).in('status', ['queued', 'running'])
-  if (count !== 0) return
+  const open = await items().select('id').eq('job_id', jobId).in('status', ['queued', 'running']).limit(1)
+  if (open.error || open.data.length) return
   const closed = await supabaseAdmin.from('ld_jobs').update({ status: 'done', finished_at: new Date().toISOString() }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
   must(closed)
   const request = closed.data?.[0]?.request_id
   if (request) await advance(request).catch(e => console.error('[data-worker] advance:', e instanceof Error ? e.message : e))   // the sweep tries again within a minute
+}
+
+/** A worker killed between finishing the last person and closing the job leaves it open; close it here, then move requests on. */
+async function sweep() {
+  const open = await supabaseAdmin.from('ld_jobs').select('id').in('status', ['queued', 'running']).order('created_at').limit(500)
+  must(open)
+  for (const j of open.data ?? []) await closeIfFinished(j.id)
+  await sweepRequests()
 }
 
 const store: QueueStore = {
@@ -45,7 +53,7 @@ const store: QueueStore = {
     const r = await supabaseAdmin.from('ld_jobs').update({ status: 'paused', paused_why: why }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
     must(r)
     const request = r.data?.[0]?.request_id && await loadRequest(r.data[0].request_id)
-    if (request) await tell([request.assignee_id], request, 'Data request paused', `${why}. Press Resume on the request once this is sorted out.`)
+    if (request) await tell([request.assignee_id, await leadId()], request, 'Data request paused', `${why}. Press Resume on the request once this is sorted out.`)
   },
 }
 
@@ -90,7 +98,7 @@ function every(ms: number, name: string, job: () => Promise<unknown>) {
   const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
   go(); setInterval(go, ms).unref()
 }
-if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweepRequests) }
+if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

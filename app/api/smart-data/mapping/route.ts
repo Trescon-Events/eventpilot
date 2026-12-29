@@ -12,7 +12,7 @@ export const GET = (req: NextRequest) => guarded(req, 'lead', async who => {
 })
 export const POST = (req: NextRequest) => guarded(req, 'admin', async who => {
   const b = await req.json().catch(() => ({})) as { action?: string; key?: string; property?: string | null }
-  if (b.action === 'approve') await approveMapping(who.staffId)
+  if (b.action === 'approve') { const e = await approveMapping(who.staffId); if (e) return bad(e) }
   else if (b.action === 'set') { const e = await setMapping(String(b.key), String(b.property ?? '').trim() || null, who.staffId); if (e) return bad(e) }
   else return bad('Unknown action.')
   await audit(null, who.staffId, `mapping_${b.action}`, b)

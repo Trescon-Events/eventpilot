@@ -9,7 +9,7 @@ import { abilitiesOf } from './roles'
 
 const who = (staffId: string, over: Partial<Actor> = {}): Actor => ({ staffId, drt: false, lead: false, admin: false, cover: false, ...over })
 const REQ = who('req'), MEMBER = who('mem', { drt: true }), OTHER = who('oth', { drt: true }), LEAD = who('lead', { drt: true, lead: true }), BACKUP = who('bak', { drt: true, lead: true, cover: true }), ADMIN = who('adm', { drt: true, lead: true, cover: true, admin: true })
-const ctx: Context = { people: 10, ready: 10, unsent: 10, failed: 0, running: false, creditLimit: 5000, phonesNeedAdmin: false, exactList: false, mappingApproved: true }
+const ctx: Context = { people: 10, ready: 10, unsent: 10, failed: 0, running: false, used: 0, written: true, creditLimit: 5000, phonesNeedAdmin: false, exactList: false, mappingApproved: true }
 const start: RequestState = { stage: 'submitted', side: null, approvals: {}, requesterId: 'req', assigneeId: 'mem', estimate: 100, wantsPhone: false }
 const ok = (r: RequestState, a: Action, w: Actor, c: Partial<Context> = {}, note?: string) => { const d = decide(r, a, w, { ...ctx, ...c }, { note }); assert.ok(!('error' in d), 'error' in d ? `${a}: ${d.error}` : ''); return { ...r, stage: d.stage, side: d.side, approvals: d.approvals, effects: d.effects } as RequestState & { effects: Decision['effects'] } }
 const no = (r: RequestState, a: Action, w: Actor, c: Partial<Context> = {}, note?: string) => assert.ok('error' in decide(r, a, w, { ...ctx, ...c }, { note }), `${a} should be refused`)
@@ -80,4 +80,15 @@ test('categories come only from the list, and a guess is marked as one', async (
   const list = [{ l1: 'Banking', l2: 'Banks' }], ask = (confidence: string, categories = ['banks', 'Invented']) => (async () => ({ categories, confidence, why: '' })) as never, page = async () => 'We are a bank'
   assert.deepEqual((await findCategories({ name: 'A', domain: 'a.com' }, list, { page, ask: ask('high') })), { l2: ['Banks'], sure: true, page: 'https://a.com', why: '' })
   assert.equal((await findCategories({ name: 'A', domain: 'a.com' }, list, { page, ask: ask('low') })).sure, false); assert.equal((await findCategories({ name: 'A', domain: null }, list, { page, ask: ask('high') })).sure, false)
+})
+
+test('once the approved credits are used, only the lead can let it go on, and cancelling still leaves a way to undo', () => {
+  const r = { stage: 'enriching', side: null, approvals: {}, requesterId: 'req', assigneeId: 'drt', estimate: 100, wantsPhone: false } as const
+  const c = { people: 0, ready: 1, unsent: 1, failed: 0, running: true, creditLimit: 5000, used: 5000, written: true, phonesNeedAdmin: false, exactList: false, mappingApproved: true }
+  const drt = { staffId: 'drt', drt: true, lead: false, admin: false, cover: false }, lead = { ...drt, staffId: 'lead', lead: true }
+  assert.match((decide(r, 'resume_job', drt, c) as { error: string }).error, /Only the DRT lead/)
+  const go = decide(r, 'resume_job', lead, c); assert.ok(!('error' in go)); assert.equal(go.approvals.cost?.upTo, 10_000)
+  assert.ok(!('error' in decide({ ...r, approvals: go.approvals }, 'resume_job', drt, c)))
+  const off = { ...r, stage: 'delivering', side: 'cancelled' } as const
+  assert.ok(!('error' in decide(off, 'undo', lead, { ...c, running: false }))); assert.ok('error' in decide(off, 'undo', drt, { ...c, running: false })); assert.ok('error' in decide(off, 'undo', lead, { ...c, running: false, written: false }))
 })

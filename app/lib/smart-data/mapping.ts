@@ -30,7 +30,11 @@ export async function setMapping(key: string, property: string | null, staffId: 
   ok(await supabaseAdmin.from('ld_settings').upsert({ key: 'hubspotMapping', value: { ...mapping, [key]: property }, updated_by: staffId, updated_at: new Date().toISOString() }))
   return null
 }
-export async function approveMapping(staffId: string): Promise<void> {
-  const { mapping } = await getMapping()
-  ok(await supabaseAdmin.from('ld_settings').upsert({ key: 'hubspotMappingApproved', value: { by: staffId, at: new Date().toISOString(), list: effective(mapping) }, updated_by: staffId, updated_at: new Date().toISOString() }))
+/* Without these, contacts would arrive unlabelled, or a do-not-call number would arrive looking like any other. */
+const REQUIRED = ['tags', 'emailStatus', 'emailCheckedOn', 'enrichedOn', 'doNotCall']
+export async function approveMapping(staffId: string): Promise<string | null> {
+  const { mapping } = await getMapping(), now = effective(mapping), none = CONTACT_FIELDS.filter(f => REQUIRED.includes(f.key) && !now[`contact.${f.key}`]).map(f => f.label)
+  if (none.length) return `Choose a HubSpot field first for: ${none.join(', ')}.`
+  ok(await supabaseAdmin.from('ld_settings').upsert({ key: 'hubspotMappingApproved', value: { by: staffId, at: new Date().toISOString(), list: now }, updated_by: staffId, updated_at: new Date().toISOString() }))
+  return null
 }

@@ -37,6 +37,12 @@ const wordsOf = (s: string | null | undefined, ...drop: Set<string>[]) => nameKe
 /** One key per company name: "Acme Ltd" and "ACME" are the same question, so they are not paid for twice. */
 export const companyKey = (s: string | null | undefined) => wordsOf(s, LEGAL).join(' ') || nameKey(s)
 
+/** Two names that sameCompany accepts always share one of these. Used to narrow a long list before comparing. */
+export function companyTokens(c: { name?: string | null; domain?: string | null }): string[] {
+  const all = wordsOf(c.name, LEGAL), a = wordsOf(c.name, LEGAL, FILLER), full = nameKey(c.name).split(' ').filter(Boolean)
+  return [...new Set([...all, all.join(''), a.join(''), ...[all, a, full].map(w => w.map(x => x[0]).join('')), c.domain?.split('.')[0].replace(/-/g, '') ?? ''].filter(x => x.length > 1))]
+}
+
 /** Is the company a provider returned the one that was asked for? Compares names, then the website or email domain. */
 export function sameCompany(asked: { name?: string | null; domain?: string | null }, found: { name?: string | null; domain?: string | null }): boolean {
   if (asked.domain && found.domain && (asked.domain === found.domain || found.domain.endsWith(`.${asked.domain}`) || asked.domain.endsWith(`.${found.domain}`))) return true
