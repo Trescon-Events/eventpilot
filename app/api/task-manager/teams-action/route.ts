@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { linkedTaskEdit } from '@/app/lib/smart-data/request-task'
 import { generateResolvedCardResponse, TeamsActionPayload } from '@/app/admin/task-manager/teams-digest'
 
 export const runtime = 'nodejs'
@@ -48,6 +49,8 @@ export async function POST(req: NextRequest) {
 
     // 2. Perform requested mutation
     if (action === 'complete') {
+      const linked = await linkedTaskEdit(taskId, { status: 'Completed' }, null)
+      if (linked && 'error' in linked) return NextResponse.json({ error: linked.error }, { status: 409 })
       const updateErr = await updateTaskSafely({
         status: 'Completed',
         last_overdue_notified_at: null,

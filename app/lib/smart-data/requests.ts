@@ -1,0 +1,284 @@
+// Data requests: storage and side effects around the rules in request-flow.ts. Server only.
+import { supabaseAdmin } from '@/app/lib/supabase'
+import type { Abilities } from './roles'
+import { getAbilities } from './abilities'
+import { allRows, ok, parts } from './db'
+import { readBalances } from './credits'
+import { getSettings } from './settings'
+import { getMapping } from './mapping'
+import { tell } from './request-tell'
+import { createTask, mirrorTask } from './request-task'
+import { queryFrom, type EnrichInput } from './engine'
+import { companyKey, domainOf, emailOf, sameCompany } from './normalize'
+import { decide, estimateCredits, type Action, type Actor, type Approvals, type Context, type RequestState, type Side, type Stage } from './request-flow'
+
+export interface PersonInput extends EnrichInput { jobTitle?: string; country?: string; /** typed by DRT; wins over what was found */ fix?: Record<string, string>; /** the company's categories, chosen by DRT */ fixL2?: string[] }
+export interface Brief { has: string[]; directory?: string; description?: string; l1: string[]; l2: string[]; titles: string[]; seniorities: string[]; countries: string[]; sizes: string[] }
+export interface RequestRow {
+  id: string; number: number; name: string; event_id: string | null; umbrella_id: string | null; no_event_reason: string | null; purpose: string; brief: Brief; wanted: number | null; needed_by: string | null; wants_phone: boolean; notes: string | null
+  stage: Stage; side: Side | null; side_note: string | null; approvals: Approvals; estimate: number; requester_id: string; assignee_id: string | null; task_id: string | null; lists: Record<string, string>; delivered_at: string | null; created_at: string; updated_at: string
+}
+export const PURPOSES = ['delegate', 'speaker', 'sponsor', 'partner', 'other'] as const
+const requests = () => supabaseAdmin.from('ld_requests'), people = () => supabaseAdmin.from('ld_request_people')
+export const LIVE_JOB = ['queued', 'running', 'paused']
+
+export const loadRequest = async (id: string): Promise<RequestRow | null> => /^[0-9a-f-]{36}$/i.test(id) ? ok(await requests().select('*').eq('id', id).maybeSingle()) as RequestRow | null : null
+export const canSee = (r: RequestRow, staffId: string, can: Abilities) => can.drt || r.requester_id === staffId
+export const audit = async (requestId: string | null, staffId: string | null, action: string, detail: unknown = {}, eventId: string | null = null) => { ok(await supabaseAdmin.from('ld_audit').insert({ request_id: requestId, staff_id: staffId, event_id: eventId, action, detail })) }
+export const actor = (staffId: string, can: Abilities): Actor => ({ staffId, drt: can.drt, lead: can.lead, admin: can.admin, cover: can.cover })
+export const stateOf = (r: RequestRow): RequestState => ({ stage: r.stage, side: r.side, approvals: r.approvals, requesterId: r.requester_id, assigneeId: r.assignee_id, estimate: r.estimate, wantsPhone: r.wants_phone })
+export const eventName = async (r: Pick<RequestRow, 'event_id' | 'umbrella_id'>) => (r.event_id ? ok(await supabaseAdmin.from('events').select('name').eq('id', r.event_id).maybeSingle()) : r.umbrella_id ? ok(await supabaseAdmin.from('event_umbrellas').select('name').eq('id', r.umbrella_id).maybeSingle()) : null)?.name as string | undefined ?? 'General'
+
+export type Counts = Record<string, number> & { total: number; sent: number; failed: number }
+export async function countsOf(ids: string[]): Promise<Map<string, Counts>> {
+  const out = new Map<string, Counts>()
+  for (const c of ids.length ? ok(await supabaseAdmin.rpc('ld_request_counts', { p_ids: ids })) as { request_id: string; status: string; n: number; sent: number; failed: number }[] : []) {
+    const m = out.get(c.request_id) ?? { total: 0, sent: 0, failed: 0 }
+    m[c.status] = Number(c.n); m.total += Number(c.n); m.sent += Number(c.sent); m.failed += Number(c.failed)
+    out.set(c.request_id, m)
+  }
+  return out
+}
+
+/* Asked at most every 5 minutes: it is a call to Apollo and Lusha. */
+let phones: { at: number; low: boolean } | null = null
+async function phonesNeedAdmin(): Promise<boolean> {
+  if (!phones || Date.now() - phones.at > 300_000) {
+    const [b, s] = await Promise.all([readBalances(), getSettings()])
+    phones = { at: Date.now(), low: !!b.apollo && (b.apollo.used / b.apollo.total) * 100 >= s.apolloAlertSecond }
+  }
+  return phones.low
+}
+
+export async function contextOf(r: RequestRow): Promise<Context & { counts: Counts; jobs: { id: string; kind: string; status: string; paused_why: string | null }[] }> {
+  const [counts, jobs, settings, map, others, low] = await Promise.all([
+    countsOf([r.id]),
+    supabaseAdmin.from('ld_jobs').select('id, kind, status, paused_why').eq('request_id', r.id).in('status', LIVE_JOB).order('created_at'),
+    getSettings(), getMapping(),
+    people().select('id', { count: 'exact', head: true }).eq('request_id', r.id).neq('added_by', r.requester_id),
+    r.wants_phone ? phonesNeedAdmin() : false,
+  ])
+  const c = counts.get(r.id) ?? { total: 0, sent: 0, failed: 0 }, live = ok(jobs) ?? []
+  if (others.error) throw new Error(others.error.message)
+  return {
+    counts: c, jobs: live, people: c.listed ?? 0, ready: c.ready ?? 0, unsent: (c.ready ?? 0) - c.sent, failed: c.failed, running: live.length > 0,
+    creditLimit: settings.requestCreditLimit, phonesNeedAdmin: low, exactList: c.total > 0 && others.count === 0, mappingApproved: !!map.approved,
+  }
+}
+
+/** Who gets new requests: the backup manager when the lead is away, otherwise the DRT lead. */
+export async function leadId(): Promise<string | null> {
+  const [s, leads] = await Promise.all([getSettings(), supabaseAdmin.from('ld_roles').select('staff_id, staff:staff_members!ld_roles_staff_id_fkey(is_active)').eq('role', 'drt_lead').order('added_at')])
+  const lead = (ok(leads) as unknown as { staff_id: string; staff: { is_active: boolean } | null }[] ?? []).find(l => l.staff?.is_active)?.staff_id ?? null
+  return (s.leadAway && s.backupManagerId) || lead || s.backupManagerId
+}
+
+/** One key per person in a request, so the same person listed twice is one row. Null when there is too little to look for. */
+export function personKey(p: PersonInput): string | null {
+  const q = queryFrom(p)
+  if (!('error' in q)) return q.key
+  const link = p.linkedinUrl?.trim(), named = queryFrom({ ...p, linkedinUrl: undefined })
+  return link && /linkedin\.com\/(in|sales)\//i.test(link) ? `raw:${link}` : 'error' in named ? null : named.key
+}
+const text = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max)
+export const MAX_PEOPLE = 10_000
+
+export async function addPeople(r: RequestRow, rows: PersonInput[], staffId: string): Promise<{ added: number; repeated: number; excluded: number; unusable: number }> {
+  const out = { added: 0, repeated: 0, excluded: 0, unusable: 0 }, seen = new Map<string, Record<string, unknown>>()
+  const skip = await exclusions(r.id)
+  for (const row of rows) {
+    const p: PersonInput = Object.fromEntries((['linkedinUrl', 'firstName', 'lastName', 'company', 'domain', 'email', 'jobTitle', 'country'] as const).map(k => [k, text(row[k], 500)]).filter(([, v]) => v))
+    if (p.email) { const e = emailOf(p.email); if (e) p.email = e; else delete p.email }
+    const key = personKey(p)
+    if (!key) { out.unusable++; continue }
+    if (seen.has(key)) { out.repeated++; continue }
+    const no = skip(p)
+    if (no) out.excluded++
+    seen.set(key, { request_id: r.id, key, input: p, added_by: staffId, status: no ? 'excluded' : 'listed', reasons: [] })
+  }
+  for (const part of parts([...seen.values()], 500)) out.added += (ok(await people().upsert(part, { onConflict: 'request_id,key', ignoreDuplicates: true }).select('id')) ?? []).length
+  out.repeated += seen.size - out.added
+  out.added -= Math.min(out.added, out.excluded)
+  await refreshEstimate(r)
+  return out
+}
+
+/** The "Exclude" lists of this request: by website, by name. */
+export async function exclusions(requestId: string): Promise<(p: { company?: string | null; domain?: string | null; email?: string | null }) => boolean> {
+  const list = await allRows<{ name: string; domain: string | null }>((a, b) => supabaseAdmin.from('ld_request_companies').select('name, domain').eq('request_id', requestId).eq('use', 'exclude').order('id').range(a, b))
+  const domains = new Set(list.map(c => c.domain).filter(Boolean)), names = new Set(list.map(c => companyKey(c.name)))
+  return p => {
+    if (!list.length) return false
+    const d = domainOf(p.domain), mail = p.email?.split('@')[1]
+    return (!!d && domains.has(d)) || (!!mail && domains.has(mail)) || (!!p.company && (names.has(companyKey(p.company)) || list.some(c => sameCompany(c, { name: p.company, domain: d }))))
+  }
+}
+
+export async function addCompanies(r: RequestRow, use: string, rows: { name?: string; domain?: string; country?: string }[], staffId: string): Promise<{ added: number; repeated: number; unusable: number }> {
+  if (!['at', 'exclude', 'similar'].includes(use)) throw new Error('Say what this list is for.')
+  const seen = new Map<string, Record<string, unknown>>(); let unusable = 0, repeated = 0
+  for (const c of rows) {
+    const domain = domainOf(c.domain) ?? domainOf(c.name), name = text(c.name) || domain
+    if (!name) { unusable++; continue }
+    const key = domain ?? companyKey(name)
+    if (seen.has(key)) repeated++; else seen.set(key, { request_id: r.id, use, key, name, domain, country: text(c.country, 80) || null, added_by: staffId })
+  }
+  let added = 0
+  for (const part of parts([...seen.values()], 500)) added += (ok(await supabaseAdmin.from('ld_request_companies').upsert(part, { onConflict: 'request_id,use,key', ignoreDuplicates: true }).select('id')) ?? []).length
+  if (use === 'exclude') await applyExclusions(r)
+  return { added, repeated: repeated + seen.size - added, unusable }
+}
+async function applyExclusions(r: RequestRow) {
+  const skip = await exclusions(r.id), rows = await allRows<{ id: string; input: PersonInput }>((a, b) => people().select('id, input').eq('request_id', r.id).eq('status', 'listed').order('seq').range(a, b))
+  for (const ids of parts(rows.filter(p => skip(p.input)).map(p => p.id), 100)) ok(await people().update({ status: 'excluded' }).in('id', ids))
+  await refreshEstimate(r)
+}
+
+/** The most this may cost: people we already hold with a fresh, usable email cost nothing. */
+export async function refreshEstimate(r: RequestRow): Promise<number> {
+  let n = 0, held = 0
+  for (let from = 0; ; from += 150) {
+    const rows = ok(await people().select('key').eq('request_id', r.id).eq('status', 'listed').order('seq').range(from, from + 149)) as { key: string }[]
+    n += rows.length
+    const keys = rows.filter(p => p.key.startsWith('li:')).map(p => p.key.slice(3)), since = new Date(Date.now() - 90 * 864e5).toISOString()
+    if (keys.length) {
+      const c = ok(await supabaseAdmin.from('ld_contacts').select('id, emails:ld_emails!inner(id)').in('linkedin_key', keys).gte('enriched_at', since).in('emails.status', ['good', 'risky']).eq('emails.former', false).gte('emails.checked_at', since))
+      held += c?.length ?? 0
+    }
+    if (rows.length < 150) break
+  }
+  const estimate = estimateCredits(n - held, false) + (r.wants_phone ? n * 6 : 0)
+  ok(await requests().update({ estimate }).eq('id', r.id))
+  r.estimate = estimate
+  return estimate
+}
+
+export async function createRequest(staffId: string, b: Record<string, unknown>): Promise<{ id: string } | { error: string }> {
+  const name = text(b.name, 120), purpose = text(b.purpose), eventId = text(b.eventId) || null, umbrellaId = text(b.umbrellaId) || null, reason = text(b.noEventReason, 300) || null
+  if (!name) return { error: 'Give the request a name.' }
+  if (!(PURPOSES as readonly string[]).includes(purpose)) return { error: 'Choose what the data is for.' }
+  if ([eventId, umbrellaId, reason].filter(Boolean).length !== 1) return { error: 'Choose one event or umbrella, or say why there is no event.' }
+  if (eventId && !ok(await supabaseAdmin.from('events').select('id').eq('id', eventId).maybeSingle())) return { error: 'That event was not found.' }
+  if (umbrellaId && !ok(await supabaseAdmin.from('event_umbrellas').select('id').eq('id', umbrellaId).maybeSingle())) return { error: 'That umbrella event was not found.' }
+  const neededBy = text(b.neededBy) || null, wanted = b.wanted ? Number(b.wanted) : null
+  if (neededBy && !/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) return { error: 'The date is not valid.' }
+  if (wanted !== null && (!Number.isInteger(wanted) || wanted < 1 || wanted > 100_000)) return { error: 'Give the number of contacts as a whole number.' }
+  const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(x => text(x, 120)).filter(Boolean))].slice(0, 100), f = (b.brief ?? {}) as Record<string, unknown>
+  const directory = text(f.directory, 500)
+  if (directory && !/^https?:\/\//i.test(directory)) return { error: 'The directory link must start with http.' }
+  const brief: Brief = { has: list(f.has), directory, description: text(f.description, 3000), l1: [], l2: list(f.l2), titles: list(f.titles), seniorities: list(f.seniorities), countries: list(f.countries), sizes: list(f.sizes) }
+  const cats = (ok(await supabaseAdmin.from('ld_categories').select('l1, l2').eq('active', true)) ?? []) as { l1: string; l2: string }[], asked = list(f.l1)
+  brief.l2 = brief.l2.filter(x => cats.some(c => c.l2 === x))
+  brief.l1 = [...new Set([...asked.filter(x => cats.some(c => c.l1 === x)), ...cats.filter(c => brief.l2.includes(c.l2)).map(c => c.l1)])]
+  const row = ok(await requests().insert({ name, purpose, event_id: eventId, umbrella_id: umbrellaId, no_event_reason: reason, needed_by: neededBy, wanted, wants_phone: b.wantsPhone === true, notes: text(b.notes, 3000) || null, brief, requester_id: staffId }).select('*').single()) as RequestRow
+  const people = Array.isArray(b.people) ? b.people as PersonInput[] : [], companies = Array.isArray(b.companies) ? b.companies as { use: string; rows: { name?: string }[] }[] : []
+  for (const c of companies) await addCompanies(row, c.use, c.rows, staffId)
+  if (people.length) await addPeople(row, people, staffId)
+  await audit(row.id, staffId, 'submitted', { people: people.length }, row.event_id)
+  const lead = await leadId()
+  await createTask(row, lead)
+  await tell([lead], row, 'New data request', `${name} is waiting to be assigned.`)
+  return { id: row.id }
+}
+
+const MESSAGE: Partial<Record<Action, [string, string]>> = {
+  submit_list: ['List ready for your approval', 'Check the companies, the number of people and the estimated cost, then approve it or send it back.'],
+  send_back: ['Data request sent back', 'The requester asked for changes.'],
+  finish_without: ['Data delivered', 'The contacts are in HubSpot. Some could not be sent; they are shown on the request.'],
+  cancel: ['Data request cancelled', 'No more work is needed on it.'],
+}
+
+export async function act(r: RequestRow, action: Action, staffId: string, can: Abilities, opts: { note?: string; assigneeId?: string } = {}): Promise<{ ok: true } | { error: string }> {
+  const ctx = await contextOf(r), d = decide(stateOf(r), action, actor(staffId, can), ctx, { note: opts.note })
+  if ('error' in d) return d
+  let assignee = r.assignee_id
+  if (action === 'assign') {
+    const bad = await notDrt(opts.assigneeId)
+    if (bad) return { error: bad }
+    assignee = opts.assigneeId!
+  }
+  if (action === 'start' && !assignee) assignee = staffId
+  // Only from the exact state this decision was made on: two people pressing at once cannot both win.
+  let q = requests().update({ stage: d.stage, side: d.side, side_note: action === 'assign' || action === 'resume_job' ? r.side_note : d.note, approvals: d.approvals, assignee_id: assignee, ...(d.stage === 'delivered' && r.stage !== 'delivered' ? { delivered_at: new Date().toISOString() } : {}), updated_at: new Date().toISOString() }).eq('id', r.id).eq('updated_at', r.updated_at)
+  q = r.side ? q.eq('side', r.side) : q.is('side', null)
+  const next = (ok(await q.select('*')) as RequestRow[])[0]
+  if (!next) return { error: 'Someone else changed this request a moment ago. Look at it again.' }
+  await audit(r.id, staffId, action, { ...(opts.note ? { note: opts.note } : {}), ...(action === 'assign' ? { to: assignee } : {}), ...(d.approvals.list?.for || d.approvals.final?.for ? { for: r.requester_id } : {}) }, r.event_id)
+
+  const jobs = (from: string[], patch: Record<string, unknown>) => supabaseAdmin.from('ld_jobs').update(patch).eq('request_id', r.id).in('status', from).then(ok)
+  for (const e of d.effects) {
+    if (e === 'enrich') ok(await supabaseAdmin.rpc('ld_queue_people', { p_request: r.id, p_ids: null, p_from: ['listed'], p_staff: staffId }))
+    else if (e === 'check_hubspot') await hubspotJob(next, 'hubspot_check', staffId)
+    else if (e === 'send') { ok(await people().update({ send_error: null }).eq('request_id', r.id).not('send_error', 'is', null)); await hubspotJob(next, 'hubspot_send', staffId) }
+    else if (e === 'undo') await hubspotJob(next, 'hubspot_undo', staffId)
+    else if (e === 'pause_jobs') await jobs(['queued', 'running'], { status: 'paused', paused_why: 'On hold' })
+    else if (e === 'resume_job') await jobs(['paused'], { status: 'queued', paused_why: null })
+    else if (e === 'cancel_jobs') await jobs(LIVE_JOB, { status: 'cancelled', finished_at: new Date().toISOString() })
+  }
+  await mirrorTask(next)
+  const [title, body] = MESSAGE[action] ?? ['', ''], say = `${body}${opts.note ? ` "${opts.note}"` : ''}`, others = (ids: (string | null)[]) => ids.filter(x => x !== staffId)
+  if (d.effects.includes('tell_requester')) await tell(others([r.requester_id]), next, title, say)
+  if (d.effects.includes('tell_worker')) await tell(others([next.assignee_id ?? await leadId()]), next, title, say)
+  if (d.effects.includes('tell_lead')) await tell(others([await leadId()]), next, 'Cost needs your approval', `This request may use about ${next.estimate.toLocaleString('en-GB')} credits, over the limit of ${ctx.creditLimit.toLocaleString('en-GB')}.`)
+  if (d.effects.includes('tell_admin')) await tell(others(((ok(await supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin')) ?? []) as { staff_id: string }[]).map(x => x.staff_id)), next, 'Phone numbers need your approval', 'Apollo credits are nearly used up, and this request asks for phone numbers.')
+  if (action === 'assign') await tell(others([assignee]), next, 'Data request assigned to you', `Needed ${next.needed_by ? `by ${next.needed_by}` : 'with no date given'}.`)
+  return { ok: true }
+}
+
+export async function notDrt(staffId: unknown): Promise<string | null> {
+  if (typeof staffId !== 'string' || !/^[0-9a-f-]{36}$/i.test(staffId)) return 'Choose a DRT member.'
+  return (await getAbilities({ sid: staffId }))?.drt ? null : 'Data requests can only be given to someone in the Data Research Team.'
+}
+
+export async function hubspotJob(r: RequestRow, kind: 'hubspot_check' | 'hubspot_send' | 'hubspot_undo', staffId: string | null): Promise<void> {
+  const j = await supabaseAdmin.from('ld_jobs').insert({ kind, request_id: r.id, event_id: r.event_id, created_by: staffId }).select('id').single()
+  if (j.error?.code === '23505') return   // one is already waiting or running
+  ok(await supabaseAdmin.from('ld_job_items').insert({ job_id: ok(j)!.id, seq: 1, input: { requestId: r.id } }))
+}
+
+/** Moves a request on when its background work has finished. Safe to call any number of times: it only looks at what is there. */
+export async function advance(requestId: string): Promise<void> {
+  const r = await loadRequest(requestId)
+  if (!r || r.side === 'cancelled' || r.side === 'on_hold') return
+  const jobs = (ok(await supabaseAdmin.from('ld_jobs').select('id, kind, status').eq('request_id', r.id).order('created_at', { ascending: false }).limit(50)) ?? []) as { id: string; kind: string; status: string }[]
+  if (jobs.some(j => LIVE_JOB.includes(j.status))) return
+  const move = async (to: Partial<RequestRow>) => (ok(await requests().update({ ...to, updated_at: new Date().toISOString() }).eq('id', r.id).eq('updated_at', r.updated_at).select('*')) as RequestRow[])[0] ?? null
+  const failed = async (j?: { id: string }) => !!j && ((await supabaseAdmin.from('ld_job_items').select('id', { count: 'exact', head: true }).eq('job_id', j.id).eq('status', 'failed')).count ?? 0) > 0
+  const last = jobs[0]
+
+  if (r.stage === 'enriching') {
+    // Anyone still waiting (a crash between two steps) is queued now.
+    if (ok(await supabaseAdmin.rpc('ld_queue_people', { p_request: r.id, p_ids: null, p_from: ['listed'], p_staff: null })) as number) return
+    if (last?.kind === 'enrich') return hubspotJob(r, 'hubspot_check', null)
+    const n = await move({ stage: 'drt_review', side_note: await failed(last) ? 'HubSpot could not be checked. It is checked again before final approval.' : null })
+    if (n) { await audit(r.id, null, 'enriched', {}, r.event_id); await mirrorTask(n); const c = (await countsOf([r.id])).get(r.id); await tell([r.assignee_id], n, 'Data request ready for DRT review', `${c?.ready ?? 0} ready, ${c?.needs_completion ?? 0} need a look.`) }
+  } else if (r.stage === 'drt_review' && r.approvals.review) {
+    if (last?.kind !== 'hubspot_check') return hubspotJob(r, 'hubspot_check', null)
+    if (await failed(last)) { const n = await move({ approvals: { ...r.approvals, review: undefined }, side_note: 'HubSpot could not be checked, so this was not sent for approval. Try again.' }); if (n) await tell([r.assignee_id], n, 'HubSpot check failed', 'The request was not sent for final approval. Open it and try again.'); return }
+    if (!(await countsOf([r.id])).get(r.id)?.ready) { await move({ approvals: { ...r.approvals, review: undefined }, side_note: 'After the HubSpot check, nobody is left to send. The reasons are shown next to each person.' }); return }
+    const n = await move({ stage: 'final_approval', side: null, side_note: null })
+    if (n) { await audit(r.id, null, 'checked', {}, r.event_id); await mirrorTask(n); await tell([r.requester_id], n, 'Data ready for your final approval', 'Check the totals and the sample, then approve it to send the contacts to HubSpot.') }
+  } else if (r.stage === 'delivering') {
+    if (last?.kind !== 'hubspot_send') return last?.kind === 'hubspot_undo' ? undefined : hubspotJob(r, 'hubspot_send', null)
+    const c = (await countsOf([r.id])).get(r.id), left = (c?.ready ?? 0) - (c?.sent ?? 0)
+    if (left > 0 || await failed(last)) {
+      if (r.side_note) return
+      const n = await move({ side_note: `${left} contact${left === 1 ? '' : 's'} could not be sent. The reason is shown next to each one.` })
+      if (n) await tell([r.assignee_id], n, 'Some contacts could not be sent', `${left} of ${c?.ready ?? 0} were not sent to HubSpot.`)
+      return
+    }
+    const n = await move({ stage: 'delivered', side_note: null, delivered_at: new Date().toISOString() })
+    if (n) { await audit(r.id, null, 'delivered', { sent: c?.sent }, r.event_id); await mirrorTask(n); await tell([r.requester_id, r.assignee_id], n, 'Data delivered', `${c?.sent ?? 0} contacts are in HubSpot. The links to the lists are on the request.`) }
+  }
+}
+
+/** Once a minute: picks up requests whose last step was cut short, and tries unfinished email checks again (up to 3 times, a day apart). */
+export async function sweepRequests(): Promise<void> {
+  const open = (ok(await requests().select('id, stage').in('stage', ['enriching', 'drt_review', 'delivering', 'delivered']).is('side', null).order('updated_at', { ascending: false }).limit(300)) ?? []) as { id: string; stage: Stage }[]
+  for (const r of open) if (r.stage !== 'delivered') await advance(r.id)
+  const waiting = open.filter(r => r.stage === 'drt_review' || r.stage === 'delivered').map(r => r.id)
+  for (const ids of parts(waiting, 100)) {
+    const due = (ok(await people().select('id, request_id').in('request_id', ids).eq('status', 'needs_completion').contains('reasons', ['email_unknown']).lt('email_tries', 4).lt('tried_at', new Date(Date.now() - 25 * 3600_000).toISOString()).limit(1000)) ?? []) as { id: string; request_id: string }[]
+    for (const id of new Set(due.map(p => p.request_id))) ok(await supabaseAdmin.rpc('ld_queue_people', { p_request: id, p_ids: due.filter(p => p.request_id === id).map(p => p.id), p_from: ['needs_completion'], p_staff: null }))
+  }
+}

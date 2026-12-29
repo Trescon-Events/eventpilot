@@ -28,6 +28,10 @@ export async function GET(req: NextRequest) {
     }
     return [...m.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.credits - a.credits)
   }
+  const spent = await supabaseAdmin.rpc('ld_usage_requests', { p_since: since }).order('credits', { ascending: false }).limit(200)
+  if (spent.error) return NextResponse.json({ error: spent.error.message }, { status: 500 })
+  const asked = await supabaseAdmin.from('ld_requests').select('id, number, name').in('id', spent.data.map((x: { request_id: string }) => x.request_id))
+  const requestName = new Map((asked.data ?? []).map(x => [x.id, `${x.number}. ${x.name}`]))
   const ids = [...new Set(rows.map(r => r.staff_id).filter((x): x is string => !!x))]
   const eventIds = [...new Set(rows.map(r => r.event_id).filter((x): x is string => !!x))]
   const [{ data: staff }, { data: events }] = await Promise.all([
@@ -37,6 +41,7 @@ export async function GET(req: NextRequest) {
   const nameOf = new Map([...(staff ?? []), ...(events ?? [])].map(x => [x.id, x.name as string]))
   return NextResponse.json({
     days, balances: await balances,
+    byRequest: (spent.data as { request_id: string; calls: number; credits: number; estimated: number }[]).map(x => ({ name: requestName.get(x.request_id) ?? 'Deleted request', calls: Number(x.calls), credits: Number(x.credits), estimated: Number(x.estimated) })),
     byProvider: sum(r => `${r.provider} · ${r.operation}`),
     byPerson: sum(r => r.staff_id && (nameOf.get(r.staff_id) ?? 'Unknown')),
     byEvent: sum(r => r.event_id && (nameOf.get(r.event_id) ?? 'Unknown')),

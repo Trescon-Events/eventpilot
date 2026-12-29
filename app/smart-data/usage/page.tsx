@@ -5,7 +5,7 @@ import PageHeader from '@/app/components/PageHeader'
 
 type Line = { name: string; credits: number; calls: number; estimated: number }
 type Balance = { left: number; total: number } | null
-type Data = { balances: { apollo: Balance; lusha: Balance }; days: number; byProvider: Line[]; byPerson: Line[]; byEvent: Line[]; uncertain: number }
+type Data = { balances: { apollo: Balance; lusha: Balance }; days: number; byProvider: Line[]; byPerson: Line[]; byEvent: Line[]; byRequest: Line[]; uncertain: number }
 
 export default function UsagePage() {
   const [days, setDays] = useState(30)
@@ -25,7 +25,7 @@ export default function UsagePage() {
   )
   return (
     <div>
-      <PageHeader eyebrow="Smart Data" title="Usage and cost" description="Credits by provider, person and event. Estimated figures are those the provider does not report on each call." actions={
+      <PageHeader eyebrow="Smart Data" title="Usage and cost" description="Credits by provider, person, event and request. Estimated figures are those the provider does not report on each call." actions={
         <select value={days} onChange={e => setDays(Number(e.target.value))}><option value={7}>7 days</option><option value={30}>30 days</option><option value={90}>90 days</option></select>
       } />
       <div style={{ padding: 24, maxWidth: 820, display: 'grid', gap: 14 }}>
@@ -37,7 +37,7 @@ export default function UsagePage() {
             <b style={{ fontSize: 13 }}>Left with the providers now</b>
             {(['apollo', 'lusha'] as const).map(p => <div key={p} style={{ fontSize: 13, paddingTop: 6 }}>{p === 'apollo' ? 'Apollo' : 'Lusha'}: {d.balances[p] ? `${d.balances[p].left.toLocaleString('en-GB')} of ${d.balances[p].total.toLocaleString('en-GB')} credits` : 'could not be read'}</div>)}
           </Card>
-          {table('By provider', d.byProvider)}{table('By person', d.byPerson)}{table('By event', d.byEvent)}
+          {table('By provider', d.byProvider)}{table('By person', d.byPerson)}{table('By event', d.byEvent)}{table('By request', d.byRequest)}
         </>}
       </div>
     </div>

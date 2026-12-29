@@ -5,7 +5,7 @@ export const REUSE_DAYS = 90
 const PENDING_GRACE_MS = 10 * 60_000
 
 export interface LedgerRow { id: string; status: 'pending' | 'ok' | 'failed' | 'uncertain'; response: unknown; createdAt: string; ref?: string | null }
-export interface LedgerMeta { provider: string; operation: string; callKey: string; staffId?: string | null; eventId?: string | null; contactId?: string | null; jobId?: string | null }
+export interface LedgerMeta { provider: string; operation: string; callKey: string; staffId?: string | null; eventId?: string | null; contactId?: string | null; jobId?: string | null; requestId?: string | null }
 export interface LedgerStore {
   /** The one row that blocks a new call for this key, if any. */
   live(callKey: string): Promise<LedgerRow | null>

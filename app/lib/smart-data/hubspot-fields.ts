@@ -87,3 +87,4 @@ export function changesFor(object: 'contact' | 'company', values: Values, checke
   }
   return out
 }
+export const HUBSPOT_PORTAL = process.env.HUBSPOT_PORTAL_ID || '2953901'

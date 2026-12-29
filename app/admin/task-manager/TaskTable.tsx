@@ -382,7 +382,7 @@ function TaskRow({
         </PillSelect>
       </td>
       <td style={{ padding: '11px 12px' }} onClick={e => e.stopPropagation()}>
-        <PillSelect pillColor={STATUS_COLOR[t.status]} value={t.status} onChange={e => onStatusChange(t.id, e.target.value as TaskStatus)}>
+        <PillSelect pillColor={STATUS_COLOR[t.status]} value={t.status} disabled={!!t.data_request_id} title={t.data_request_id ? 'The status comes from the data request' : undefined} onChange={e => onStatusChange(t.id, e.target.value as TaskStatus)}>
           {STATUSES.map(s => <option key={s} value={s}>{s.replace('-', ' ')}</option>)}
         </PillSelect>
       </td>

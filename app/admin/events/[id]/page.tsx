@@ -256,6 +256,10 @@ export default function EventWorkspacePage({ params }: { params: Promise<{ id: s
     }).catch(() => {})
   }, [eventId])
 
+  // Smart Data has its own roles, so its link is shown when its own list opens for this person.
+  const [dataRequests, setDataRequests] = useState(false)
+  useEffect(() => { fetch(`/api/smart-data/requests?event=${eventId}`).then(r => setDataRequests(r.ok)).catch(() => {}) }, [eventId])
+
   // Event editing
   const [editing,        setEditing]        = useState(false)
   const [editForm,       setEditForm]       = useState({
@@ -734,7 +738,10 @@ export default function EventWorkspacePage({ params }: { params: Promise<{ id: s
     FEATURE_REGISTRY.filter(f => storedFeatures[f.key] ?? f.defaultForNewEvent({ country: event.country })).map(f => f.key)
   )
 
-  const moduleCards = visibleCards(MODULE_CARDS(eventId), toolKeys, enabledFeatures)
+  const moduleCards = [
+    ...visibleCards(MODULE_CARDS(eventId), toolKeys, enabledFeatures),
+    ...(dataRequests ? [{ toolKey: 'smart-data', label: 'Data requests', description: 'Contacts for this event from the Data Research Team.', href: `/smart-data/requests?event=${eventId}` }] : []),
+  ]
   const settingsCards = visibleCards(SETTINGS_CARDS(eventId), toolKeys, enabledFeatures)
 
   return (

@@ -27,6 +27,8 @@ export interface Providers {
   lushaPhone(q: PersonQuery): Promise<Paid<FoundPhone[]>>
   millionVerifier(email: string): Promise<Paid<MvResult>>
   zeroBounce(email: string): Promise<Paid<ZbResult>>
+  /** Companies by name, with their website. Charged 1 credit when checked on 29 December. */
+  apolloCompany(name: string): Promise<Paid<{ name: string; website: string }[]>>
 }
 
 type Fetch = typeof fetch
@@ -88,6 +90,11 @@ export function liveProviders(env: Record<string, string | undefined> = process.
           phones: apolloPhones(((p.contact?.phone_numbers ?? []) as Json[]).filter(n => (n.status_cd ?? n.status) === 'valid_number')),
         },
       }
+    },
+    async apolloCompany(name) {
+      const b = await json('Apollo', 'https://api.apollo.io/api/v1/mixed_companies/search', { method: 'POST', headers: { 'x-api-key': key('APOLLO_API_KEY', 'Apollo'), 'Content-Type': 'application/json' }, body: JSON.stringify({ q_organization_name: name, per_page: 5, page: 1 }) })
+      const all = [...(b.accounts ?? []), ...(b.organizations ?? [])] as Json[]
+      return { credits: 1, estimated: true, value: all.map(o => ({ name: String(o.name ?? ''), website: domainOf(o.primary_domain ?? o.website_url ?? o.domain) ?? '' })).filter(o => o.website) }
     },
     async apolloPhoneStart(q) {
       const p = apolloParams(q)

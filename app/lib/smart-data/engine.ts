@@ -1,7 +1,7 @@
 // The one enrichment engine (PRD 4.1), used by Lookup and by background jobs. It takes its storage and providers as arguments,
 // so the order of work and the money rules can be tested without a database or a paid call.
 import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, RateLimited, Uncertain, Waiting, type LedgerMeta, type LedgerStore, type Paid } from './ledger'
-import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, sameCompany, samePersonName, companyKey, nameKey, domainOf, emailOf } from './normalize'
+import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, isEncodedLinkedin, sameCompany, samePersonName, companyKey, nameKey, domainOf, emailOf } from './normalize'
 import { mvSettles, verdict, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
 import type { FoundPerson, FoundPhone, PersonQuery, Providers } from './providers'
 
@@ -17,7 +17,7 @@ export interface Person {
   /** Held or offered addresses that turned out to bounce, so the record can say so. */
   badEmails?: string[]
 }
-export interface HubSpotHit { hubspotId: string; person: FoundPerson; phones: string[]; doNotContact: string | null }
+export interface HubSpotHit { hubspotId: string; person: FoundPerson; phones: string[]; doNotContact: string | null; /** sub-sectors already on the contact */ l2?: string[] }
 export interface EngineDeps {
   providers: Providers
   ledger: LedgerStore
@@ -30,10 +30,10 @@ export interface EngineDeps {
   /** Pauses while someone else is buying the same detail, to share their answer. */
   busyWaits?: number[]
 }
-export interface EnrichInput { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string }
-export interface EnrichOptions { wantsPhone?: boolean; staffId?: string | null; eventId?: string | null; jobId?: string | null }
+export interface EnrichInput { linkedinUrl?: string; firstName?: string; lastName?: string; company?: string; domain?: string; /** an address that came with the list. It is checked before any is bought. */ email?: string }
+export interface EnrichOptions { wantsPhone?: boolean; staffId?: string | null; eventId?: string | null; jobId?: string | null; requestId?: string | null }
 export type Outcome = 'found' | 'partly_found' | 'not_found'
-export interface EnrichResult { outcome: Outcome; person: Person; credits: number; fromRecords: boolean; notes: string[]; blocked?: string | null; phonePending?: boolean }
+export interface EnrichResult { outcome: Outcome; person: Person; credits: number; fromRecords: boolean; notes: string[]; blocked?: string | null; phonePending?: boolean; hubspotL2?: string[] }
 
 export function outcomeOf(p: Person, wantsPhone = false): Outcome {
   const usable = p.email && (p.email.status === 'good' || p.email.status === 'risky')
@@ -44,16 +44,18 @@ export function outcomeOf(p: Person, wantsPhone = false): Outcome {
 }
 
 export function queryFrom(input: EnrichInput): { query: PersonQuery; key: string } | { error: string } {
+  const email = emailOf(input.email)
   if (input.linkedinUrl?.trim()) {
     if (isSalesNavigator(input.linkedinUrl)) return { error: 'That is a Sales Navigator link. Paste the normal profile link (linkedin.com/in/…).' }
     if (isBrokenLinkedin(input.linkedinUrl)) return { error: 'This LinkedIn link has lost its capital letters, so it no longer opens. Copy the link again from the profile.' }
     const k = linkedinKey(input.linkedinUrl)
     if (!k) return { error: 'That is not a LinkedIn profile link (linkedin.com/in/…).' }
-    return { query: { linkedinUrl: linkedinUrl(k) }, key: `li:${k}` }
+    return { query: { linkedinUrl: linkedinUrl(k), ...(email ? { email } : {}) }, key: `li:${k}` }
   }
   const first = input.firstName?.trim(), last = input.lastName?.trim(), company = input.company?.trim(), domain = domainOf(input.domain) ?? domainOf(company)
+  if (email && (!first || !last || !(company || domain))) return { query: { email }, key: `em:${email}` }
   if (!first || !last || !(company || domain)) return { error: 'Give a LinkedIn link, or first name, last name and company.' }
-  return { query: { firstName: first, lastName: last, company: company || null, domain }, key: `nm:${nameKey(`${first} ${last}`)}|${domain ?? companyKey(company)}` }
+  return { query: { firstName: first, lastName: last, company: company || null, domain, ...(email ? { email } : {}) }, key: `nm:${nameKey(`${first} ${last}`)}|${domain ?? companyKey(company)}` }
 }
 
 const nameOf = (p: { firstName?: string | null; lastName?: string | null }) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
@@ -64,7 +66,7 @@ function fill(p: Person, f: FoundPerson | null, newestJob = false) {
   if (!f) return
   p.firstName ||= f.firstName; p.lastName ||= f.lastName; p.country ||= f.country; p.city ||= f.city; p.apolloId ||= f.apolloId
   const k = linkedinKey(f.linkedinUrl)
-  if (k) p.linkedinUrl ||= linkedinUrl(k)
+  if (k && (!p.linkedinUrl || (isEncodedLinkedin(p.linkedinUrl) && !isEncodedLinkedin(f.linkedinUrl)))) p.linkedinUrl = linkedinUrl(k)
   const same = !p.company?.name || !f.company?.name || sameCompany(p.company, f.company) || sameCompany(f.company, p.company)
   if (newestJob && f.company?.name) {   // a paid answer about this very person is newer than what was held
     p.jobTitle = f.jobTitle || (same ? p.jobTitle : null); p.seniority = f.seniority || (same ? p.seniority : null)
@@ -91,7 +93,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     ask<T>(provider, operation, subject, meta => paidCall(deps.ledger, meta, run, { reusable, now: now() }))
   async function ask<T>(provider: string, operation: string, subject: string, call: (meta: LedgerMeta) => Promise<Got<T>>, waits = opts.jobId ? [] : deps.busyWaits ?? [2000, 3000, 5000]): Promise<Got<T> | null> {
     if (busy && operation !== 'verify') return null
-    const meta: LedgerMeta = { provider, operation, callKey: `${provider}:${operation}:${subject}`, staffId: opts.staffId, eventId: opts.eventId, jobId: opts.jobId, contactId: person.id }
+    const meta: LedgerMeta = { provider, operation, callKey: `${provider}:${operation}:${subject}`, staffId: opts.staffId, eventId: opts.eventId, jobId: opts.jobId, requestId: opts.requestId, contactId: person.id }
     try {
       const r = await call(meta)
       credits += r.credits
@@ -131,10 +133,10 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   // HubSpot (free). Someone who unsubscribed, bounced or is do-not-contact is not shown or enriched.
   let checked = ''
   async function hubCheck(): Promise<HubSpotHit | null> {
-    const ids = `${person.linkedinUrl ?? ''}|${person.email?.address ?? ''}`
+    const email = person.email?.address ?? query.email, ids = `${person.linkedinUrl ?? ''}|${email ?? ''}`
     if (ids === checked) return null
     checked = ids
-    try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email: person.email?.address }) }
+    try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email }) }
     catch { note('HubSpot could not be checked.'); return null }
   }
   const blocked = (why: string): EnrichResult => ({ outcome: 'not_found', person: { phones: [] }, credits, fromRecords: false, notes, blocked: why })
@@ -142,7 +144,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const hub = await hubCheck()
   if (hub?.doNotContact) return blocked(hub.doNotContact)
   if (person.email?.former) note('This address is from an earlier employer.')
-  if (complete() && phoneDone() && (!held || jobOk(person))) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes }
+  if (complete() && phoneDone() && (!held || jobOk(person))) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes, hubspotL2: hub?.l2 }
   // Found by a shared mailbox, the HubSpot record can be a colleague's.
   const sameHub = hub && samePersonName(nameOf(person), nameOf(hub.person)) ? hub : null
   if (sameHub) {
@@ -175,15 +177,17 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   }
 
   if (old && jobOk(person)) await tryEmail(old.address, old.source)   // checking what we hold is cheaper than buying it again
+  if (!emailOk() && query.email) await tryEmail(query.email, 'the list')
   if (!emailOk()) for (const e of sameHub?.person.emails ?? []) await tryEmail(e, 'hubspot')
 
   // Once a LinkedIn link is known, everything is asked and logged by that link, however the lookup started.
   const subject = () => { const k = linkedinKey(query.linkedinUrl ?? person.linkedinUrl); return k ? `li:${k}` : key }
   // The link alone is asked then: a job we hold may be out of date and would steer the provider wrong.
-  const q = (): PersonQuery => { const link = query.linkedinUrl ?? person.linkedinUrl; return link ? { linkedinUrl: link } : query }
+  const q = (): PersonQuery => { const link = query.linkedinUrl ?? person.linkedinUrl; return link ? { linkedinUrl: link } : query.firstName ? { ...query, email: undefined } : query }
 
   // Asked by name alone: a provider may return a namesake at another company, whose address is real but belongs to someone else.
   function theSamePerson(f: FoundPerson, provider: string): boolean {
+    if (!query.firstName) return true   // asked by email, which belongs to one person
     const at = { name: f.company?.name, domain: f.company?.domain ?? domainOf(f.emails[0]?.split('@')[1]) }
     if (samePersonName(nameOf(query), nameOf(f)) && sameCompany({ name: query.company, domain: query.domain }, at)) return true
     note(`${provider} found ${nameOf(f) || 'someone'} at ${at.name ?? at.domain ?? 'an unnamed company'}, which does not fit, so it was not used. A LinkedIn link would settle it.`)
@@ -250,5 +254,5 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   const found = !!(person.email || person.jobTitle || person.company?.name || person.phones.length)
   person.firstName ||= query.firstName; person.lastName ||= query.lastName
   if (found && !person.company?.name && (query.company || query.domain)) person.company = { name: query.company ?? query.domain, domain: query.domain }
-  return { outcome: found ? outcomeOf(person, opts.wantsPhone) : 'not_found', person, credits, fromRecords: false, notes, phonePending }
+  return { outcome: found ? outcomeOf(person, opts.wantsPhone) : 'not_found', person, credits, fromRecords: false, notes, phonePending, hubspotL2: (late ?? sameHub)?.l2 }
 }

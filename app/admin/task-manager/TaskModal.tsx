@@ -165,6 +165,12 @@ export default function TaskModal({ task, staff, events, taskTypes, counts, curr
           </div>
         )}
 
+        {task?.data_request_id && (
+          <div style={{ background: 'var(--teal-light)', color: 'var(--ink)', borderRadius: '8px', padding: '11px 16px', fontSize: '13px', marginBottom: '18px' }}>
+            This task follows a data request. Its status, event and type change there. <a href={`/smart-data/requests/${task.data_request_id}`} style={{ color: 'var(--teal)', fontWeight: 700 }}>Open data request</a>
+          </div>
+        )}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <Field label="Task description *">
             <Textarea

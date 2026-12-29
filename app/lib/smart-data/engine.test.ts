@@ -27,6 +27,7 @@ const fake = (over: Partial<Providers> = {}): Providers => ({
   lushaEmail: async () => { calls.push('lusha'); return { credits: 2, value: null } },
   lushaPhone: async () => { calls.push('lushaPhone'); return { credits: 0, value: [] } },
   millionVerifier: async () => { calls.push('mv'); return { credits: 1, value: { result: 'ok', quality: 'good' } } },
+  apolloCompany: async () => ({ credits: 1, value: [] }),
   zeroBounce: async () => { calls.push('zb'); return { credits: 1, value: { status: 'valid' } } },
   ...over,
 })

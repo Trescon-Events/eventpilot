@@ -1,5 +1,5 @@
 /* The data worker (Railway service `data-worker`, separate from the video workers): takes one person at a time from ld_job_items.
-   Never sends anything to HubSpot or to people. A killed worker's item is taken again after 5 minutes, and the paid-call ledger
+   It writes to HubSpot only for a request its requester has approved. A killed worker's item is taken again after 5 minutes, and the paid-call ledger
    stops a call that already succeeded from being made twice. */
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, type EnrichInput } from '@/app/lib/smart-data/engine'
@@ -8,16 +8,23 @@ import { collectLatePhones } from '@/app/lib/smart-data/late-phones'
 import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
+import { checkHubspot, enrichPerson, sendHubspot, undoHubspot } from '@/app/lib/smart-data/request-work'
+import { advance, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
+import { tell } from '@/app/lib/smart-data/request-tell'
 
 const POLL_MS = Number(process.env.DATA_WORKER_POLL_MS ?? 5000)
-const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.DATA_WORKER_CONCURRENCY ?? 2)))
+const CONCURRENCY = Math.max(1, Math.min(8, Number(process.env.DATA_WORKER_CONCURRENCY ?? 4)))
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const items = () => supabaseAdmin.from('ld_job_items')
 const must = (r: { error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message) }
 
 async function closeIfFinished(jobId: string) {
   const { count } = await items().select('id', { count: 'exact', head: true }).eq('job_id', jobId).in('status', ['queued', 'running'])
-  if (count === 0) must(await supabaseAdmin.from('ld_jobs').update({ status: 'done', finished_at: new Date().toISOString() }).eq('id', jobId).in('status', ['queued', 'running']))
+  if (count !== 0) return
+  const closed = await supabaseAdmin.from('ld_jobs').update({ status: 'done', finished_at: new Date().toISOString() }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
+  must(closed)
+  const request = closed.data?.[0]?.request_id
+  if (request) await advance(request).catch(e => console.error('[data-worker] advance:', e instanceof Error ? e.message : e))   // the sweep tries again within a minute
 }
 
 const store: QueueStore = {
@@ -27,20 +34,31 @@ const store: QueueStore = {
     await closeIfFinished(item.job_id)
   },
   async fail(item, error) {
+    if (item.input.personId) must(await supabaseAdmin.from('ld_request_people').update({ status: 'needs_completion', reasons: ['error'], notes: [error] }).eq('id', item.input.personId).eq('status', 'enriching'))
     must(await items().update({ status: 'failed', error, finished_at: new Date().toISOString() }).eq('id', item.id))
     await closeIfFinished(item.job_id)
   },
   async retry(item, error, delayMs, countAttempt) {
     must(await items().update({ status: 'queued', error, attempts: countAttempt ? item.attempts : item.attempts - 1, run_after: new Date(Date.now() + delayMs).toISOString() }).eq('id', item.id))
   },
-  async pauseJob(jobId, why) { must(await supabaseAdmin.from('ld_jobs').update({ status: 'paused', paused_why: why }).eq('id', jobId)) },
+  async pauseJob(jobId, why) {
+    const r = await supabaseAdmin.from('ld_jobs').update({ status: 'paused', paused_why: why }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
+    must(r)
+    const request = r.data?.[0]?.request_id && await loadRequest(r.data[0].request_id)
+    if (request) await tell([request.assignee_id], request, 'Data request paused', `${why}. Press Resume on the request once this is sorted out.`)
+  },
 }
 
 async function run(item: Item) {
   const { data: job, error } = await supabaseAdmin.from('ld_jobs').select('kind, payload, created_by, event_id').eq('id', item.job_id).single()
   if (error) throw new Error(error.message)
-  if (job.kind !== 'enrich') throw new Error(`Unknown job kind ${job.kind}`)
   must(await supabaseAdmin.from('ld_jobs').update({ status: 'running' }).eq('id', item.job_id).eq('status', 'queued'))
+  const requestId = item.input.requestId as string
+  if (job.kind === 'hubspot_check') return { contactId: null, summary: await checkHubspot(requestId) }
+  if (job.kind === 'hubspot_send') return { contactId: null, summary: await sendHubspot(requestId, () => stopping) }
+  if (job.kind === 'hubspot_undo') return { contactId: null, summary: await undoHubspot(requestId) }
+  if (job.kind !== 'enrich') throw new Error(`Unknown job kind ${job.kind}`)
+  if (item.input.personId) return enrichPerson(item.input.personId as string, { id: item.job_id, staffId: job.created_by })
   const r = await enrich(item.input as EnrichInput, { wantsPhone: !!job.payload?.wantsPhone, staffId: job.created_by, eventId: job.event_id, jobId: item.job_id }, engineDeps())
   if ('error' in r) return { contactId: null, summary: { outcome: 'not_found', notes: [r.error] } }
   const contactId = await saveResult(r, 'bulk')
@@ -72,7 +90,7 @@ function every(ms: number, name: string, job: () => Promise<unknown>) {
   const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
   go(); setInterval(go, ms).unref()
 }
-if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()) }
+if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweepRequests) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

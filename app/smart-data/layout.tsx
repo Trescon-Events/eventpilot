@@ -3,5 +3,5 @@ import SmartDataShell from '@/app/components/smart-data/Shell'
 
 export default async function SmartDataLayout({ children }: { children: React.ReactNode }) {
   const can = await requireSmartDataPage('lookup')
-  return <SmartDataShell lead={can.lead}>{children}</SmartDataShell>
+  return <SmartDataShell can={can}>{children}</SmartDataShell>
 }

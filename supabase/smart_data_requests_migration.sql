@@ -149,3 +149,21 @@ begin
     execute format('grant execute on function %s to service_role', t);
   end loop;
 end $$;
+
+-- Moves people to "enriching" and queues their work in one step, so a crash cannot leave someone waiting for a job that does not exist.
+create or replace function ld_queue_people(p_request uuid, p_ids uuid[], p_from text[], p_staff uuid) returns int language plpgsql as $$
+declare v_job uuid; n int;
+begin
+  perform 1 from ld_requests where id = p_request for update;
+  insert into ld_jobs (kind, request_id, event_id, created_by, payload) select 'enrich', id, event_id, p_staff, jsonb_build_object('wantsPhone', wants_phone) from ld_requests where id = p_request returning id into v_job;
+  with moved as (update ld_request_people set status = 'enriching', tried_at = now() where request_id = p_request and status = any(p_from) and (p_ids is null or id = any(p_ids)) returning id, seq)
+  insert into ld_job_items (job_id, seq, input) select v_job, row_number() over (order by seq), jsonb_build_object('personId', id) from moved;
+  get diagnostics n = row_count;
+  if n = 0 then delete from ld_jobs where id = v_job; end if;
+  return n;
+end $$;
+revoke all on function ld_queue_people(uuid, uuid[], text[], uuid) from public, anon, authenticated;
+grant execute on function ld_queue_people(uuid, uuid[], text[], uuid) to service_role;
+-- One HubSpot job of each kind at a time per request.
+create unique index if not exists uq_ld_jobs_request_live on ld_jobs (request_id, kind) where kind <> 'enrich' and status in ('queued', 'running', 'paused');
+insert into storage.buckets (id, name, public, file_size_limit) values ('smart-data-files', 'smart-data-files', false, 26214400) on conflict (id) do nothing;

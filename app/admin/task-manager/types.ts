@@ -78,6 +78,8 @@ export type Task = {
   last_overdue_notified_at?: string | null
   overdue_reminder_count?: number
   archived_at?: string | null
+  /** Set when the task belongs to a Smart Data request, which owns its status. */
+  data_request_id?: string | null
   created_at: string
   updated_at: string
 }

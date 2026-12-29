@@ -33,7 +33,7 @@ export type ModuleAccess =
   | { kind: 'role_or_dept_or_admin'; roles: string[]; dept: string; grantKey?: string }  // e.g. finance role OR Finance dept OR admin
   | { kind: 'role_or_dept_not_admin'; roles: string[]; dept: string } // same, but admins see a separate Administration-section tile instead
   | { kind: 'has_reports_or_admin' }
-  | { kind: 'smart_data'; need: 'lookup' | 'lead' }              // its own roles table (ld_roles), see app/lib/smart-data/access.ts
+  | { kind: 'smart_data'; need: 'lookup' | 'request' | 'drt' | 'lead' }              // its own roles table (ld_roles), see app/lib/smart-data/access.ts
   | { kind: 'event_permission'; permissionKey: string }
     // Per-event RBAC (event_access_assignments / access_role_permissions,
     // see app/lib/access/event-access.ts). Requires an eventId at check
@@ -1315,6 +1315,54 @@ export function getModuleRegistry(): ModuleDef[] {
       // Real gate: app/smart-data/layout.tsx and every /api/smart-data route.
       access: { kind: 'smart_data', need: 'lookup' },
       platformMenu: { section: 'Content & Marketing' },
+    },
+    {
+      key: 'smart-data-requests', label: 'Data requests',
+      description: 'Ask the Data Research Team for contacts for an event, and follow each request until it is in HubSpot.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/requests',
+      breadcrumbPattern: '/smart-data/requests', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'request' },
+    },
+    {
+      key: 'smart-data-new-request', label: 'New data request',
+      description: 'The request form for contacts: event, who is needed, lists and dates.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/requests/new',
+      breadcrumbPattern: '/smart-data/requests/new', breadcrumbParent: 'smart-data-requests',
+      access: { kind: 'smart_data', need: 'request' },
+    },
+    {
+      key: 'smart-data-tools', label: 'Smart Data tools',
+      description: 'LinkedIn link fixer, website finder, category finder and email check for the Data Research Team.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/tools',
+      breadcrumbPattern: '/smart-data/tools', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'drt' },
+    },
+    {
+      key: 'smart-data-records', label: 'Smart Data records',
+      description: 'Contacts and companies held in Smart Data.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/records',
+      breadcrumbPattern: '/smart-data/records', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'drt' },
+    },
+    {
+      key: 'smart-data-categories', label: 'Smart Data categories',
+      description: 'The L1 and L2 list used on requests and companies.',
+      icon: I.gear, color: '#0291DB',
+      href: '/smart-data/categories',
+      breadcrumbPattern: '/smart-data/categories', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'lead' },
+    },
+    {
+      key: 'smart-data-hubspot-fields', label: 'Smart Data HubSpot fields',
+      description: 'Which HubSpot field each piece of data goes to, and its approval.',
+      icon: I.gear, color: '#0291DB',
+      href: '/smart-data/hubspot-fields',
+      breadcrumbPattern: '/smart-data/hubspot-fields', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'lead' },
     },
     {
       key: 'smart-data-usage', label: 'Usage and cost',

@@ -36,6 +36,7 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
   if (r.side === 'cancelled') return wrong
   if (r.side === 'on_hold' && !['resume', 'cancel', 'assign'].includes(action)) return wrong
   const drtOnly = no('Only the DRT member on this request, or the DRT lead, can do this.')
+  const busy = no('Work is still running. Wait for it to finish.')
   const ownerOnly = no('Only the person who asked for the data, or the backup manager, can approve this.')
   const enrichIfClear = (approvals: Approvals): Decision => {
     const waiting = startBlockers({ ...r, approvals }, c)
@@ -79,7 +80,7 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
       return wrong
     case 'finish_review':
       if (!worker) return drtOnly
-      if (r.stage !== 'drt_review' || c.running || r.approvals.review) return c.running || r.approvals.review ? no('Work is still running. Wait for it to finish.') : wrong
+      if (r.stage !== 'drt_review' || c.running || r.approvals.review) return c.running || r.approvals.review ? busy : wrong
       if (!c.ready) return no('Nobody is ready to send yet.')
       return go('drt_review', ['check_hubspot'], { approvals: { ...r.approvals, review: { by: who.staffId, at } } })
     case 'approve_final':
@@ -89,20 +90,25 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
       return go('delivering', ['send'], { approvals: { ...r.approvals, final: sign() } })
     case 'retry_send':
       if (!worker) return drtOnly
-      if (r.stage !== 'delivering' || c.running) return wrong
+      if (r.stage !== 'delivering') return wrong
+      if (c.running) return busy
       return go('delivering', ['send'])
     case 'finish_without':
       if (!worker) return drtOnly
-      if (r.stage !== 'delivering' || c.running) return wrong
+      if (r.stage !== 'delivering') return wrong
+      if (c.running) return busy
       return go('delivered', ['tell_requester'])
     case 'send_more':
       if (!worker) return drtOnly
-      if (r.stage !== 'delivered' || c.running) return wrong
+      if (r.stage !== 'delivered') return wrong
+      if (c.running) return busy
       if (!c.unsent) return no('There is nobody new to send.')
       return go('delivered', ['send'])
     case 'undo':
       if (!who.lead) return no('Only the DRT lead can undo a HubSpot send.')
-      if ((r.stage !== 'delivered' && r.stage !== 'delivering') || c.running) return wrong
+      if (r.stage !== 'delivered' && r.stage !== 'delivering') return wrong
+      if (c.running) return busy
+      if (c.ready <= c.unsent) return no('Nothing from this request is in HubSpot.')
       return go(r.stage, ['undo'])
     case 'resume_job':
       return worker ? { ...go(r.stage, ['resume_job']), side: r.side } : drtOnly

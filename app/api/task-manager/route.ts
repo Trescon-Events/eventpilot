@@ -5,6 +5,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { linkedTasks } from '@/app/lib/smart-data/request-task'
 import { sendTaskManagerAssigned } from '@/app/lib/email'
 import { canAccessTaskManager } from './_lib/access'
 import { getSession as verifiedGetSession } from '@/app/lib/access/session'
@@ -94,7 +95,11 @@ export async function GET(req: NextRequest) {
     .eq('module_key', 'task-manager')
   const activeVendorIds = [...new Set((tmGrants ?? []).map(g => g.staff_id))]
 
-  return NextResponse.json({ tasks: data ?? [], counts_by_assignee: counts, active_vendor_ids: activeVendorIds })
+  // Tasks that belong to a Smart Data request link to it, and take their status from it.
+  const dataRequests = await linkedTasks()
+  const tasks = (data ?? []).map(t => ({ ...t, data_request_id: dataRequests[t.id] ?? null }))
+
+  return NextResponse.json({ tasks, counts_by_assignee: counts, active_vendor_ids: activeVendorIds })
 }
 
 // ── POST ────────────────────────────────────────────────────────

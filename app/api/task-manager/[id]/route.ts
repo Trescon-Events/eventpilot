@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { linkedTaskEdit } from '@/app/lib/smart-data/request-task'
 import { sendTaskManagerStatusChanged } from '@/app/lib/email'
 import { canAccessTaskManager } from '../_lib/access'
 import { getSession as verifiedGetSession } from '@/app/lib/access/session'
@@ -32,6 +33,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   for (const field of EDITABLE_FIELDS) {
     if (field in body) updates[field] = body[field]
   }
+
+  // A task that belongs to a Smart Data request: the request owns its status, event and type.
+  const linked = await linkedTaskEdit(id, updates, session!.sid)
+  if (linked && 'error' in linked) return NextResponse.json({ error: linked.error }, { status: 409 })
 
   if (updates.status === 'Completed' || 'deadline' in updates) {
     updates.last_overdue_notified_at = null
@@ -73,6 +78,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (linked) await linked.after()
 
   const statusChanged = 'status' in updates && before?.status && before.status !== data.status
   if (statusChanged) {

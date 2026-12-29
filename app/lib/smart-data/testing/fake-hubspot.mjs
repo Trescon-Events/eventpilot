@@ -18,8 +18,9 @@ export function fakeHubSpot(state = { contacts: {}, companies: {}, lists: {}, ne
     if (state.fail && state.fail(method, path)) return ok({ message: 'simulated failure' }, 500)
     let m
     if ((m = path.match(/^\/crm\/v3\/properties\/(\w+)\/batch\/read$/))) return ok({ results: body.inputs.filter(i => PROPS[m[1]][i.name]).map(i => ({ name: i.name, ...PROPS[m[1]][i.name] })) })
+    if ((m = path.match(/^\/crm\/v3\/properties\/(\w+)\/(\w+)$/))) return PROPS[m[1]]?.[m[2]] ? ok({ name: m[2], ...PROPS[m[1]][m[2]] }) : ok({}, 404)
     if (path === '/crm/v3/objects/contacts/batch/read') return ok({ results: body.inputs.map(i => body.idProperty === 'email' ? find(i.id) : state.contacts[i.id]).filter(Boolean).map(r => view(r, body.properties)) })
-    if ((m = path.match(/^\/crm\/v3\/objects\/(\w+)\/search$/))) return ok({ results: Object.values(state[m[1]]).filter(r => body.filterGroups.some(g => g.filters.every(f => f.values.includes(String(r.properties[f.propertyName] ?? '').toLowerCase())))).map(r => view(r, body.properties)) })
+    if ((m = path.match(/^\/crm\/v3\/objects\/(\w+)\/search$/))) return ok({ results: Object.values(state[m[1]]).filter(r => body.filterGroups.some(g => g.filters.every(f => (f.values ?? [f.value]).map(x => String(x).toLowerCase()).includes(String(r.properties[f.propertyName] ?? '').toLowerCase())))).map(r => view(r, body.properties)) })
     if (path === '/crm/v3/objects/contacts/batch/create') {
       if (body.inputs.some(i => bad('contacts', i.properties))) return ok({ message: 'Property values were not valid' }, 400)
       if (body.inputs.some(i => find(i.properties.email) || also(i.properties.email))) return ok({ message: 'Contact already exists.' }, 409)

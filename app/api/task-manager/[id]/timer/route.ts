@@ -13,6 +13,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { linkedTaskEdit } from '@/app/lib/smart-data/request-task'
 import { canAccessTaskManager } from '../../_lib/access'
 import { getSession as verifiedGetSession } from '@/app/lib/access/session'
 
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .select('status')
       .eq('id', taskId)
       .single()
-    if (task?.status === 'Not-Started') {
+    if (task?.status === 'Not-Started' && !(await linkedTaskEdit(taskId, {}, null))) {
       await supabaseAdmin.from('task_manager_tasks').update({ status: 'In-Progress' }).eq('id', taskId)
     }
 

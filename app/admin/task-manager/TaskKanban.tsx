@@ -170,7 +170,7 @@ function DraggableCard(props: {
   onOpenTask: (task: Task) => void
   onTimerAction: (taskId: string, action: 'start' | 'pause' | 'stop') => void
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: props.task.id })
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: props.task.id, disabled: !!props.task.data_request_id })
   const style: React.CSSProperties = {
     transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
     opacity: isDragging ? 0.4 : 1,

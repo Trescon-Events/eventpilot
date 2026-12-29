@@ -14,7 +14,7 @@ export const ledgerStore: LedgerStore = {
     return d ? { id: d.id, status: d.status, response: d.response, createdAt: d.created_at, ref: d.provider_ref } : null
   },
   async begin(m) {
-    const { data, error } = await supabaseAdmin.from('ld_credit_log').insert({ provider: m.provider, operation: m.operation, call_key: m.callKey, staff_id: m.staffId ?? null, event_id: m.eventId ?? null, contact_id: m.contactId ?? null, job_id: m.jobId ?? null }).select('id').single()
+    const { data, error } = await supabaseAdmin.from('ld_credit_log').insert({ provider: m.provider, operation: m.operation, call_key: m.callKey, staff_id: m.staffId ?? null, event_id: m.eventId ?? null, contact_id: m.contactId ?? null, job_id: m.jobId ?? null, request_id: m.requestId ?? null }).select('id').single()
     if (error?.code === '23505') return null
     if (error) throw new Error(error.message)
     return data.id
@@ -31,6 +31,10 @@ const CONTACT = `id, first_name, last_name, job_title, seniority, country, city,
 async function findContactRow(q: PersonQuery) {
   const key = linkedinKey(q.linkedinUrl)
   if (key) return ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('linkedin_key', key).maybeSingle())
+  if (!q.firstName && q.email) {
+    const ids = (ok(await supabaseAdmin.from('ld_emails').select('contact_id').eq('email', q.email).limit(2)) ?? []).map(e => e.contact_id)
+    return ids.length === 1 ? ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('id', ids[0]).maybeSingle()) : null
+  }
   if (!q.firstName || !q.lastName || !(q.domain || q.company)) return null
   const rows = ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).eq('name_key', nameKey(`${q.firstName} ${q.lastName}`)).not('company_id', 'is', null).limit(50)) as unknown as { company: { name: string; domain: string | null } }[]
   const at = rows.filter(r => q.domain && r.company.domain ? r.company.domain === q.domain : !!q.company && companyKey(r.company.name) === companyKey(q.company))
@@ -66,7 +70,7 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   if (!filterGroups.length) return null
   const res = await fetch('https://api.hubapi.com/crm/v3/objects/contacts/search', {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000),
-    body: JSON.stringify({ limit: 10, filterGroups, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'country', 'city', 'website', 'linkedin', 'hs_linkedin_url', 'phone', 'mobilephone', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum'] }),
+    body: JSON.stringify({ limit: 10, filterGroups, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'country', 'city', 'website', 'linkedin', 'hs_linkedin_url', 'phone', 'mobilephone', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum', 'sub_industry_l2'] }),
   })
   if (!res.ok) throw new Error(`HubSpot search failed (${res.status})`)
   const hits = ((await res.json()).results ?? []) as { id: string; properties: Record<string, string | null> }[]
@@ -77,7 +81,7 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   const doNotContact = hits.map(h => stop(h.properties)).find(Boolean) ?? null
   const domain = domainOf(p.website)
   return {
-    hubspotId: hit.id, doNotContact, phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
+    hubspotId: hit.id, doNotContact, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
     person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: linkedinKey(p.linkedin) ? p.linkedin : p.hs_linkedin_url, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
   }
 }
