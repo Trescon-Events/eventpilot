@@ -5,13 +5,14 @@
 
 ---
 
-## Smart Data releases 2 and 3 (29 Dec 2026) — Claude Code with Madhu. BUILT, NOT LIVE: each needs Madhu's yes
+## Smart Data releases 2 and 3 (29 Dec 2026) — Claude Code with Madhu. Went live 29 Dec 2026
 
 - **Release 2, finding companies and people** (`/smart-data/requests/[id]/find`): reads directories, PDF, Word and pictures into company lists; HubSpot-first and Apollo search that says which filter leaves nobody; similar companies; website finder; people and companies left out for the whole event, and "Put them back". SQL: `supabase/smart_data_search_migration.sql`.
 - **Release 3, monthly clean-up** (`/smart-data/clean-up`, DRT lead and backup manager) and **email finder** (`app/lib/smart-data/email-finder.ts`). SQL: `supabase/smart_data_cleanup_migration.sql`. The app only proposes. A record on an open request, or used since the proposal, is left alone. Records with a phone number are not ticked, except after 12 months.
 - The email finder runs only when Apollo, Lusha and HubSpot all answered and none had an address. The address must be confirmed good and must not belong to anyone else here or in HubSpot. In bulk it checks one address per person; checks are not part of the request's credit limit.
-- **Go-live order for each release: SQL first, then push** (the site and `data-worker` deploy from the same push). The live code calls functions from the search migration.
-- The worker makes the first clean-up proposal within the hour and tells the DRT lead. On the real data of 29 Dec it would list about 9,300 people without a working email, of whom about 4,800 hold a phone number and are not ticked, and 33 duplicates.
+- Both migrations are applied in production, and `data-worker` runs this version.
+- The first clean-up proposal (December 2026) was made on 29 Dec and waits for the DRT lead: 9,303 people without a working email, of whom 4,799 hold a phone number and are not ticked, and 34 possible duplicates, 21 ticked. Nothing has been removed.
+- Open: five new HubSpot contact fields and the field list, up to 5 named contacts for the first HubSpot write, the MillionVerifier key.
 - Tested on `eventpilot-test` with made-up people and fake providers; two independent reviews (11 and 19 findings), all fixed. Clean-up timed on 60,000 contacts: proposal 3 seconds, 200 removals in 0.3 seconds.
 - Known limits: Lead Finder's search for a group's sister companies was not carried over. HubSpot shows only the first 10,000 people of a search, and the page says so. Cancelling a request ends the exclusions added on it.
 - Team guide: `docs/smart-data-guide.md`.
@@ -29,7 +30,7 @@
 - The Railway `data-worker` service also needs the GEMINI, SERPER, FIRECRAWL, RESEND and Supabase variables.
 - **For Khalifa (Task Manager):** a task made from a data request (`data_request_id`) has its status, event and type locked, can only be given to DRT, cannot be dragged on the board, and shows an "Open data request" banner. Files: `app/api/task-manager/route.ts`, `[id]/route.ts`, `[id]/timer/route.ts`, `teams-action/route.ts`, TaskTable, TaskKanban, TaskModal, types.
 - Production: both migrations applied, Lovable data loaded (57,407 contacts, 45,640 companies), roles set (Suresh Yadavakrishnan lead, Ramesh and Ramlingesh members, Fouzan backup manager, 99 lookup). Railway service `data-worker` takes its variables from the main service by reference. MILLION_VERIFIER_API_KEY is not set anywhere yet.
-- Next: releases 2 and 3, see above.
+- Releases 2 and 3: see above.
 
 ---
 
