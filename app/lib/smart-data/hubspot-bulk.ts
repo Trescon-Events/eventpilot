@@ -95,7 +95,7 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
       bad.set(d, `HubSpot refused the company: ${r.body?.message ?? r.status}`)
       return null
     }
-    async function use(d: string, r: Rec) {
+    async function adopt(d: string, r: Rec) {
       const c = want.get(d)!, changes = changesFor('company', c.values, c.checkedAt, { id: r.id, properties: r.properties }, mapping, defs.company)
       ids.set(d, r.id)
       if (c.id && c.hubspotId !== r.id) await store.company?.(c.id, r.id)
@@ -104,11 +104,11 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
       if (!await write('PATCH', `/crm/v3/objects/companies/${r.id}`, d, changes)) await takeBack()
     }
     const known = new Map([...want].flatMap(([d, c]) => { const id = c.hubspotId ?? madeHere.get(d); return id ? [[id, d] as const] : [] }))
-    if (known.size) for (const r of (await must('POST', '/crm/v3/objects/companies/batch/read', { properties: companyProps, inputs: [...known.keys()].map(id => ({ id })) })).results as Rec[] ?? []) { const d = known.get(r.id); if (d) await use(d, r) }
+    if (known.size) for (const r of (await must('POST', '/crm/v3/objects/companies/batch/read', { properties: companyProps, inputs: [...known.keys()].map(id => ({ id })) })).results as Rec[] ?? []) { const d = known.get(r.id); if (d) await adopt(d, r) }
     const unknown = [...want.keys()].filter(d => !ids.has(d))
     if (unknown.length) for (const r of (await must('POST', '/crm/v3/objects/companies/search', { limit: 200, properties: companyProps, filterGroups: [{ filters: [{ propertyName: 'domain', operator: 'IN', values: unknown }] }] })).results as Rec[] ?? []) {
       const d = String(r.properties.domain ?? '').toLowerCase()
-      if (want.has(d) && !ids.has(d)) await use(d, r)
+      if (want.has(d) && !ids.has(d)) await adopt(d, r)
     }
     for (const [d, c] of want) if (!ids.has(d)) {
       const changes: Changes = { ...changesFor('company', c.values, c.checkedAt, null, mapping, defs.company), domain: { old: null, new: d } }, r = await write('POST', '/crm/v3/objects/companies', d, changes)

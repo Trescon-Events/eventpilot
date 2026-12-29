@@ -158,7 +158,7 @@ async function main() {
   // Contacts: same LinkedIn link, same Apollo person or same email is one person; then same name and company when nothing disagrees.
   interface C { r: Row; p: Json; id: string; key: string | null; raw: string; broken: boolean; email: string | null; name: string; apollo: string | null; company: string }
   const cs: C[] = contactRows.map(({ r, p }) => ({ r, p, id: r.id!, key: linkedinKey(r.linkedin_url) ?? linkedinKey(p.personLinkedinUrl), raw: (r.linkedin_url!.match(/\/in\/([^/?#]+)/)?.[1] ?? r.linkedin_url!).toLowerCase(), broken: isBrokenLinkedin(r.linkedin_url), email: emailOf(p.email), name: nameKey(`${p.firstName ?? ''} ${p.lastName ?? ''}`), apollo: text(p.apollo_person_id), company: nameKey(p.companyName) }))
-  const parent = new Map(cs.map(c => [c.id, c.id])), byId = new Map(cs.map(c => [c.id, c]))
+  const parent = new Map(cs.map(c => [c.id, c.id]))
   const rootOf = (x: string): string => { let y = x; while (parent.get(y) !== y) y = parent.get(y)!; let z = x; while (parent.get(z) !== y) { const n = parent.get(z)!; parent.set(z, y); z = n } return y }
   const review: string[] = ['Why\tName A\tCompany A\tLinkedIn A\tName B\tCompany B\tLinkedIn B']
   const suggest = (why: string, a: C, b: C) => { note('possible duplicates left for a person to decide'); review.push([why, a.name, a.company, a.r.linkedin_url, b.name, b.company, b.r.linkedin_url].join('\t')) }
