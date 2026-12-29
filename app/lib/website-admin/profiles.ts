@@ -14,7 +14,7 @@ export type SiteProfile = {
 const DIFC = 'DIFC-Innovation-Hub-Events'
 const PROFILES: Record<string, SiteProfile> = {
   'dubaifintechsummit.com': { brand: 'Dubai FinTech Summit', short: 'DFS', repo: { owner: DIFC, repo: 'dubaifintechsummit-web' }, visitorProperty: 'dfs_website_pages_last_30_days', featuredSlots: DFS_SLOTS },
-  'dubaifamilywealthsummit.com': { brand: 'Dubai Family Wealth Summit', short: 'DFWS', repo: { owner: DIFC, repo: 'dubaifamilywealthsummit-web' }, visitorProperty: null, featuredSlots: [] },
+  'dubaifamilywealthsummit.com': { brand: 'Dubai Family Wealth Summit', short: 'DFWS', repo: { owner: DIFC, repo: 'dubaifamilywealthsummit-web' }, visitorProperty: 'dfws_website_pages_last_30_days', featuredSlots: [] },
 }
 
 export function profileForUrl(url: string | null | undefined): SiteProfile | null {
