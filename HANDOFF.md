@@ -5,6 +5,10 @@
 
 ---
 
+## Website Admin: second website (DFWS) — 29 Dec 2026
+- Per-website settings now live in `app/lib/website-admin/profiles.ts` (repo, HubSpot brand, visitor property, featured slots), keyed on the registered live address. Publishing, code access and the daily summary use it; an unlisted site gets no repo writes. Before this, every site published into the DFS repo, so DEPLOY THIS BEFORE registering DFWS.
+- After this is live: register the DFWS site (anchor = event "Dubai Family Wealth Summit 2026", 186a86e4-…) with GA4 543848022 and Search Console; give `eventpilot-siteops@…` read access to both; add the DFWS repo to the "DFS Website Admin" GitHub app (org owner); set the summary recipient (Ankit) and switch on after wording approval.
+
 ## HubSpot Social publishing + Shorts YouTube settings + DocuHub fixes — 27 Dec 2026 — Madhu + Claude Code (Sonnet 5.5). ALL PUSHED to main (CI green). Handed off to: next session (Session Videos / YouTube)
 
 Full detail is in the section **"Social publishing moved from Postiz to HubSpot Social (27 Dec 2026)"** near the bottom of this file. Short version:

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { siteProfile } from '@/app/lib/website-admin/profiles'
 import { buildSummary } from '@/app/lib/website-admin/daily-summary'
 import { liveSummary } from '@/app/lib/website-admin/daily-summary-store'
 import { notifyWebsiteAdmins } from '@/app/lib/website-admin/notify'
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
       const msg = (e instanceof Error ? e.message : 'unknown').slice(0, 300)
       await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path: '__summary__', content_hash: st?.content_hash ?? '', findings: { ok: false, error: msg, errorDay: today }, checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
       out[eventId] = `failed: ${msg}`
-      if (info.errorDay !== today) await notifyWebsiteAdmins(eventId, { subject: 'Daily summary could not be sent', html: `<p>The DFS daily summary email could not be sent today.</p><p>${msg.replace(/[<>&]/g, '')}</p><p>It will be retried at the next check.</p>`, bellTitle: 'Daily summary not sent', bellBody: msg, link: `/admin/events/${eventId}/website-admin` })
+      if (info.errorDay !== today) await notifyWebsiteAdmins(eventId, { subject: 'Daily summary could not be sent', html: `<p>The ${(await siteProfile(eventId))?.short ?? 'website'} daily summary email could not be sent today.</p><p>${msg.replace(/[<>&]/g, '')}</p><p>It will be retried at the next check.</p>`, bellTitle: 'Daily summary not sent', bellBody: msg, link: `/admin/events/${eventId}/website-admin` })
     }
   }
   return NextResponse.json({ ok: true, sites: out })

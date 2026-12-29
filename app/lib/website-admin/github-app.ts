@@ -1,10 +1,10 @@
 import { createSign } from 'crypto'
 
-/* GitHub App client for Website Admin: commits files to the DFS website repo (DIFC-Innovation-Hub-Events/dubaifintechsummit-web) as the "DFS Website Admin" app.
-   The app is installed on that ONE repository with Contents read/write + Metadata read, plus Administration read/write once an org owner approves it (needed only for the Code access tab: invite/remove collaborators).
+/* GitHub App client for Website Admin: commits files to a website's repo (which one comes from lib/website-admin/profiles.ts) as the "DFS Website Admin" app.
+   The app is installed on those website repositories only, with Contents read/write + Metadata read, plus Administration read/write once an org owner approves it (needed only for the Code access tab: invite/remove collaborators).
    Env: GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_PRIVATE_KEY_B64 (the .pem, base64 on one line). Never log these. */
 
-export const DFS_REPO = { owner: 'DIFC-Innovation-Hub-Events', repo: 'dubaifintechsummit-web' }
+export type Repo = { owner: string; repo: string }
 const API = 'https://api.github.com'
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
 
@@ -33,8 +33,8 @@ async function installationToken(): Promise<string> {
   return j.token
 }
 
-async function gh(path: string, init: RequestInit = {}) {
-  const res = await fetch(`${API}/repos/${DFS_REPO.owner}/${DFS_REPO.repo}${path}`, {
+async function gh(target: Repo, path: string, init: RequestInit = {}) {
+  const res = await fetch(`${API}/repos/${target.owner}/${target.repo}${path}`, {
     ...init, headers: { Authorization: `Bearer ${await installationToken()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'eventpilot-website-admin', 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   })
   const j = await res.json().catch(() => ({})) as Record<string, unknown>
@@ -45,17 +45,17 @@ async function gh(path: string, init: RequestInit = {}) {
 export const ghRepo = gh
 
 /* Reads a text file from the repo (null if it does not exist). */
-export async function readRepoFile(path: string, ref = 'main'): Promise<{ text: string; sha: string } | null> {
-  const r = await gh(`/contents/${encodeURI(path)}?ref=${encodeURIComponent(ref)}`)
+export async function readRepoFile(target: Repo, path: string, ref = 'main'): Promise<{ text: string; sha: string } | null> {
+  const r = await gh(target, `/contents/${encodeURI(path)}?ref=${encodeURIComponent(ref)}`)
   if (r.status === 404) return null
   if (!r.ok) throw new Error(`GitHub read failed (HTTP ${r.status})`)
   return { text: Buffer.from(String(r.json.content ?? ''), 'base64').toString('utf8'), sha: String(r.json.sha) }
 }
 
 /* Commits one file to a branch (the file is created or replaced). Returns the commit SHA. */
-export async function commitRepoFile(opts: { path: string; text: string; message: string; branch: string }): Promise<string> {
-  const existing = await readRepoFile(opts.path, opts.branch)
-  const r = await gh(`/contents/${encodeURI(opts.path)}`, { method: 'PUT', body: JSON.stringify({
+export async function commitRepoFile(target: Repo, opts: { path: string; text: string; message: string; branch: string }): Promise<string> {
+  const existing = await readRepoFile(target, opts.path, opts.branch)
+  const r = await gh(target, `/contents/${encodeURI(opts.path)}`, { method: 'PUT', body: JSON.stringify({
     message: opts.message, content: Buffer.from(opts.text, 'utf8').toString('base64'), branch: opts.branch, ...(existing ? { sha: existing.sha } : {}),
   }) })
   if (!r.ok) throw new Error(`GitHub commit failed (HTTP ${r.status}): ${String(r.json.message ?? '')}`)
@@ -63,10 +63,10 @@ export async function commitRepoFile(opts: { path: string; text: string; message
 }
 
 /* Test helpers: a throwaway branch off main. */
-export async function createBranch(name: string): Promise<void> {
-  const base = await gh('/git/ref/heads/main'); if (!base.ok) throw new Error(`cannot read main (HTTP ${base.status})`)
+export async function createBranch(target: Repo, name: string): Promise<void> {
+  const base = await gh(target, '/git/ref/heads/main'); if (!base.ok) throw new Error(`cannot read main (HTTP ${base.status})`)
   const sha = String((base.json.object as { sha: string }).sha)
-  const r = await gh('/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${name}`, sha }) })
+  const r = await gh(target, '/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${name}`, sha }) })
   if (!r.ok) throw new Error(`cannot create branch (HTTP ${r.status}): ${String(r.json.message ?? '')}`)
 }
-export async function deleteBranch(name: string): Promise<void> { await gh(`/git/refs/heads/${name}`, { method: 'DELETE' }) }
+export async function deleteBranch(target: Repo, name: string): Promise<void> { await gh(target, `/git/refs/heads/${name}`, { method: 'DELETE' }) }

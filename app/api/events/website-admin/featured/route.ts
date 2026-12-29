@@ -3,7 +3,8 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole } from '@/app/lib/website-admin/access'
 import { getUrl } from '@/app/lib/website-admin/crawl'
-import { DFS_SLOTS, currentLinks, type FeaturedItem } from '@/app/lib/website-admin/featured-slots'
+import { siteProfile } from '@/app/lib/website-admin/profiles'
+import { currentLinks, type FeaturedItem } from '@/app/lib/website-admin/featured-slots'
 import { checkLinks } from '@/app/lib/website-admin/featured-check'
 
 /* Featured links helper (read-only; saving goes through the SEO editor so it shares drafts, approval and versions).
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
   const o = await origin(eventId)
   let html = ''
   if (o) { try { const r = await getUrl(o + '/', 12000); if (r.ok) html = await r.text() } catch { /* offer the slots without current links */ } }
-  return NextResponse.json({ slots: DFS_SLOTS.map(s => ({ id: s.id, label: s.label, where: s.where, max: s.max, current: o && html ? currentLinks(html, s, o) : [] })), siteRead: !!html })
+  return NextResponse.json({ slots: ((await siteProfile(eventId))?.featuredSlots ?? []).map(s => ({ id: s.id, label: s.label, where: s.where, max: s.max, current: o && html ? currentLinks(html, s, o) : [] })), siteRead: !!html })
 }
 
 export async function POST(req: NextRequest) {
