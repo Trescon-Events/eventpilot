@@ -304,3 +304,28 @@ test('asked by name under another company spelling: what we hold under the link 
   assert.equal(r.person.id, 'c1'); assert.equal(r.person.company?.id, 'co1'); assert.equal(r.person.phones.length, 1)
   assert.ok(!calls.includes('lushaPhone') && !calls.includes('apolloPhone'))
 })
+
+/* Release 3: the email finder. */
+const team = [['Omar', 'Said'], ['Lena', 'Vogt'], ['Ivan', 'Petrov']].map(([firstName, lastName]) => ({ firstName, lastName, email: `${firstName}.${lastName}@acme.com`.toLowerCase(), status: 'good' }))
+const bare: Partial<Providers> = { apolloMatch: async () => ({ credits: 1, value: { firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com' }, emails: [] } }) }
+test('with no email anywhere, one is worked out from colleagues and used only when the check says good', async () => {
+  const good = await run(deps({ providers: fake(bare), colleagues: async () => team }))
+  assert.equal(good.person.email?.address, 'asha.rao@acme.com'); assert.equal(good.person.email?.status, 'good'); assert.equal(good.person.email?.source, 'email finder')
+  for (const [mv, zb] of [['catch_all', 'catch-all'], ['unknown', 'unknown'], ['invalid', 'invalid']]) {
+    const r = await run(deps({ providers: fake({ ...bare, millionVerifier: async () => ({ credits: 1, value: { result: mv, quality: '' } }), zeroBounce: async () => ({ credits: 1, value: { status: zb } }) }), colleagues: async () => team }))
+    assert.equal(r.person.email ?? null, null, mv); assert.ok(!r.person.badEmails?.length)
+  }
+})
+test('a worked-out address never replaces one that is known', async () => {
+  let asked = 0; const colleagues = async () => { asked++; return team }
+  const known = await run(deps({ colleagues })); assert.equal(known.person.email?.address, 'asha@acme.com')
+  await run(deps({ colleagues, providers: fake({ ...bare, millionVerifier: async () => ({ credits: 1, value: { result: 'invalid', quality: 'bad' } }), zeroBounce: async () => ({ credits: 1, value: { status: 'invalid' } }) }), hubspot: async () => ({ hubspotId: '1', person: { firstName: 'Asha', lastName: 'Rao', emails: ['old@acme.com'] }, phones: [], doNotContact: null }) }))
+  const unsure = await run(deps({ colleagues, providers: fake({ millionVerifier: async () => ({ credits: 1, value: { result: 'unknown', quality: '' } }), zeroBounce: async () => ({ credits: 1, value: { status: 'unknown' } }) }) }))
+  assert.equal(unsure.person.email?.address, 'asha@acme.com'); assert.equal(asked, 0)
+})
+test('a worked-out address that is no longer good on a later check is given up', async () => {
+  const old = new Date(Date.now() - 200 * 864e5).toISOString()
+  const held: Person = { id: 'k', detailsAt: new Date().toISOString(), firstName: 'Asha', lastName: 'Rao', jobTitle: 'CTO', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { name: 'Acme', domain: 'acme.com' }, email: { address: 'asha.rao@acme.com', status: 'good', source: 'email finder', checkedAt: old }, phones: [] }
+  const r = await run(deps({ records: async () => held, colleagues: async () => team, providers: fake({ ...bare, millionVerifier: async () => ({ credits: 1, value: { result: 'catch_all', quality: '' } }), zeroBounce: async () => ({ credits: 1, value: { status: 'catch-all' } }) }) }))
+  assert.equal(r.person.email ?? null, null); assert.deepEqual(r.person.badEmails, ['asha.rao@acme.com'])
+})

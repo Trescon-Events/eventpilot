@@ -4,6 +4,7 @@ import { paidCall, paidLater, InProgress, NotCharged, OutOfCredits, RateLimited,
 import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, isEncodedLinkedin, sameCompany, samePersonName, companyKey, nameKey, domainOf, emailOf } from './normalize'
 import { mvSettles, verdict, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
 import type { FoundPerson, FoundPhone, PersonQuery, Providers } from './providers'
+import { FINDER, suggest, type Colleague } from './email-finder'
 
 export interface Person {
   id?: string | null
@@ -24,6 +25,8 @@ export interface EngineDeps {
   hubspot: (q: PersonQuery) => Promise<HubSpotHit | null>
   /** What we already hold. Details verified in the last 90 days are reused. */
   records: (q: PersonQuery) => Promise<Person | null>
+  /** People we hold at the same company, with their checked addresses. Without it, no address is ever worked out. */
+  colleagues?: (company: { id?: string | null; domain?: string | null }) => Promise<Colleague[]>
   now?: () => number
   /** Pauses while waiting for Apollo's phone answer. After the last one the answer is collected later. */
   phoneWaits?: number[]
@@ -168,6 +171,12 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     const mv = await buy<MvResult>('millionverifier', 'verify', e, () => deps.providers.millionVerifier(e), (v, age) => v.result !== 'unknown' || age < day)
     const zb = mvSettles(mv?.value ?? null) ? null : await buy<ZbResult>('zerobounce', 'verify', e, () => deps.providers.zeroBounce(e), (v, age) => v.status !== 'unknown' || age < day)
     const status = verdict(mv?.value ?? null, zb?.value ?? null)
+    // PRD release 3: an address we worked out ourselves counts only while the check says good. An unfinished check of one already in use is tried again later.
+    if (source === FINDER && status !== 'good') {
+      if (person.email?.address !== e || status === 'unknown') return
+      person.badEmails = [...person.badEmails ?? [], e]; person.email = null
+      return
+    }
     if (status === 'invalid') {
       note(`An address from ${source} will bounce, so it was not used.`)
       person.badEmails = [...person.badEmails ?? [], e]
@@ -238,6 +247,13 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     if (fresh(previous.checkedAt)) person.email = previous
     else await tryEmail(previous.address, previous.source)
     if (person.email?.address === previous.address) { person.email = { ...person.email, former: true }; note('This address is from an earlier employer.') }
+  }
+
+  // The last resort (PRD release 3): how colleagues' confirmed addresses are written. Only for someone who was really found, and never when any address is known.
+  if (!person.email && deps.colleagues && (person.jobTitle || person.linkedinUrl) && person.company && !hub?.person.emails.length) {
+    const s = suggest(person, await deps.colleagues(person.company))
+    for (const e of s.addresses) { if (person.email) break; await tryEmail(e, FINDER) }
+    if (person.email) note(`No provider had an email, so it was worked out and then confirmed. ${s.why}`)
   }
 
   // A link or address found just now may belong to someone who has unsubscribed.

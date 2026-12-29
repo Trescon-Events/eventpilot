@@ -101,12 +101,23 @@ export async function searchTurn<R extends { status: number }>(run: () => Promis
   }
 }
 
-export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot })
+/** Colleagues for the email finder: people held at this company, with addresses that were checked. */
+async function colleagues(c: { id?: string | null; domain?: string | null }) {
+  if (!c.id && !c.domain) return []
+  const q = supabaseAdmin.from('ld_contacts').select('first_name, last_name, emails:ld_emails!inner(email, status, former), company:ld_companies!inner(id, domain)').in('emails.status', ['good', 'risky']).eq('emails.former', false)
+  const rows = ok(await (c.domain ? q.eq('company.domain', c.domain) : q.eq('company_id', c.id!)).limit(500)) as unknown as { first_name: string | null; last_name: string | null; emails: { email: string; status: string }[] }[]
+  return rows.flatMap(r => r.emails.map(e => ({ firstName: r.first_name, lastName: r.last_name, email: e.email, status: e.status })))
+}
+
+export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot, colleagues })
 
 /** Keep the outcome of an enrichment. Returns the contact id. Someone who was not found is not kept, only what was typed is known. */
 export async function saveResult(r: EnrichResult, source: string): Promise<string | null> {
   if (r.blocked) return null
-  if (r.fromRecords) return r.person.id ?? null
+  if (r.fromRecords) {   // reused, so it is still in use: the monthly clean-up leaves it alone
+    if (r.person.id) ok(await supabaseAdmin.from('ld_contacts').update({ last_used_at: new Date().toISOString() }).eq('id', r.person.id))
+    return r.person.id ?? null
+  }
   return r.person.id || r.outcome !== 'not_found' || r.phonePending ? savePerson(r.person, source) : null
 }
 

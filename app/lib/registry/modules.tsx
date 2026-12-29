@@ -1365,6 +1365,14 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'smart_data', need: 'lead' },
     },
     {
+      key: 'smart-data-clean-up', label: 'Smart Data clean-up',
+      description: 'The monthly proposal of records to remove or join, for the DRT lead to approve.',
+      icon: I.gear, color: '#0291DB',
+      href: '/smart-data/clean-up',
+      breadcrumbPattern: '/smart-data/clean-up', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'lead' },
+    },
+    {
       key: 'smart-data-usage', label: 'Usage and cost',
       description: 'Smart Data credits by provider, person and event.',
       icon: I.target, color: '#0291DB',

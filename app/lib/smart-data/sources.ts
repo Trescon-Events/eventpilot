@@ -112,7 +112,7 @@ export async function readSource(input: { sourceId: string; ids?: string[]; shar
   const todo = (await allRows<{ id: string }>((a, b) => found().select('id').eq('source_id', s.id).is('domain', null).not('page', 'is', null).order('seq').range(a, b))).map(c => c.id)
   if (todo.length > DETAILS) notes.push(`Only the first ${DETAILS} company pages are opened. The rest keep their name without a website.`)
   if (!companies.length) notes.push('No companies were found here.')
-  ok(await sources().update({ notes }).eq('id', s.id))
+  ok(await sources().update({ notes }).eq('id', s.id).eq('status', 'reading'))   // a cancelled list keeps its own note
   if (todo.length) ok(await supabaseAdmin.rpc('ld_add_items', { p_job: jobId, p_from: 1, p_items: parts(todo.slice(0, DETAILS), PER_ITEM).map(ids => ({ requestId: s.request_id, sourceId: s.id, ids, shared: shared.slice(0, 200) })) }))
   return { companies: companies.length, companyPages: todo.length }
 }

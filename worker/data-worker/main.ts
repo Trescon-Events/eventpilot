@@ -13,6 +13,7 @@ import { checkHubspot, enrichPerson, sendHubspot, undoHubspot } from '@/app/lib/
 import { findOneWebsite, readSource, sourceFinished } from '@/app/lib/smart-data/sources'
 import { advance, leadId, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
 import { tell } from '@/app/lib/smart-data/request-tell'
+import { proposeCleanup, runApproved } from '@/app/lib/smart-data/cleanup'
 
 const POLL_MS = Number(process.env.DATA_WORKER_POLL_MS ?? 5000)
 const CONCURRENCY = Math.max(1, Math.min(8, Number(process.env.DATA_WORKER_CONCURRENCY ?? 4)))
@@ -103,7 +104,7 @@ function every(ms: number, name: string, job: () => Promise<unknown>) {
   const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
   go(); setInterval(go, ms).unref()
 }
-if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep) }
+if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep); every(3600_000, 'clean-up proposal', proposeCleanup); every(60_000, 'clean-up', () => runApproved(() => stopping)) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })
