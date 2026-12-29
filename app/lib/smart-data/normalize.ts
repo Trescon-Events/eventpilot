@@ -7,6 +7,9 @@ export const isBrokenLinkedin = (url: string | null | undefined) => {
   return ENCODED.test(slug) && !/^AC[ow]AA/.test(slug)
 }
 
+/** An internal ID in place of the public name in the link. It opens, but it is not the normal profile link HubSpot needs. */
+export const isEncodedLinkedin = (url: string | null | undefined) => ENCODED.test(String(url ?? '').match(/linkedin\.com\/in\/([^/?#\s]+)/i)?.[1] ?? '')
+
 /** The profile slug of a normal LinkedIn link, lower-case (encoded IDs keep their case).
  *  Null for anything else: company pages, Sales Navigator links, encoded IDs that lost their capitals. */
 export function linkedinKey(url: string | null | undefined): string | null {

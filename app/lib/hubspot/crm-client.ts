@@ -47,6 +47,13 @@ async function hubspotFetch(path: string, init?: RequestInit): Promise<Response>
   return res
 }
 
+/** For bulk work (app/lib/smart-data/hubspot-bulk.ts): returns the status, so the caller can react to "slow down" and to conflicts. */
+export type HubSpotCall = (method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown) => Promise<{ status: number; body: any }> // eslint-disable-line @typescript-eslint/no-explicit-any
+export const hubspotCall: HubSpotCall = async (method, path, body) => {
+  const res = await fetch(`${HUBSPOT_API_BASE}${path}`, { method, headers: await authHeaders(), signal: AbortSignal.timeout(60_000), ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  return { status: res.status, body: await res.json().catch(() => ({})) }
+}
+
 async function searchByProperty(objectType: string, propertyName: string, value: string, properties: string[]): Promise<{ id: string } | null> {
   const res = await hubspotFetch(`/crm/v3/objects/${objectType}/search`, {
     method: 'POST',
