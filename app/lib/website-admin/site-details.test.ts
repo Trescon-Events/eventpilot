@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SERIES } from './profiles-list'
-import { checkDetails, cleanFolder, editionProfile, EVENT_COUNTRIES, foldersIn, suggestFor } from './site-details'
+import { checkDetails, cleanFolder, editionProfile, EVENT_COUNTRIES, foldersFromLink, foldersIn, suggestFor } from './site-details'
 
 const S = SERIES[0], W = 'https://worldaishow.com'
 const d = (o: object = {}) => ({ series: 'worldaishow.com', live_url: `${W}/vietnam/`, place: 'Vietnam', country: 'Vietnam', ...o })
@@ -29,4 +29,10 @@ test('suggestions from the event name', () => {
 test('edition folders are found on the series page; archives, blog and files are not', () => {
   const html = `<a href="${W}/philippines/">a</a><a href="/malaysia/">b</a><a href="${W}/malaysia2026">c</a><a href="/blogs/">d</a><link href="/assets/css/style.css"><a href="https://other.com/x/">e</a><a href="/">f</a>`
   assert.deepEqual(foldersIn(S, html), ['/malaysia/', '/philippines/'])
+})
+test('a pasted link: any page of the website will do, and a wrong one says what is wrong', () => {
+  const f = (x: unknown) => { const r = foldersFromLink(S, x); return 'error' in r ? r.error : r.folders.join(' ') }
+  assert.equal(f(`${W}/philippines/?utm_source=x#top`), '/philippines/'); assert.equal(f(' WorldAIShow.com/Philippines '), '/philippines/'); assert.equal(f('philippines'), '/philippines/')
+  assert.equal(f(`${W}/philippines/speakers/jane-doe`), '/philippines/ /philippines/speakers/'); assert.equal(f('www.worldaishow.com/mumbai/enterprise'), '/mumbai/ /mumbai/enterprise/')
+  assert.match(f('https://wais-vietnam.pages.dev/'), /is on wais-vietnam\.pages\.dev/); assert.match(f(W), /series page/); assert.match(f(`${W}/blogs/post`), /not the website of a current edition/); assert.match(f(`${W}/malaysia2026/`), /not the website/); assert.match(f(''), /Paste/); assert.match(f(null), /Paste/)
 })

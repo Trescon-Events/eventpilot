@@ -22,6 +22,20 @@ export function cleanFolder(series: Series, input: unknown): string | null {
   if (!/^\/[a-z0-9-]+\/([a-z0-9-]+\/)?$/.test(f) || RESERVED.test(f) || /20\d\d\/$/.test(f)) return null
   return f
 }
+/** What a pasted link can mean. People paste any page of the website, so both the first folder and the first two are possible ('/philippines/speakers/' is a page, '/mumbai/enterprise/' is a website): the shortest one that opens
+    as a website of its own is the right one, which only trying them can tell. */
+export function foldersFromLink(series: Series, input: unknown): { folders: string[] } | { error: string } {
+  const t = typeof input === 'string' ? input.trim().replace(/[?#].*$/, '') : ''
+  if (!t) return { error: 'Paste the link of the website.' }
+  const isLink = /^https?:\/\//i.test(t) || /^[^/\s]+\.[a-z]{2,}(\/|$)/i.test(t), at = isLink ? scopeOf(/^https?:/i.test(t) ? t : `https://${t}`) : null
+  if (isLink && !at) return { error: 'That is not a complete link. Copy it from the address bar of the browser.' }
+  if (at && at.host !== series.key) return { error: `This link is on ${at.host}. Paste the address visitors use on ${series.key}, for example ${series.key}/vietnam/.` }
+  const parts = (at ? at.base : t).split('/').filter(Boolean)
+  if (!parts.length) return { error: `This is the ${series.name} series page. Paste the link of the edition, for example ${series.key}/vietnam/.` }
+  const folders = [parts.slice(0, 1), parts.slice(0, 2)].map(p => cleanFolder(series, p.join('/'))).filter(f => f !== null)
+  if (!folders.length || !cleanFolder(series, parts[0])) return { error: `${series.key}/${parts[0]}/ is not the website of a current edition.` }
+  return { folders: [...new Set(folders)] }
+}
 export const editionUrl = (series: Series, folder: string) => `https://${series.key}${folder}`
 
 export function checkDetails(x: unknown): { ok: true; value: SiteDetails } | { ok: false; error: string } {

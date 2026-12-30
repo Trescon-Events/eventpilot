@@ -9,7 +9,6 @@ type Vals = { folder: string; place: string; country: string }
 type Edition = Vals & { eventId: string; eventName: string | null; archived: boolean }
 type Waiting = Vals & { id: string; eventId: string; eventName: string | null; isNew: boolean; before: Vals | null; by: string | null; at: string; own: boolean }
 type Data = { series: { key: string; name: string }; ready: boolean; canApprove: boolean; countries: string[]; folders: string[]; events: Ev[]; editions: Edition[]; pending: Waiting[] }
-const OTHER = '__other__'
 const dim: React.CSSProperties = { fontSize: '13px', color: 'var(--ink3)', lineHeight: 1.6 }
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'no date yet')
 const url = '/api/events/website-admin/new-website'
@@ -24,8 +23,9 @@ export default function SetUpWebsitePage() {
   const [reload, setReload] = useState(0)
   const [eventId, setEventId] = useState('')
   const [editing, setEditing] = useState<Edition | null>(null)
-  const [pick, setPick] = useState('')
-  const [typed, setTyped] = useState('')
+  const [link, setLink] = useState('')
+  const [found, setFound] = useState<{ folder: string; title: string } | null>(null)
+  const [linkError, setLinkError] = useState('')
   const [place, setPlace] = useState('')
   const [country, setCountry] = useState('')
   const [archiving, setArchiving] = useState('')
@@ -38,7 +38,7 @@ export default function SetUpWebsitePage() {
     return () => { alive = false }
   }, [reload])
 
-  const clear = () => { setEventId(''); setEditing(null); setPick(''); setTyped(''); setPlace(''); setCountry('') }
+  const clear = () => { setEventId(''); setEditing(null); setLink(''); setFound(null); setLinkError(''); setPlace(''); setCountry('') }
   async function send(payload: object, done?: () => void) {
     if (!d) return
     setBusy(true)
@@ -48,16 +48,24 @@ export default function SetUpWebsitePage() {
     setToast({ text: r?.ok ? (x.message ?? 'Done.') : (x.error ?? 'Something went wrong. Try again.'), type: r?.ok ? 'success' : 'error' })
     if (r?.ok) { done?.(); refresh() }
   }
+  const changeLink = (v: string) => { setLink(v); setFound(null); setLinkError('') }
+  async function check(value: string, forEvent = eventId) {
+    if (!d || !value.trim()) return
+    setBusy(true); setFound(null); setLinkError('')
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ series: d.series.key, action: 'check', link: value, event_id: forEvent }) }).catch(() => null)
+    const x = await r?.json().catch(() => ({})) ?? {}
+    setBusy(false)
+    if (r?.ok) setFound({ folder: x.folder, title: x.title }); else setLinkError(x.error ?? 'The link could not be checked. Try again.')
+  }
   function chooseEvent(id: string) {
     setEventId(id)
     const e = d?.events.find(x => x.id === id); if (!e || !d) return
     setPlace(e.place); setCountry(e.country)
     const words = `${e.place} ${e.country}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    setPick(d.folders.find(f => f.split('/').filter(Boolean).every(p => p.split('-').every(w => words.includes(w)))) ?? ''); setTyped('')
+    changeLink(((f?: string) => (f ? `https://${d.series.key}${f}` : ''))(d.folders.find(f => f.split('/').filter(Boolean).every(p => p.split('-').every(w => words.includes(w))))))
   }
-  function edit(e: Edition) { setEditing(e); setEventId(e.eventId); setPick(OTHER); setTyped(`${d!.series.key}${e.folder}`); setPlace(e.place); setCountry(e.country); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  function edit(e: Edition) { setEditing(e); setEventId(e.eventId); const l = `https://${d!.series.key}${e.folder}`; changeLink(l); void check(l, e.eventId); setPlace(e.place); setCountry(e.country); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
-  const folder = pick === OTHER ? typed.trim() : pick
   const same = d && country ? [...d.editions.filter(e => !e.archived), ...d.pending].filter(e => e.eventId !== eventId && e.country === country) : []
   const values = (v: Vals) => `${d!.series.key}${v.folder} · ${v.place} · ${v.country}`
 
@@ -85,17 +93,23 @@ export default function SetUpWebsitePage() {
           <div style={{ display: 'grid', gap: '20px' }}>
             {!editing && <Step n={1} title="Event" help="From the Staff Portal. Is an event missing? Add it there first."><SearchableSelect options={d.events.map(e => ({ id: e.id, label: e.name, sublabel: day(e.date) }))} value={eventId} onChange={chooseEvent} placeholder="Search events…" /></Step>}
             {eventId && <>
-              <Step n={editing ? 1 : 2} title="Website address" help="The edition's own folder. The website has to be published first.">
-                <SearchableSelect options={[...d.folders.map(f => ({ id: f, label: d.series.key + f })), { id: OTHER, label: 'Another address…' }]} value={pick} onChange={setPick} placeholder="Choose the address…" />
-                {pick === OTHER && <div style={{ marginTop: '8px' }}><Input aria-label="Website address" placeholder={`${d.series.key}/vietnam/`} value={typed} onChange={e => setTyped(e.target.value)} /></div>}
+              <Step n={editing ? 1 : 2} title="Website link" help="Paste the link of the published website. Any page of it will do.">
+                <form style={{ display: 'flex', gap: '8px' }} onSubmit={e => { e.preventDefault(); void check(link) }}>
+                  <Input aria-label="Website link" placeholder={`https://${d.series.key}/…`} value={link} onChange={e => changeLink(e.target.value)} />
+                  <Button type="submit" variant="teal" disabled={busy || !link.trim()}>{busy && !found ? 'Checking…' : 'Check'}</Button>
+                </form>
+                {linkError && <div role="alert" style={{ ...dim, marginTop: '8px' }}><Badge color="red">not ready</Badge> {linkError}</div>}
+                {found && <div role="status" style={{ ...dim, marginTop: '8px' }}><Badge color="teal">published</Badge> <a href={`https://${d.series.key}${found.folder}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>{d.series.key}{found.folder} ↗</a>{found.title && <div>Page title: {found.title}</div>}</div>}
               </Step>
+              {found && <>
               <Step n={editing ? 2 : 3} title="Name of the edition" help={`Shown after "${d.series.name}" in EventPilot and in the daily email.`}><Input aria-label="Name of the edition" value={place} onChange={e => setPlace(e.target.value)} /></Step>
               <Step n={editing ? 3 : 4} title="Country" help="Contacts are counted by this country, as written on the website's forms.">
                 <SearchableSelect options={d.countries.map(c => ({ id: c, label: c }))} value={country} onChange={setCountry} placeholder="Choose the country…" />
                 {same.length > 0 && <div style={{ ...dim, marginTop: '8px' }}><Badge color="amber">same country</Badge> {d.series.name} {same.map(e => e.place).join(', ')} is also in {country}. Until the forms name the edition, both will show the same contacts. You can still continue.</div>}
               </Step>
+              </>}
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button variant="teal" disabled={busy || !folder || !place.trim() || !country} onClick={() => send({ action: 'submit', event_id: eventId, folder, place, country }, clear)}>{busy ? 'Checking…' : 'Send for approval'}</Button>
+                {found && <Button variant="teal" disabled={busy || !place.trim() || !country} onClick={() => send({ action: 'submit', event_id: eventId, link: found.folder, place, country }, clear)}>{busy ? 'Sending…' : 'Send for approval'}</Button>}
                 <Button variant="ghost" disabled={busy} onClick={clear}>Cancel</Button>
               </div>
             </>}

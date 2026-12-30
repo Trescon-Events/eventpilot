@@ -5,19 +5,19 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { canApprove } from '@/app/lib/website-admin/access'
 import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
-import { getUrl } from '@/app/lib/website-admin/crawl'
+import { decodeEntities, getUrl } from '@/app/lib/website-admin/crawl'
 import { SERIES, seriesByKey, type Series } from '@/app/lib/website-admin/profiles-list'
 import { scopeOf } from '@/app/lib/website-admin/scope'
 import { seriesRole } from '@/app/lib/website-admin/series-access'
-import { checkDetails, cleanFolder, editionUrl, EVENT_COUNTRIES, foldersIn, suggestFor, type SiteDetails } from '@/app/lib/website-admin/site-details'
+import { checkDetails, editionUrl, EVENT_COUNTRIES, foldersFromLink, foldersIn, suggestFor, type SiteDetails } from '@/app/lib/website-admin/site-details'
 import { DETAILS_KIND as KIND, liveDetails, registerEdition } from '@/app/lib/website-admin/site-details-store'
 import { allSites } from '@/app/lib/website-admin/sites'
 import { markPublished, recordVersion } from '@/app/lib/website-admin/versions'
 
 /* "Set up a website": the team adds an edition of a series, someone else approves it. No administrator, code change or deploy is needed. Works on the role a person has on the page of the series.
    GET  ?series=worldaishow.com                                          -> events, folders, countries, editions and what waits for approval
-   POST { series, action: 'check', folder }                              -> does this address open as a website of its own?
-   POST { series, action: 'submit', event_id, folder, place, country }   -> new edition, or a correction to one; waits for approval
+   POST { series, action: 'check', link, event_id }                      -> which published website is this link, and is it free to set up?
+   POST { series, action: 'submit', event_id, link, place, country }     -> new edition, or a correction to one; waits for approval
    POST { series, action: 'approve' | 'reject', version_id }             -> approvers, never one's own request (platform admins excepted); 'reject' also withdraws one's own request
    POST { series, action: 'archive' | 'reopen', event_id }               -> approvers; an archived edition leaves the daily email and its checks stop */
 const ID = /^[0-9a-f-]{36}$/i
@@ -32,12 +32,21 @@ async function pendingOf(series: Series): Promise<(Pending & { details: SiteDeta
 const folderOf = (url: string | null) => scopeOf(url)?.base ?? ''
 
 /** An address that does not exist yet is sent to the page of the series, so "it opens" is not enough: it has to stay in its own folder. */
-async function opens(series: Series, folder: string): Promise<string | null> {
+async function opens(series: Series, folder: string): Promise<{ problem: string } | { title: string }> {
   try {
     const r = await getUrl(editionUrl(series, folder)), at = scopeOf(r.url)
-    if (!r.ok) return `${series.key}${folder} does not open yet (error ${r.status}). Ask the web team to publish it, then try again.`
-    return at?.host === series.key && at.base.startsWith(folder) ? null : `${series.key}${folder} does not exist yet: it sends visitors to another page. Ask the web team to publish it, then try again.`
-  } catch { return `${series.key}${folder} could not be opened. Try again in a minute.` }
+    if (!r.ok) return { problem: `${series.key}${folder} does not open (error ${r.status}). The website has to be published before it is set up here.` }
+    if (at?.host !== series.key || !at.base.startsWith(folder)) return { problem: `${series.key}${folder} is not published yet: visitors are sent to another page. Publish the website first, then set it up here.` }
+    return { title: decodeEntities((await r.text()).match(/<title[^>]*>([^<]*)/i)?.[1] ?? '').trim().slice(0, 150) }
+  } catch { return { problem: `${series.key}${folder} could not be opened. Try again in a minute.` } }
+}
+/** From a pasted link to the website it belongs to. */
+async function findWebsite(series: Series, link: unknown): Promise<{ error: string } | { folder: string; title: string }> {
+  const c = foldersFromLink(series, link)
+  if ('error' in c) return c
+  let error = ''
+  for (const folder of c.folders) { const r = await opens(series, folder); if ('title' in r) return { folder, title: r.title }; error = r.problem }
+  return { error }
 }
 
 /** What stops these details from being used, or null. Checked when they are sent and again when they are approved. */
@@ -49,7 +58,8 @@ async function conflict(series: Series, eventId: string, d: SiteDetails, homeId:
   if (sites.some(s => s.anchorId !== eventId && at(s.siteUrl) === at(d.live_url))) return `${series.key}${folderOf(d.live_url)} is already set up for another event.`
   if (sites.some(s => s.anchorId !== eventId && s.currentEventId === eventId)) return 'That event already has a website.'
   if (sites.some(s => s.anchorId === eventId && scopeOf(s.siteUrl)?.host !== series.key && s.siteUrl)) return 'That event already has a website on another address.'
-  return opens(series, folderOf(d.live_url))
+  const r = await opens(series, folderOf(d.live_url))
+  return 'problem' in r ? r.problem : null
 }
 
 export async function GET(req: NextRequest) {
@@ -82,7 +92,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const b = await req.json().catch(() => null) as { series?: string; action?: string; event_id?: string; folder?: string; place?: string; country?: string; version_id?: string } | null
+  const b = await req.json().catch(() => null) as { series?: string; action?: string; event_id?: string; link?: string; place?: string; country?: string; version_id?: string } | null
   const series = seriesByKey(b?.series)
   if (!b || !series) return bad('Unknown series.')
   const session = getSession(req), { role, homeId } = await seriesRole(session, series), sid = session && ID.test(session.sid) ? session.sid : null
@@ -90,17 +100,19 @@ export async function POST(req: NextRequest) {
   if (!homeId) return bad(`The ${series.name} series page is not in EventPilot yet. That is done once, before the first edition.`, 409)
 
   if (b.action === 'check') {
-    const folder = cleanFolder(series, b.folder)
-    if (!folder) return bad(`Write the folder like this: ${series.key}/vietnam/.`)
-    const problem = await opens(series, folder)
-    return problem ? bad(problem, 409) : NextResponse.json({ ok: true, folder })
+    const w = await findWebsite(series, b.link)
+    if ('error' in w) return bad(w.error, 409)
+    if ((await allSites()).some(s => s.anchorId !== b.event_id && scopeOf(s.siteUrl)?.host === series.key && folderOf(s.siteUrl) === w.folder)) return bad(`${series.key}${w.folder} is already set up for another event.`, 409)
+    return NextResponse.json({ ok: true, ...w, message: 'The website is published.' })
   }
 
   const eventId = b.event_id ?? ''
   try {
     if (b.action === 'submit') {
       if (!ID.test(eventId)) return bad('Choose the event.')
-      const folder = cleanFolder(series, b.folder), c = checkDetails({ series: series.key, live_url: folder && editionUrl(series, folder), place: b.place, country: b.country })
+      const w = await findWebsite(series, b.link)
+      if ('error' in w) return bad(w.error, 409)
+      const c = checkDetails({ series: series.key, live_url: editionUrl(series, w.folder), place: b.place, country: b.country })
       if (!c.ok) return bad(c.error)
       const [waiting, live] = await Promise.all([pendingOf(series), liveDetails([eventId])])
       if (waiting.some(p => p.event_id === eventId || p.details.live_url === c.value.live_url)) return bad('This event or address is already waiting for approval.', 409)
