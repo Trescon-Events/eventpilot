@@ -11,6 +11,7 @@
 - **Code:** `app/lib/website-admin/scope.ts` (pure, tested in `scope.test.ts`): `scopeOf`, `inScope`, `ga4SiteFilter`, `gscSiteFilter`. `siteScope()` in `sites.ts` adds the neighbours: a site at the root leaves out folders that are registered as sites of their own. The profile list moved to `profiles-list.ts` (no database import, so it can be tested).
 - **DFS and DFWS:** checked old against new code on the live sites: same pages, same check results, same Google figures.
 - **No SQL, no new key, no site registered.** `ga4Context` now returns `siteFilter` (was `hostFilter`) and `label`. Signals: an email about a shared domain links to the site at the root, or to no event.
+- **Stage 2, started (branch `feat/wais-series`, on top of this one, NOT live):** the on/off switch for the shared cookie banner. `site-setup.ts` (pure, tested), `site-setup-store.ts`, public route `api/public/site-setup` (read by the worldaishow.com router) and `api/events/website-admin/site-banner` (submit, approve, reject; stored in `website_versions` as `site_banner`). No SQL. The banner itself is in the repo `worldaishow-router`, branch `site-setup`. No screen yet: it comes with the guided setup.
 - **Next (stage 2):** the shared series setup (banner, Google, form templates, group emails, one daily email with a section per edition), a profile without a repository, and contact figures by brand and country.
 
 ---
