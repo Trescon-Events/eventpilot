@@ -5,11 +5,12 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { canApprove } from '@/app/lib/website-admin/access'
 import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
-import { decodeEntities, getUrl } from '@/app/lib/website-admin/crawl'
+import { getUrl } from '@/app/lib/website-admin/crawl'
 import { SERIES, seriesByKey, type Series } from '@/app/lib/website-admin/profiles-list'
 import { scopeOf } from '@/app/lib/website-admin/scope'
 import { seriesRole } from '@/app/lib/website-admin/series-access'
 import { checkDetails, editionUrl, EVENT_COUNTRIES, foldersFromLink, foldersIn, suggestFor, type SiteDetails } from '@/app/lib/website-admin/site-details'
+import { opens } from '@/app/lib/website-admin/site-open'
 import { DETAILS_KIND as KIND, liveDetails, registerEdition } from '@/app/lib/website-admin/site-details-store'
 import { allSites } from '@/app/lib/website-admin/sites'
 import { markPublished, recordVersion } from '@/app/lib/website-admin/versions'
@@ -31,15 +32,6 @@ async function pendingOf(series: Series): Promise<(Pending & { details: SiteDeta
 }
 const folderOf = (url: string | null) => scopeOf(url)?.base ?? ''
 
-/** An address that does not exist yet is sent to the page of the series, so "it opens" is not enough: it has to stay in its own folder. */
-async function opens(series: Series, folder: string): Promise<{ problem: string } | { title: string }> {
-  try {
-    const r = await getUrl(editionUrl(series, folder)), at = scopeOf(r.url)
-    if (!r.ok) return { problem: `${series.key}${folder} does not open (error ${r.status}). The website has to be published before it is set up here.` }
-    if (at?.host !== series.key || !at.base.startsWith(folder)) return { problem: `${series.key}${folder} is not published yet: visitors are sent to another page. Publish the website first, then set it up here.` }
-    return { title: decodeEntities((await r.text()).match(/<title[^>]*>([^<]*)/i)?.[1] ?? '').trim().slice(0, 150) }
-  } catch { return { problem: `${series.key}${folder} could not be opened. Try again in a minute.` } }
-}
 /** From a pasted link to the website it belongs to. */
 async function findWebsite(series: Series, link: unknown): Promise<{ error: string } | { folder: string; title: string }> {
   const c = foldersFromLink(series, link)
@@ -144,7 +136,7 @@ export async function POST(req: NextRequest) {
       const to = b.action === 'archive' ? 'archived' : 'in_progress'
       if (!(await logWebsiteAudit(req, { eventId, action: `website_${b.action === 'archive' ? 'archived' : 'reopened'}`, targetType: 'website', targetId: eventId, after: { commissioning_state: to } }))) return bad('Could not record the change, so nothing was changed.', 500)
       const { error } = await supabaseAdmin.from('event_sites').update({ commissioning_state: to, updated_at: new Date().toISOString() }).eq('event_id', eventId)
-      return error ? bad('Could not save.', 500) : NextResponse.json({ ok: true, message: to === 'archived' ? 'Archived. It is no longer in the daily email.' : 'Active again. It is back in the daily email.' })
+      return error ? bad('Could not save.', 500) : NextResponse.json({ ok: true, message: to === 'archived' ? 'Retired. It is no longer in the daily email.' : 'Active again. It is back in the daily email.' })
     }
 
     if (b.action !== 'approve') return bad('Unknown action.')

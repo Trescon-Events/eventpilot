@@ -23,6 +23,7 @@ export const GLOBAL_SECRET_IDS = {
   githubFixTokenTrescon: 'github_fix_token_trescon',   // Signals: Contents + Pull requests write on the Trescon-Events GitHub org
   githubFixTokenDifc: 'github_fix_token_difc',         // same, on the DIFC-Innovation-Hub-Events GitHub org
   cloudflareRedirectTokenDifc: 'cloudflare_redirect_token_difc',         // same, on the DIFC IH Events account
+  cloudflarePagesReadTrescon: 'cloudflare_pages_read_trescon',           // Websites > Post-event: Cloudflare Pages read on the Trescon account (finds the permanent address of a published version)
 } as const
 
 export async function getGlobalSecret(id: string): Promise<string | null> {

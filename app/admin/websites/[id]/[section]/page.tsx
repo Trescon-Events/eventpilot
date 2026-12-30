@@ -1,0 +1,40 @@
+'use client'
+import { use } from 'react'
+import { notFound } from 'next/navigation'
+import { Card } from '@/app/components/ui'
+import PageHeader from '@/app/components/PageHeader'
+import { sectionBySlug } from '@/app/components/websites/sections'
+import AdsPanel from '../AdsPanel'
+import BannersPanel from '../BannersPanel'
+import CodeAccessPanel from '../CodeAccessPanel'
+import ContentCheck from '../ContentCheck'
+import DailySummaryPanel from '../DailySummaryPanel'
+import Governance from '../Governance'
+import SeoPanel from '../SeoPanel'
+import TrackingPanel from '../TrackingPanel'
+import VisitAlertsPanel from '../VisitAlertsPanel'
+import { useOverview } from '../useOverview'
+
+/* One tool of one website, each at its own address so it can be linked and the browser's Back button works. */
+export default function SiteSection({ params }: { params: Promise<{ id: string; section: string }> }) {
+  const { id, section } = use(params), s = sectionBySlug(section), { ov, err } = useOverview(id)
+  if (!s) notFound()
+  const body = () => {
+    switch (s.slug) {
+      case 'seo': return <SeoPanel eventId={id} />
+      case 'banners': return <BannersPanel eventId={id} />
+      case 'ads': return <AdsPanel eventId={id} siteUrl={ov?.site?.live_url ?? 'https://example.com'} />
+      case 'tracking': return <TrackingPanel eventId={id} />
+      case 'traffic-alerts': return <VisitAlertsPanel eventId={id} />
+      case 'daily-summary': return <DailySummaryPanel eventId={id} />
+      case 'content-check': return <ContentCheck eventId={id} />
+      case 'code-access': return <CodeAccessPanel eventId={id} />
+      case 'access': case 'activity': case 'history': return <Governance eventId={id} isAdmin={ov?.role === 'admin'} show={s.slug} />
+    }
+  }
+  return (
+    <div style={{ padding: 24, maxWidth: 1100 }}>
+      <PageHeader eyebrow={ov?.title ? `Websites · ${ov.title}` : 'Websites'} title={s.label} description={s.help} />
+      <div style={{ marginTop: 16 }}>{err ? <Card padded>{err}</Card> : !ov ? <Card padded>Loading…</Card> : body()}</div>
+    </div>)
+}

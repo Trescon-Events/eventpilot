@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Card, Badge, Button, Input, SearchableSelect, Toast } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
+import { CardHead, dim, niceDate, row } from '@/app/components/websites/Attention'
 
 /* "Set up a website": add an edition of a series without an administrator, a code change or a deploy. Choose the event, the folder, the name and the country; someone else approves. */
 type Ev = { id: string; name: string; date: string | null; place: string; country: string }
@@ -9,12 +10,14 @@ type Vals = { folder: string; place: string; country: string }
 type Edition = Vals & { eventId: string; eventName: string | null; archived: boolean }
 type Waiting = Vals & { id: string; eventId: string; eventName: string | null; isNew: boolean; before: Vals | null; by: string | null; at: string; own: boolean }
 type Data = { series: { key: string; name: string }; ready: boolean; canApprove: boolean; countries: string[]; folders: string[]; events: Ev[]; editions: Edition[]; pending: Waiting[] }
-const dim: React.CSSProperties = { fontSize: '13px', color: 'var(--ink3)', lineHeight: 1.6 }
-const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'no date yet')
 const url = '/api/events/website-admin/new-website'
 
-function Step({ n, title, help, children }: { n: number; title: string; help: string; children: React.ReactNode }) {
-  return <div style={{ display: 'grid', gap: '6px' }}><div style={{ fontWeight: 600, fontSize: '14px' }}>{n}. {title}</div><div style={dim}>{help}</div><div style={{ maxWidth: '460px' }}>{children}</div></div>
+function Step({ n, title, help, done, waiting, children }: { n: number; title: string; help: string; done: boolean; waiting?: boolean; children?: React.ReactNode }) {
+  return (
+    <Card padded style={{ overflow: 'visible', opacity: waiting ? 0.6 : 1 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><div style={{ fontWeight: 700 }}>{n}. {title}</div><Badge color={done ? 'teal' : waiting ? 'grey' : 'red'}>{done ? 'Done' : waiting ? 'Later' : 'Needs you'}</Badge></div>
+      <div style={{ ...dim, margin: '4px 0 8px' }}>{help}</div>{!waiting && <div style={{ maxWidth: 480 }}>{children}</div>}
+    </Card>)
 }
 
 export default function SetUpWebsitePage() {
@@ -69,64 +72,56 @@ export default function SetUpWebsitePage() {
   const same = d && country ? [...d.editions.filter(e => !e.archived), ...d.pending].filter(e => e.eventId !== eventId && e.country === country) : []
   const values = (v: Vals) => `${d!.series.key}${v.folder} · ${v.place} · ${v.country}`
 
+  const steps = [...(editing ? [] : [!!eventId]), !!found, !!found && place.trim().length > 1, !!found && !!country], done = steps.filter(Boolean).length, first = editing ? 0 : 1
   return (
-    <div style={{ padding: '24px', maxWidth: '900px' }}>
-      <PageHeader eyebrow="Websites" title="Set up a website" backHref="/admin/websites" backLabel="All websites" description="Add an edition of an event series. Nothing changes until an approver approves it." />
+    <div style={{ padding: 24, maxWidth: 900 }}>
+      <PageHeader eyebrow="Websites" title="Set up a website" description="Add an edition once its website is published. EventPilot does the rest after someone approves it." />
       <Toast message={toast?.text ?? null} type={toast?.type} onClose={() => setToast(null)} />
-      <div style={{ display: 'grid', gap: '16px', marginTop: '16px' }}>
+      <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
         {err && <Card padded>{err}</Card>}
         {!d && !err && <Card padded>Loading…</Card>}
-        {d && !d.ready && <Card padded><b>The {d.series.name} series page is not in EventPilot yet.</b><div style={{ ...dim, marginTop: '4px' }}>An administrator adds it once. After that, editions can be added here without an administrator.</div></Card>}
+        {d && !d.ready && <Card padded color="amber"><b>The {d.series.name} series page is not in EventPilot yet.</b><div style={{ ...dim, marginTop: 4 }}>An administrator adds it once. After that, editions can be added here without an administrator.</div></Card>}
 
         {d?.ready && d.pending.length > 0 && <Card padded>
-          <div style={{ fontWeight: 700, marginBottom: '6px' }}>Waiting for approval</div>
-          {d.pending.map(p => <div key={p.id} style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: '1px solid var(--border-light)' }}>
-            <div style={{ flex: 1, minWidth: '260px' }}><b>{p.eventName ?? p.place}</b> <Badge color="amber">{p.isNew ? 'new website' : 'correction'}</Badge>
-              {p.before && <div style={dim}>Now: {values(p.before)}</div>}<div style={dim}>{p.before ? 'After approval: ' : ''}{values(p)}</div><div style={dim}>Sent by {p.by ?? 'an administrator'}</div></div>
-            {p.own ? <span style={dim}>Someone else has to approve your own request.</span> : d.canApprove && <Button variant="teal" disabled={busy} onClick={() => send({ action: 'approve', version_id: p.id })}>Approve</Button>}
+          <CardHead title="Waiting for approval" />
+          {d.pending.map((p, n) => <div key={p.id} style={row(n)}>
+            <Badge color="amber">{p.isNew ? 'New' : 'Correction'}</Badge>
+            <div style={{ flex: 1, minWidth: 240 }}><div style={{ fontWeight: 700 }}>{p.eventName ?? p.place}</div>
+              {p.before && <div style={dim}>Now: {values(p.before)}</div>}<div style={dim}>{p.before ? 'After approval: ' : ''}{values(p)}</div><div style={dim}>Sent by {p.by ?? 'an administrator'}{p.own && '. Someone else has to approve your own request.'}</div></div>
+            {!p.own && d.canApprove && <Button variant="teal" disabled={busy} onClick={() => send({ action: 'approve', version_id: p.id })}>Approve</Button>}
             {(p.own || d.canApprove) && <Button variant="ghost" disabled={busy} onClick={() => send({ action: 'reject', version_id: p.id })}>{p.own ? 'Withdraw' : 'Reject'}</Button>}
           </div>)}
         </Card>}
 
-        {d?.ready && <Card padded>
-          <div style={{ fontWeight: 700, marginBottom: '14px' }}>{editing ? `Correct ${d.series.name} ${editing.place}` : `New ${d.series.name} website`}</div>
-          <div style={{ display: 'grid', gap: '20px' }}>
-            {!editing && <Step n={1} title="Event" help="From the Staff Portal. Is an event missing? Add it there first."><SearchableSelect options={d.events.map(e => ({ id: e.id, label: e.name, sublabel: day(e.date) }))} value={eventId} onChange={chooseEvent} placeholder="Search events…" /></Step>}
-            {eventId && <>
-              <Step n={editing ? 1 : 2} title="Website link" help="Paste the link of the published website. Any page of it will do.">
-                <form style={{ display: 'flex', gap: '8px' }} onSubmit={e => { e.preventDefault(); void check(link) }}>
-                  <Input aria-label="Website link" placeholder={`https://${d.series.key}/…`} value={link} onChange={e => changeLink(e.target.value)} />
-                  <Button type="submit" variant="teal" disabled={busy || !link.trim()}>{busy && !found ? 'Checking…' : 'Check'}</Button>
-                </form>
-                {linkError && <div role="alert" style={{ ...dim, marginTop: '8px' }}><Badge color="red">not ready</Badge> {linkError}</div>}
-                {found && <div role="status" style={{ ...dim, marginTop: '8px' }}><Badge color="teal">published</Badge> <a href={`https://${d.series.key}${found.folder}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>{d.series.key}{found.folder} ↗</a>{found.title && <div>Page title: {found.title}</div>}</div>}
-              </Step>
-              {found && <>
-              <Step n={editing ? 2 : 3} title="Name of the edition" help={`Shown after "${d.series.name}" in EventPilot and in the daily email.`}><Input aria-label="Name of the edition" value={place} onChange={e => setPlace(e.target.value)} /></Step>
-              <Step n={editing ? 3 : 4} title="Country" help="Contacts are counted by this country, as written on the website's forms.">
-                <SearchableSelect options={d.countries.map(c => ({ id: c, label: c }))} value={country} onChange={setCountry} placeholder="Choose the country…" />
-                {same.length > 0 && <div style={{ ...dim, marginTop: '8px' }}><Badge color="amber">same country</Badge> {d.series.name} {same.map(e => e.place).join(', ')} is also in {country}. Until the forms name the edition, both will show the same contacts. You can still continue.</div>}
-              </Step>
-              </>}
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                {found && <Button variant="teal" disabled={busy || !place.trim() || !country} onClick={() => send({ action: 'submit', event_id: eventId, link: found.folder, place, country }, clear)}>{busy ? 'Sending…' : 'Send for approval'}</Button>}
-                <Button variant="ghost" disabled={busy} onClick={clear}>Cancel</Button>
-              </div>
-            </>}
-          </div>
-        </Card>}
+        {d?.ready && <>
+          <Card padded>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}><Badge color={done === steps.length ? 'teal' : 'amber'}>{done}/{steps.length} done</Badge><span style={{ fontWeight: 700, flex: 1 }}>{editing ? `Correct ${d.series.name} ${editing.place}` : `New ${d.series.name} website`}</span>
+              {eventId && <Button variant="ghost" disabled={busy} onClick={clear}>Cancel</Button>}<Button variant="teal" disabled={busy || done < steps.length} onClick={() => send({ action: 'submit', event_id: eventId, link: found!.folder, place, country }, clear)}>{busy && found ? 'Sending…' : 'Send for approval'}</Button></div>
+            <div style={{ height: 6, borderRadius: 3, background: 'var(--border)', marginTop: 10 }}><div style={{ height: 6, borderRadius: 3, width: `${(100 * done) / steps.length}%`, background: 'var(--teal)' }} /></div>
+          </Card>
+          {!editing && <Step n={1} title="Event" help="From the Staff Portal. Is an event missing? Add it there first." done={!!eventId}><SearchableSelect options={d.events.map(e => ({ id: e.id, label: e.name, sublabel: niceDate(e.date) }))} value={eventId} onChange={chooseEvent} placeholder="Search events…" /></Step>}
+          <Step n={first + 1} title="Website link" help="Paste the link of the published website. Any page of it will do." done={!!found} waiting={!eventId}>
+            <form style={{ display: 'flex', gap: 8 }} onSubmit={e => { e.preventDefault(); void check(link) }}><Input aria-label="Website link" placeholder={`https://${d.series.key}/…`} value={link} onChange={e => changeLink(e.target.value)} /><Button type="submit" variant="teal" disabled={busy || !link.trim()}>{busy && !found ? 'Checking…' : 'Check'}</Button></form>
+            {linkError && <div role="alert" style={{ ...dim, marginTop: 8 }}><Badge color="red">not ready</Badge> {linkError}</div>}
+            {found && <div role="status" style={{ ...dim, marginTop: 8 }}><Badge color="teal">published</Badge> <a href={`https://${d.series.key}${found.folder}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>{d.series.key}{found.folder} ↗</a>{found.title && <div>Page title: {found.title}</div>}</div>}
+          </Step>
+          <Step n={first + 2} title="Name of the edition" help={`Shown after "${d.series.name}" in EventPilot and in the daily email.`} done={!!found && place.trim().length > 1} waiting={!found}><Input aria-label="Name of the edition" value={place} onChange={e => setPlace(e.target.value)} /></Step>
+          <Step n={first + 3} title="Country" help="Contacts are counted by this country, as written on the website's forms." done={!!found && !!country} waiting={!found}>
+            <SearchableSelect options={d.countries.map(c => ({ id: c, label: c }))} value={country} onChange={setCountry} placeholder="Choose the country…" />
+            {same.length > 0 && <div style={{ ...dim, marginTop: 8 }}><Badge color="amber">same country</Badge> {d.series.name} {same.map(e => e.place).join(', ')} is also in {country}. Until the forms name the edition, both will show the same contacts. You can still continue.</div>}
+          </Step>
+        </>}
 
         {d?.ready && d.editions.length > 0 && <Card padded>
-          <div style={{ fontWeight: 700 }}>{d.series.name} websites</div>
-          <div style={{ ...dim, marginBottom: '6px' }}>Every active website has its own section in the {d.series.name} daily email.</div>
-          {d.editions.map(e => <div key={e.eventId} style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: '1px solid var(--border-light)' }}>
-            <div style={{ flex: 1, minWidth: '260px' }}><b>{d.series.name} {e.place}</b> <Badge color={e.archived ? 'grey' : 'teal'}>{e.archived ? 'archived' : 'active'}</Badge><div style={dim}>{values(e)}</div></div>
+          <CardHead title={`${d.series.name} websites`} /><div style={dim}>Every active website has its own section in the {d.series.name} daily email.</div>
+          {d.editions.map((e, n) => <div key={e.eventId} style={row(n)}>
+            <div style={{ flex: 1, minWidth: 240 }}><b>{d.series.name} {e.place}</b><div style={dim}>{values(e)}</div></div><Badge color={e.archived ? 'grey' : 'teal'}>{e.archived ? 'retired' : 'active'}</Badge>
             <Button variant="ghost" href={`/admin/websites/${e.eventId}`}>Manage</Button>
             {!e.archived && <Button variant="ghost" disabled={busy} onClick={() => edit(e)}>Correct</Button>}
             {d.canApprove && (e.archived ? <Button variant="ghost" disabled={busy} onClick={() => send({ action: 'reopen', event_id: e.eventId })}>Make active again</Button>
-              : archiving === e.eventId ? <div style={{ flexBasis: '100%', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><span style={dim}>It leaves the daily email, its checks stop, and the shared cookie banner and tracking are switched off. The website itself stays online.</span>
-                <Button variant="red" disabled={busy} onClick={() => send({ action: 'archive', event_id: e.eventId }, () => setArchiving(''))}>Archive it</Button><Button variant="ghost" onClick={() => setArchiving('')}>Keep it active</Button></div>
-              : <Button variant="ghost" disabled={busy} onClick={() => setArchiving(e.eventId)}>Archive</Button>)}
+              : archiving === e.eventId ? <div style={{ flexBasis: '100%', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}><span style={dim}>For a website that gets no next edition. It leaves the daily email, its checks stop, and the shared cookie banner and tracking are switched off. The website itself stays online.</span>
+                <Button variant="red" disabled={busy} onClick={() => send({ action: 'archive', event_id: e.eventId }, () => setArchiving(''))}>Retire it</Button><Button variant="ghost" onClick={() => setArchiving('')}>Keep it active</Button></div>
+              : <Button variant="ghost" disabled={busy} onClick={() => setArchiving(e.eventId)}>Retire</Button>)}
           </div>)}
         </Card>}
       </div>

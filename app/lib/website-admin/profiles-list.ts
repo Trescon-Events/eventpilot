@@ -24,9 +24,9 @@ const PROFILES: Record<string, SiteProfile> = {
   'worldaishow.com': { brand: WAIS, name: 'World AI Show', short: 'World AI Show', series: WAIS, seriesHome: true, repo: null, visitorProperty: null, featuredSlots: [] },
 }
 
-/** Series whose editions the team can add themselves. Key = the domain all editions share; staffPortalSeriesId = the series of its events in the Staff Portal. */
-export type Series = { key: string; name: string; short: string; staffPortalSeriesId: string }
-export const SERIES: Series[] = [{ key: 'worldaishow.com', name: WAIS, short: 'WAIS', staffPortalSeriesId: 'a5fd908f-8750-4a5f-9760-48fe290a17ad' }]
+/** Series whose editions the team can add themselves. Key = the domain all editions share; staffPortalSeriesId = the series of its events in the Staff Portal; cloudflareAccount = where its websites are published (an account number, not a secret). */
+export type Series = { key: string; name: string; short: string; staffPortalSeriesId: string; cloudflareAccount: string }
+export const SERIES: Series[] = [{ key: 'worldaishow.com', name: WAIS, short: 'WAIS', staffPortalSeriesId: 'a5fd908f-8750-4a5f-9760-48fe290a17ad', cloudflareAccount: 'b27fbe19c7798f8b75ecaeb7b5660f19' }]
 export const seriesByKey = (key: unknown): Series | null => SERIES.find(s => s.key === key) ?? null
 
 export function profileForUrl(url: string | null | undefined): SiteProfile | null {

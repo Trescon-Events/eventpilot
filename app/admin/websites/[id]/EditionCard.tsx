@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
 
 /* Which event workspace this website currently serves. Reference documents, figures and the Website link inside the event workspace follow it. Rollover = change it (platform admin). */
@@ -30,9 +31,9 @@ export default function EditionCard({ siteId }: { siteId: string }) {
   return (
     <Card padded>
       {toast && <Toast message={toast.text} type={toast.type} onClose={() => setToast(null)} />}
-      <div style={{ fontWeight: 600 }}>Current edition</div>
+      <div style={{ fontWeight: 800, fontSize: 15 }}>Current edition</div>
       <div style={{ fontSize: '13px', color: 'var(--ink3)', margin: '4px 0 10px', lineHeight: 1.6 }}>
-        The event workspace this website serves right now: <b>{cur?.name ?? 'unknown'}</b>. Reference documents and figures used for website text come from it, and its workspace links back here. When the next edition becomes the live one, an admin changes this; nothing else moves (history, versions and connections stay with the website).
+        This website now belongs to <b>{cur?.name ?? 'unknown'}</b>. Its reference documents and figures are used for the website. When the event is over, start the next edition under <Link href="/admin/websites/post-event" style={{ color: 'var(--teal)', fontWeight: 700 }}>Post-event</Link>. History, versions and connections stay with the website.
         {!info.columnReady && <div style={{ marginTop: '6px' }}><Badge color="amber">not active yet</Badge> The database change for editions has not been applied, so this is read-only for now.</div>}
       </div>
       {info.canChange && info.columnReady && (
