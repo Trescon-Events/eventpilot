@@ -1,15 +1,14 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Card, Button, Badge } from '@/app/components/ui'
+import { Card, Badge } from '@/app/components/ui'
+import SeoAudit from './SeoAudit'
 import SeoEditor from './SeoEditor'
 
-/* SEO tab (read-only): how the site performs in Google (Search Console) and a page-by-page audit of the live site's own sitemap. Nothing here changes the site. */
+/* SEO tab: the event-site check (SeoAudit), the settings editor (SeoEditor) and how the site performs in Google (Search Console, read-only). */
 
 type Row = { key: string; clicks: number; impressions: number; ctr: number; position: number }
 type Tot = { clicks: number; impressions: number; ctr: number; position: number }
 type Perf = { connected: boolean; error?: string; range?: { start: string; end: string }; current?: Tot; previous?: Tot; queries?: Row[]; pages?: Row[] }
-type Issue = { key: string; label: string; urls: string[] }
-type Audit = { error?: string; crawled?: number; capped?: boolean; issues?: Issue[] }
 
 const n = (x: number) => Math.round(x).toLocaleString()
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
@@ -23,20 +22,12 @@ const path = (u: string) => { try { const x = new URL(u); return x.pathname + x.
 
 export default function SeoPanel({ eventId }: { eventId: string }) {
   const [perf, setPerf] = useState<Perf | null>(null)
-  const [audit, setAudit] = useState<Audit | null>(null)
-  const [running, setRunning] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
     fetch(`/api/events/website-admin/seo?event_id=${eventId}&mode=performance`).then(r => r.json()).then(d => { if (live) setPerf(d) }).catch(() => { if (live) setPerf({ connected: false, error: 'Could not load Search Console data.' }) })
     return () => { live = false }
   }, [eventId])
-
-  function runAudit() {
-    setRunning(true); setAudit(null)
-    fetch(`/api/events/website-admin/seo?event_id=${eventId}&mode=audit`).then(r => r.json()).then(setAudit).catch(() => setAudit({ error: 'The audit failed to run.' })).finally(() => setRunning(false))
-  }
 
   const tile = (label: string, v: string, delta: React.ReactNode) => (
     <Card padded><div style={{ fontSize: '12px', color: 'var(--ink3)' }}>{label}</div><div style={{ fontSize: '24px', fontWeight: 700, margin: '4px 0' }}>{v}</div>{delta}</Card>)
@@ -54,6 +45,7 @@ export default function SeoPanel({ eventId }: { eventId: string }) {
 
   return (
     <div style={{ display: 'grid', gap: '16px', maxWidth: '1000px' }}>
+      <SeoAudit eventId={eventId} />
       <SeoEditor eventId={eventId} />
       <Card padded>
         <div style={{ fontWeight: 700 }}>How the site performs in Google</div>
@@ -73,25 +65,6 @@ export default function SeoPanel({ eventId }: { eventId: string }) {
           {table('Top pages', perf.pages, true)}
         </>)}
 
-      <Card padded>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-          <div><div style={{ fontWeight: 700 }}>Page-by-page check</div>
-            <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px' }}>Reads every page in the site&apos;s sitemap and lists titles, descriptions and headings that need attention. Takes up to a minute.</div></div>
-          <Button variant="teal" onClick={runAudit} disabled={running}>{running ? 'Checking…' : audit ? 'Run again' : 'Run check'}</Button>
-        </div>
-        {audit?.error && <div style={{ marginTop: '10px', fontSize: '13px' }}><Badge color="red">error</Badge> {audit.error}</div>}
-        {audit?.issues && (
-          <div style={{ marginTop: '12px' }}>
-            <div style={{ fontSize: '13px', color: 'var(--ink3)', marginBottom: '6px' }}>{audit.crawled} pages checked{audit.capped ? ' (limit reached; the sitemap has more)' : ''}.</div>
-            {audit.issues.map(i => (
-              <div key={i.key} style={{ borderTop: '1px solid var(--line, #2a3a44)', padding: '6px 0' }}>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', fontSize: '13px', cursor: i.urls.length ? 'pointer' : 'default' }} onClick={() => i.urls.length && setOpen(open === i.key ? null : i.key)}>
-                  <Badge color={i.urls.length === 0 ? 'teal' : 'amber'}>{i.urls.length === 0 ? 'ok' : i.urls.length}</Badge><span>{i.label}</span>
-                </div>
-                {open === i.key && <div style={{ fontSize: '12px', margin: '6px 0 2px 8px', color: 'var(--ink3)', lineHeight: 1.7, wordBreak: 'break-all' }}>{i.urls.slice(0, 60).map(u => <div key={u}>{u}</div>)}{i.urls.length > 60 && <div>…and {i.urls.length - 60} more</div>}</div>}
-              </div>))}
-          </div>)}
-      </Card>
     </div>
   )
 }

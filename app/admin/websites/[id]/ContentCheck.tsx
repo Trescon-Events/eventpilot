@@ -10,6 +10,8 @@ type Out = { error?: string; scannedAt?: string; pages?: number; rechecked?: num
 
 const group = (fs: F[]) => { const m = new Map<string, { f: F; n: number }>(); for (const f of fs) { const k = f.rule_key + '|' + f.match; const g = m.get(k); if (g) g.n++; else m.set(k, { f, n: 1 }) } return [...m.values()].sort((a, b) => (a.f.severity === b.f.severity ? b.n - a.n : a.f.severity === 'error' ? -1 : 1)) }
 
+const wording = (a?: Acc[]) => (a ?? []).filter(x => !x.rule_key.startsWith('seo:'))   // the SEO tab keeps its own accepted findings in the same table
+
 export default function ContentCheck({ eventId }: { eventId: string }) {
   const [out, setOut] = useState<Out | null>(null)
   const [busy, setBusy] = useState(false)
@@ -17,8 +19,8 @@ export default function ContentCheck({ eventId }: { eventId: string }) {
   const [accepted, setAccepted] = useState<Acc[]>([])
   const [showAcc, setShowAcc] = useState(false)
   const [note, setNote] = useState('')
-  const loadAcc = () => fetch(`/api/events/website-admin/content-accepted?event_id=${eventId}`).then(r => r.json()).then(d => setAccepted(d.accepted ?? [])).catch(() => {})
-  useEffect(() => { let live = true; fetch(`/api/events/website-admin/content-accepted?event_id=${eventId}`).then(r => r.json()).then(d => { if (live) setAccepted(d.accepted ?? []) }).catch(() => {}); return () => { live = false } }, [eventId])
+  const loadAcc = () => fetch(`/api/events/website-admin/content-accepted?event_id=${eventId}`).then(r => r.json()).then(d => setAccepted(wording(d.accepted))).catch(() => {})
+  useEffect(() => { let live = true; fetch(`/api/events/website-admin/content-accepted?event_id=${eventId}`).then(r => r.json()).then(d => { if (live) setAccepted(wording(d.accepted)) }).catch(() => {}); return () => { live = false } }, [eventId])
   async function accept(path: string, f: F, scope: 'page' | 'site') {
     const r = await fetch('/api/events/website-admin/content-accepted', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, path: scope === 'site' ? '*' : path, rule_key: f.rule_key, match: f.match, note }) })
     if (!r.ok) return
