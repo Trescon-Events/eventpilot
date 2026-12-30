@@ -4,7 +4,7 @@ import { siteProfile, type SiteProfile } from './profiles'
 import { dubaiYesterday } from './daily-summary-time'
 
 /* Website daily summary email, moved here from the paused Cloudflare Worker. Two sources: HubSpot (contacts clearly tagged with this website's brand; the portal is SHARED with Magure and other Trescon brands, so every
-   query is restricted to that brand's markers) and Google Analytics 4 (this site's hostname only). Read-only on both. Wording and figures are a DRAFT until Madhu approves; sending is OFF until an approver
+   query is restricted to that brand's markers) and Google Analytics 4 (this site's own pages only). Read-only on both. Wording and figures are a DRAFT until Madhu approves; sending is OFF until an approver
    switches it on. A source that fails is left out of the email and reported, so one outage never blocks the other figures. */
 
 export type SummarySettings = {
@@ -98,18 +98,18 @@ export type Ga4Figures = { host: string; sessions: number; users: number; newUse
 export async function ga4Figures(eventId: string): Promise<Ga4Figures | { error: string }> {
   const ctx = await ga4Context(eventId)
   if ('error' in ctx) return ctx
-  const { token, property, host, hostFilter } = ctx
+  const { token, property, host, label, siteFilter } = ctx
   const range = [{ startDate: 'yesterday', endDate: 'yesterday' }]
-  const top = (dim: string, metric: string, limit = 5) => report(token, property, { dateRanges: range, dimensions: [{ name: dim }], metrics: [{ name: metric }], dimensionFilter: hostFilter, orderBys: [{ metric: { metricName: metric }, desc: true }], limit })
+  const top = (dim: string, metric: string, limit = 5) => report(token, property, { dateRanges: range, dimensions: [{ name: dim }], metrics: [{ name: metric }], dimensionFilter: siteFilter, orderBys: [{ metric: { metricName: metric }, desc: true }], limit })
   const asTally = (d: Awaited<ReturnType<typeof report>>): Tally => (d.rows ?? []).map(r => ({ name: r.dimensionValues[0].value || '(not set)', count: Number(r.metricValues[0].value) }))
   try {
     const [t, lead, src, pg, geo] = await Promise.all([
-      report(token, property, { dateRanges: range, metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'newUsers' }], dimensionFilter: hostFilter }),
-      report(token, property, { dateRanges: range, metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [hostFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } } }),
+      report(token, property, { dateRanges: range, metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'newUsers' }], dimensionFilter: siteFilter }),
+      report(token, property, { dateRanges: range, metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [siteFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } } }),
       top('sessionDefaultChannelGroup', 'sessions'), top('pagePath', 'screenPageViews', 20), top('country', 'sessions'),
     ])
     const m = t.rows?.[0]?.metricValues ?? []
-    return { host, sessions: Number(m[0]?.value ?? 0), users: Number(m[1]?.value ?? 0), newUsers: Number(m[2]?.value ?? 0), leads: Number(lead.rows?.[0]?.metricValues?.[0]?.value ?? 0), sources: asTally(src), pages: await realPages(host, asTally(pg)), countries: asTally(geo) }
+    return { host: label, sessions: Number(m[0]?.value ?? 0), users: Number(m[1]?.value ?? 0), newUsers: Number(m[2]?.value ?? 0), leads: Number(lead.rows?.[0]?.metricValues?.[0]?.value ?? 0), sources: asTally(src), pages: await realPages(host, asTally(pg)), countries: asTally(geo) }
   } catch (e) { return { error: e instanceof Error ? e.message : 'Could not read Google Analytics.' } }
 }
 

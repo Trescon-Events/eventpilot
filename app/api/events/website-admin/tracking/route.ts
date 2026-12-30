@@ -6,6 +6,7 @@ import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
 import { recordVersion, markPublished, listVersions, restoreSnapshot } from '@/app/lib/website-admin/versions'
 import { EMPTY_REGISTER, compare, scanTracking, validateRegister } from '@/app/lib/website-admin/tracking'
 import { TRACKING_KIND, asRegister, liveRegister } from '@/app/lib/website-admin/tracking-register'
+import { homeUrl, scopeOf } from '@/app/lib/website-admin/scope'
 
 /* Tracking manager: the APPROVED REGISTER of tracking tags for a site (which tag types and IDs may run, under which cookie category) and a read-only scan of what the site loads.
    GET  ?event_id=X                          -> live register, pending change, versions, role flags.
@@ -39,8 +40,9 @@ export async function POST(req: NextRequest) {
 
   if (body?.action === 'scan') {
     const { data: site } = await supabaseAdmin.from('event_sites').select('live_url').eq('event_id', eventId).maybeSingle()
-    let origin = ''; try { origin = new URL(site?.live_url as string).origin } catch { return NextResponse.json({ error: 'This event has no registered website.' }, { status: 404 }) }
-    const scan = await scanTracking(origin)
+    const scope = scopeOf(site?.live_url as string | undefined)
+    if (!scope) return NextResponse.json({ error: 'This event has no registered website.' }, { status: 404 })
+    const scan = await scanTracking(homeUrl(scope))
     const live = await liveRegister(eventId)
     return NextResponse.json({ scan, hasRegister: !!live, verdicts: compare(live?.register ?? null, scan) })
   }

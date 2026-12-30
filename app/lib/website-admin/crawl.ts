@@ -1,4 +1,6 @@
-/* Reading a registered website: its sitemap, and each page's title / description / visible text. Same-hostname only, capped, polite (8 at a time). Read-only. */
+import { inScope, type SiteScope } from './scope'
+
+/* Reading a registered website: its sitemap, and each page's title / description / visible text. Its own pages only (scope.ts), capped, polite (8 at a time). Read-only. */
 
 export const MAX_PAGES = 300
 export const decodeEntities = (s: string) => s.replace(/&amp;/g, '&').replace(/&#0?39;|&apos;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&#8217;/g, '’').replace(/&#8211;/g, '–').replace(/\s+/g, ' ').trim()
@@ -8,9 +10,10 @@ export async function getUrl(url: string, ms = 10000) {
   try { return await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'User-Agent': 'EventPilot-Website-Admin' } }) } finally { clearTimeout(t) }
 }
 
-export async function sitemapUrls(origin: string, host: string): Promise<string[]> {
-  const seen = new Set<string>(); const out: string[] = []
-  const queue = [`${origin}/sitemap.xml`]
+/** The website's own sitemap; a website in a folder may also be listed in the sitemap of the whole domain. Only its own pages are returned. */
+export async function sitemapUrls(scope: SiteScope): Promise<string[]> {
+  const seen = new Set<string>(), out: string[] = [], had = new Set<string>()
+  const queue = [...new Set([`${scope.origin}${scope.base}sitemap.xml`, `${scope.origin}/sitemap.xml`])]
   while (queue.length && out.length < MAX_PAGES && seen.size < 20) {
     const u = queue.shift()!; if (seen.has(u)) continue; seen.add(u)
     try {
@@ -18,9 +21,10 @@ export async function sitemapUrls(origin: string, host: string): Promise<string[
       const xml = await r.text()
       for (const m of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
         const loc = m[1].replace(/&amp;/g, '&')
-        let h = ''; try { h = new URL(loc).hostname.replace(/^www\./, '') } catch { continue }
-        if (h !== host) continue
-        if (/\.xml(\?|$)/i.test(loc)) queue.push(loc); else if (out.length < MAX_PAGES) out.push(loc)
+        let at: URL; try { at = new URL(loc) } catch { continue }
+        if (at.hostname.replace(/^www\./, '') !== scope.host) continue
+        if (/\.xml(\?|$)/i.test(loc)) queue.push(loc)
+        else if (out.length < MAX_PAGES && inScope(scope, at.pathname) && !had.has(loc)) { had.add(loc); out.push(loc) }
       }
     } catch { /* skip unreachable sitemap */ }
   }

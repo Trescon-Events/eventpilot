@@ -59,11 +59,11 @@ function resourceOf(js: string): { version?: string; tags?: Record<string, unkno
   return null
 }
 
-export async function scanTracking(origin: string): Promise<Scan> {
+export async function scanTracking(home: string): Promise<Scan> {
   const out: Scan = { scannedAt: new Date().toISOString(), containers: [], found: [], customHtml: 0, customHosts: [], paused: 0, legacy: 0, version: null }
   // 1) which container(s)? The home page, and the consent script that loads it after "Accept".
   const sources: string[] = []
-  try { const r = await getUrl(origin + '/', 12000); if (r.ok) { const h = await r.text(); sources.push(h); for (const m of h.matchAll(/<script[^>]+src="([^"]*consent[^"]*\.js[^"]*)"/g)) { try { const c = await getUrl(new URL(m[1].replace(/&amp;/g, '&'), origin).toString(), 12000); if (c.ok) sources.push(await c.text()) } catch { /* skip */ } } } } catch { /* below */ }
+  try { const r = await getUrl(home, 12000); if (r.ok) { const h = await r.text(); sources.push(h); for (const m of h.matchAll(/<script[^>]+src="([^"]*consent[^"]*\.js[^"]*)"/g)) { try { const c = await getUrl(new URL(m[1].replace(/&amp;/g, '&'), home).toString(), 12000); if (c.ok) sources.push(await c.text()) } catch { /* skip */ } } } } catch { /* below */ }
   if (!sources.length) return { ...out, error: 'The live site could not be read.' }
   const containers = [...new Set(sources.flatMap(s => s.match(/GTM-[A-Z0-9]{4,10}/g) ?? []))]
   out.containers = containers

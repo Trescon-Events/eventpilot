@@ -1,3 +1,5 @@
+import { homeUrl, relPath, scopeOf } from './scope'
+
 /* UTM conventions and builder (pure; used by the Ads & campaigns tab). One convention so every campaign reports the same way:
    lowercase, no spaces, words joined with underscores; a fixed list of mediums. Google Ads campaigns keep their own names through auto-tagging, so they are exempt from the name rules. */
 
@@ -16,10 +18,12 @@ export const GA_DEFAULT_MEDIUMS = new Set(['organic', '(none)', '(not set)', 'ai
 export const slug = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60)
 
 export type UtmInput = { base: string; source: string; medium: string; campaign: string; content?: string; term?: string }
-/** Returns the tagged address, or the reason it cannot be built. `base` is a full https address or a path on `origin`. */
-export function buildUtm(i: UtmInput, origin: string): { url: string } | { error: string } {
+/** Returns the tagged address, or the reason it cannot be built. `base` is a full https address or a path; on a website that lives in a folder, a path is taken inside that folder. */
+export function buildUtm(i: UtmInput, siteUrl: string): { url: string } | { error: string } {
   let u: URL
-  try { u = new URL(i.base.trim(), origin) } catch { return { error: 'Choose the page the link should open.' } }
+  const site = scopeOf(siteUrl), typed = i.base.trim()
+  const page = site && typed.startsWith('/') && !typed.startsWith('//') ? site.base + relPath(site.base, typed).slice(1) : typed
+  try { u = new URL(page, site ? homeUrl(site) : siteUrl) } catch { return { error: 'Choose the page the link should open.' } }
   if (u.protocol !== 'https:') return { error: 'The link must be an https:// address.' }
   const source = slug(i.source), campaign = slug(i.campaign), medium = i.medium.trim()
   if (!source) return { error: 'Say where the link will be placed (the source), e.g. linkedin.' }

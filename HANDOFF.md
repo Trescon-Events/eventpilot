@@ -5,6 +5,16 @@
 
 ---
 
+## Websites in a folder of a shared domain (30 Dec 2026) — Claude Code with Madhu. NOT live yet: branch `feat/website-folders`, waiting for Madhu's "deploy"
+
+- **What:** Website Admin now recognises a site by domain AND folder (`worldaishow.com/philippines/`), so editions sharing one domain never mix pages, visits or searches. This is stage 1 of the World AI Show setup plan Madhu approved on 30 Dec 2026.
+- **Code:** `app/lib/website-admin/scope.ts` (pure, tested in `scope.test.ts`): `scopeOf`, `inScope`, `ga4SiteFilter`, `gscSiteFilter`. `siteScope()` in `sites.ts` adds the neighbours: a site at the root leaves out folders that are registered as sites of their own. The profile list moved to `profiles-list.ts` (no database import, so it can be tested).
+- **DFS and DFWS:** checked old against new code on the live sites: same pages, same check results, same Google figures.
+- **No SQL, no new key, no site registered.** `ga4Context` now returns `siteFilter` (was `hostFilter`) and `label`. Signals: an email about a shared domain links to the site at the root, or to no event.
+- **Next (stage 2):** the shared series setup (banner, Google, form templates, group emails, one daily email with a section per edition), a profile without a repository, and contact figures by brand and country.
+
+---
+
 ## Event website check (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PRs #38 and #39)
 
 - **What:** Websites > a site > SEO now opens with "Event website check", our own SEO audit for event sites. It replaces the old "Page-by-page check". It only reads the site. About 27 checks in four groups: can Google and AI search read the site; old addresses and links; this edition (old year in titles, invitations to something that is over, Event data against the event days in EventPilot, archives); how each page looks in search. Plus "Searches worth going after" from Search Console.

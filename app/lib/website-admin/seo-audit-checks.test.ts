@@ -8,7 +8,7 @@ const html = (x: { title?: string; desc?: string; h1?: string; body?: string; he
 const page = (path: string, x: Parameters<typeof html>[0] = {}, o: Partial<AuditPage> = {}, xr: string | null = null): AuditPage => ({ path, status: 200, movedTo: null, inSitemap: true, facts: parsePage(html(x, path), xr), ...o })
 const org = '<script type="application/ld+json">{"@type":"Organization","name":"X"}</script>'
 const base = (o: Partial<AuditInput> = {}): AuditInput => ({
-  origin: O, today: '2026-12-30', edition: { name: 'Summit 2027', year: 2027, start: '2027-05-24', end: '2027-05-25', publicDates: '24–25 May 2027', ended: false },
+  origin: O, base: '/', today: '2026-12-30', edition: { name: 'Summit 2027', year: 2027, start: '2027-05-24', end: '2027-05-25', publicDates: '24–25 May 2027', ended: false },
   pages: [page('/', { head: org, body: '<a href="/about/">a</a>' }), page('/about/', { body: '<a href="/">home</a>' })],
   robots: { status: 200, text: 'User-agent: *\nAllow: /' }, missingPage: 404, variants: [{ url: 'http://example.com/', status: 200, finalUrl: O + '/' }], bots: [{ agent: 'GPTBot', status: 200 }],
   linkProbes: [], redirects: { sources: [], toggled: [] }, redirectsWhy: '', google: [], googleWhy: '', ...o,
@@ -85,4 +85,13 @@ test('a description copied from another page, and pictures described by file num
   const pages = [...base().pages, page('/ambassadors/', { title: 'Ambassadors of the event', desc: amb }), page('/nearby-accommodations/', { title: 'Nearby accommodations', h1: 'Nearby accommodations', desc: amb + ' today', body: '<img alt="1792516207717 fe9843c4 c0a0 4636" src="a"><img alt="Visa" src="b">' })]
   assert.deepEqual(get(base({ pages }), 'description_fits').findings.map(f => f.path), ['/nearby-accommodations/'])
   assert.match(get(base({ pages }), 'image_alt').findings[0].detail, /^1 described only by a file name, a number or a phrase used on many pictures \(of 2 pictures\)$/)
+})
+test('an edition in a folder is judged from its own home page, not the domain\'s', () => {
+  const at = (p: Partial<AuditInput> = {}) => base({ base: '/philippines/', pages: [page('/philippines/', { head: org, body: '<a href="/philippines/about/">a</a><a href="/malaysia/">m</a>' }), page('/philippines/about/', { body: '<a href="/philippines/">home</a>' })], ...p })
+  assert.deepEqual(runChecks(at()).filter(c => c.status === 'fail' || c.status === 'unknown').map(c => c.key), [])
+  const gone = at({ linkProbes: [{ path: '/malaysia/', status: 404, finalPath: '/malaysia/', external: false }] })
+  assert.deepEqual(get(gone, 'broken_links').findings.map(f => f.path), ['/philippines/'])
+  assert.equal(get(at({ robots: { status: 200, text: 'User-agent: *\nDisallow: /philippines/' } }), 'bots').status, 'fail')
+  const arch = at({ pages: [...at().pages, page('/philippines/2026/', {}, { inSitemap: false })] })
+  assert.deepEqual(get(arch, 'archive').findings.map(f => f.path), ['/philippines/2026/'])
 })

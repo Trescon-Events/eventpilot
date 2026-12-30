@@ -6,6 +6,7 @@ import { compare, scanTracking } from '@/app/lib/website-admin/tracking'
 import { liveRegister } from '@/app/lib/website-admin/tracking-register'
 import { evaluate, fetchDaily } from '@/app/lib/website-admin/visit-alerts'
 import { liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
+import { homeUrl, scopeOf } from '@/app/lib/website-admin/scope'
 
 /* GET /api/cron/website-content-check   Auth: Authorization: Bearer <CRON_SECRET>   Scheduled daily by .github/workflows/website-content-check.yml.
    It also compares each site's live tracking with its approved register (Tracking tab) and tells the same people about tags that are NEW and not approved.
@@ -44,8 +45,9 @@ async function trackingDrift(eventId: string): Promise<string> {
   const reg = await liveRegister(eventId)
   if (!reg) return 'no approved list: skipped'
   const { data: site } = await supabaseAdmin.from('event_sites').select('live_url').eq('event_id', eventId).maybeSingle()
-  let origin = ''; try { origin = new URL(site?.live_url as string).origin } catch { return 'no website' }
-  const scan = await scanTracking(origin)
+  const scope = scopeOf(site?.live_url as string | undefined)
+  if (!scope) return 'no website'
+  const scan = await scanTracking(homeUrl(scope))
   if (scan.error || !scan.found.length) return `scan problem: ${scan.error ?? 'nothing found'}`   // never alert on a scan that failed
   const bad = compare(reg.register, scan).filter(v => v.status === 'unapproved')
   const keys = bad.map(v => v.key).sort()
