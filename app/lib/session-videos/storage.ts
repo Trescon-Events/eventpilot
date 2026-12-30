@@ -129,6 +129,13 @@ export async function objectSize(key: string): Promise<number | null> {
   const res = await aws.fetch(objectUrl(endpoint, key), { method: 'HEAD' })
   return res.ok ? Number(res.headers.get('content-length') ?? 0) : null
 }
+/** The first bytes of an object, to check what a file really is. */
+export async function readFirstBytes(key: string, count = 1024): Promise<Uint8Array> {
+  const { aws, endpoint } = r2()
+  const res = await aws.fetch(objectUrl(endpoint, key), { headers: { Range: `bytes=0-${count - 1}` } })
+  if (!res.ok) throw new Error(`Could not read the file (${res.status}).`)
+  return new Uint8Array(await res.arrayBuffer()).slice(0, count)
+}
 /** Streams an object to a file (the worker's scratch disk). The original is never written back. */
 export async function downloadToFile(key: string, path: string): Promise<void> {
   mkdirSync(dirname(path), { recursive: true })
