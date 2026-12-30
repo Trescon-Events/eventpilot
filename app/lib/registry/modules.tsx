@@ -33,7 +33,7 @@ export type ModuleAccess =
   | { kind: 'role_or_dept_or_admin'; roles: string[]; dept: string; grantKey?: string }  // e.g. finance role OR Finance dept OR admin
   | { kind: 'role_or_dept_not_admin'; roles: string[]; dept: string } // same, but admins see a separate Administration-section tile instead
   | { kind: 'has_reports_or_admin' }
-  | { kind: 'smart_data'; need: 'lookup' | 'request' | 'drt' | 'lead' }              // its own roles table (ld_roles), see app/lib/smart-data/access.ts
+  | { kind: 'smart_data'; need: 'lookup' | 'request' | 'drt' | 'lead' | 'link' }              // its own roles table (ld_roles), see app/lib/smart-data/access.ts
   | { kind: 'event_permission'; permissionKey: string }
     // Per-event RBAC (event_access_assignments / access_role_permissions,
     // see app/lib/access/event-access.ts). Requires an eventId at check
@@ -1368,12 +1368,20 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'smart_data', need: 'drt' },
     },
     {
-      key: 'smart-data-categories', label: 'Smart Data categories',
-      description: 'The L1 and L2 list used on requests and companies.',
+      key: 'smart-data-fields', label: 'Smart Data fields and values',
+      description: 'The dropdown values used in HubSpot: targets, L1, L2 and industry. Edited here, followed by HubSpot.',
       icon: I.gear, color: '#0291DB',
-      href: '/smart-data/categories',
-      breadcrumbPattern: '/smart-data/categories', breadcrumbParent: 'smart-data',
+      href: '/smart-data/fields',
+      breadcrumbPattern: '/smart-data/fields', breadcrumbParent: 'smart-data',
       access: { kind: 'smart_data', need: 'lead' },
+    },
+    {
+      key: 'smart-data-event-targets', label: 'Events and targets',
+      description: 'Which HubSpot target value belongs to each event.',
+      icon: I.target, color: '#0291DB',
+      href: '/smart-data/event-targets',
+      breadcrumbPattern: '/smart-data/event-targets', breadcrumbParent: 'smart-data',
+      access: { kind: 'smart_data', need: 'link' },
     },
     {
       key: 'smart-data-hubspot-fields', label: 'Smart Data HubSpot fields',

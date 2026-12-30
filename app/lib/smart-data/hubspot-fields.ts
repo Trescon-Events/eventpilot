@@ -11,6 +11,7 @@ export const CONTACT_FIELDS: FieldDef[] = [
   { key: 'company', label: 'Company name', property: 'company', rule: 'update' },
   { key: 'website', label: 'Company website', property: 'website', rule: 'update' },
   { key: 'country', label: 'Country', property: 'country', rule: 'update' },
+  { key: 'countryList', label: 'Country (the "Country-list" dropdown)', property: 'country_list', rule: 'update', note: 'Left empty when HubSpot has no such country.' },
   { key: 'city', label: 'City', property: 'city', rule: 'fill' },
   { key: 'linkedin', label: 'LinkedIn link', property: 'linkedin', rule: 'fill' },
   { key: 'linkedinNative', label: 'LinkedIn link (HubSpot\'s own field)', property: 'hs_linkedin_url', rule: 'fill' },

@@ -48,6 +48,7 @@ const nextConfig: NextConfig = {
   // bookmark keeps working; the moved pages themselves are the only copies.
   async redirects() {
     return [
+      { source: '/smart-data/categories', destination: '/smart-data/fields', permanent: false },
       { source: '/admin/branding/corporate', destination: '/brand-content/brand/book', permanent: false },
       { source: '/admin/branding/fonts', destination: '/brand-content/brand/fonts', permanent: false },
       { source: '/admin/branding/cleaning-cycle-template', destination: '/brand-content/brand/creative-standards?tab=photo', permanent: false },

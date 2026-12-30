@@ -16,6 +16,17 @@
 - **Separate fix, own PR:** `middleware.ts` sent everyone but platform admins away from `/admin/websites`, so the site approvers (Lohith, Fouzan) could not open the pages they approve. Fixed; the real check stays in the page's own layout and API routes.
 - **Next session:** the same website setup for Trescon's own 2027 event sites (starting text: `~/dfws-migration/NEXT-SESSION-PROMPT.md`). Hostname + path matching comes first. Not decided: a weekly run of this check with alerts.
 
+## Smart Data phase 2A, Release B: Fields and values, Events and targets (30 Dec 2026) — Claude Code with Madhu. BUILT, NOT LIVE: waits for Madhu's yes
+
+- **What:** `/smart-data/fields` (replaces Categories): 13 HubSpot dropdowns kept in EventPilot, followed by HubSpot. `/smart-data/event-targets`: which target value belongs to each event; suggestions only, a person confirms (DRT, Marketing, module admins).
+- **Never PATCH a HubSpot property's options anywhere else.** HubSpot replaces the whole list. `app/lib/smart-data/value-list.ts` is the only writer: read, back up, learn, change, check nothing is lost, read again, send, read back, put back what was lost. `value-sync.ts` compares, `fields.ts` is the service (one change per field at a time).
+- **First write per field:** Super Admin only, after "See before and after"; it is refused when HubSpot's list changed since. Later changes send themselves.
+- **Nightly** (`data-worker`, after 02:00 India): compares every field, mails the DRT lead only when a decision is needed. The first import is silent and writes nothing to HubSpot. Then suggestions for upcoming events are prepared.
+- **Rules from Madhu (30 Dec):** Free and Paid may both be linked, staff choose, nothing pre-selected; no new values with a year; company target fields (`delegate_target` etc. on companies) are left alone; contacts are never deleted automatically after they reach HubSpot.
+- **SQL:** `supabase/smart_data_2a_fields_migration.sql`, tested on a throwaway database, NOT applied in production.
+- **Blocked on:** the stored HubSpot key still lacks `crm.schemas.contacts.write` and `crm.schemas.companies.write` (checked 30 Dec). Reading works; every write fails with a plain message until then.
+- **After go-live:** Madhu approves the HubSpot field list again (it gained the country dropdown; no request can be sent before that). Three L2 values wait for the first write: Translation & Localization, Publishing, Wellness & Health Retreats. The DRT lead confirms events the week of 4 Jan and places 74 L2 values under an L1.
+
 ## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Went live 30 Dec 2026
 
 - Plan: `docs/build_suggestions/smart-data-phase-2a.md` (releases A, B, C, D; Madhu says yes to each before SQL or push). Branch `feat/smart-data-2a`, worktree `~/EventPilot-smart-data-2a`.
@@ -26,7 +37,6 @@
 - Also fixed: Speaker Proposals told producers "Dubai Police have decided" whatever the client. It now uses the event's client name, then its umbrella's, then "The client".
 - **SQL:** `supabase/smart_data_2a_credits_migration.sql` applied in production 30 Dec 2026.
 - **Next, Madhu:** who tops up each tool, and the backup (until then warnings go to the Super Admin); Apollo's renewal date.
-- **Release B is not started and waits for Madhu:** HubSpot key needs `crm.schemas.contacts.write` and `crm.schemas.companies.write`; one event often has a Free and a Paid delegate target but the plan links one; some target values carry a year; most events have no series or city, so matches need confirming; companies have their own target fields the plan does not mention.
 
 ## Booth Artwork (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PR #37)
 

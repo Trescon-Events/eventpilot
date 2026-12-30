@@ -9,6 +9,8 @@ import { CHUNK, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
 import { getMapping } from './mapping'
 import { exclusions, eventName, loadRequest, overBudget, type PersonInput, type RequestRow } from './requests'
 import { missing, relevantL2 } from './requirements'
+import { countryOption } from './country'
+import { countryTable } from './fields'
 import { categories, checkEmail, guessCategories, profileLink, website } from './tools'
 import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigator, linkedinKey, linkedinUrl, nameKey, sameCompany } from './normalize'
 
@@ -105,7 +107,7 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: string[]): Promise<{ people: Outgoing[]; unfit: string[] }> {
   const cats = new Map((await categories()).map(c => [c.l2, c])), saved = new Map<string, Saved>()
   for (const ids of parts(rows.map(x => x.contact_id).filter((x): x is string => !!x), 100)) for (const c of ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).in('id', ids)) as unknown as Saved[]) saved.set(c.id, c)
-  const out: Outgoing[] = [], unfit: string[] = [], late: string[] = [], skip = await exclusions(r.id)   // someone may have been excluded for this event since
+  const table = await countryTable(), out: Outgoing[] = [], unfit: string[] = [], late: string[] = [], skip = await exclusions(r.id)   // someone may have been excluded for this event since
   for (const x of rows) {
     const c = x.contact_id ? saved.get(x.contact_id) : undefined, order = ['good', 'risky']
     const typed = emailOf(x.input.fix?.email), e = c?.emails.filter(m => order.includes(m.status) && emailOf(m.email) && (!typed || m.email === typed)).sort((a, b) => Number(a.former) - Number(b.former) || order.indexOf(a.status) - order.indexOf(b.status))[0], domain = domainOf(c?.company?.domain ?? c?.company?.website)
@@ -118,11 +120,11 @@ async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: s
     out.push({
       id: x.id, email: e.email, linkedinUrl: c.linkedin_url, list: e.status === 'good' ? 'ready' : 'risky', checkedAt: c.enriched_at, keepHubspotEmail: x.choice === 'keep_hubspot_email',
       values: {
-        firstName: c.first_name, lastName: c.last_name, jobTitle: c.job_title, company: c.company!.name, website: domain, country: c.country, city: c.city, linkedin: c.linkedin_url, linkedinNative: c.linkedin_url,
-        l1: l2[0].l1, l2: l2.map(k => k.hubspot_l2!), industry: c.company!.industry, seniority: c.seniority, mobile: mobile?.phone, phone: other?.phone, source: 'DRT Bulk Upload', tags,
+        firstName: c.first_name, lastName: c.last_name, jobTitle: c.job_title, company: c.company!.name, website: domain, country: c.country, countryList: countryOption(c.country, table.options, table.chosen), city: c.city, linkedin: c.linkedin_url, linkedinNative: c.linkedin_url,
+        l1: l2[0].hubspot_l1 ?? l2[0].l1, l2: l2.map(k => k.hubspot_l2!), industry: c.company!.industry, seniority: c.seniority, mobile: mobile?.phone, phone: other?.phone, source: 'DRT Bulk Upload', tags,
         emailStatus: cap(e.status), emailCheckedOn: e.checked_at?.slice(0, 10), enrichedOn: c.enriched_at?.slice(0, 10), doNotCall: c.phones.some(p => p.do_not_call) ? 'true' : null,
       },
-      company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, checkedAt: null, values: { name: c.company!.name, country: c.company!.country, l1: all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
+      company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, checkedAt: null, values: { name: c.company!.name, country: c.company!.country, l1: all[0]?.hubspot_l1 ?? all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
     })
   }
   if (late.length) ok(await people().update({ status: 'excluded' }).in('id', late))

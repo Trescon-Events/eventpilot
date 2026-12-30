@@ -7,6 +7,7 @@ import { apolloNearlyUsed } from '@/app/lib/credits/service'
 import { getSettings } from './settings'
 import { getMapping } from './mapping'
 import { tell } from './request-tell'
+import { categories } from './tools'
 import { createTask, mirrorTask } from './request-task'
 import { queryFrom, type EnrichInput } from './engine'
 import { companyKey, companyTokens, domainOf, emailOf, linkedinKey, sameCompany } from './normalize'
@@ -236,7 +237,7 @@ export async function createRequest(staffId: string, b: Record<string, unknown>)
   const directory = text(f.directory, 500)
   if (directory && !/^https?:\/\//i.test(directory)) return { error: 'The directory link must start with http.' }
   const brief: Brief = { has: list(f.has), directory, description: text(f.description, 3000), l1: [], l2: list(f.l2), titles: list(f.titles), seniorities: list(f.seniorities), countries: list(f.countries), sizes: list(f.sizes) }
-  const cats = (ok(await supabaseAdmin.from('ld_categories').select('l1, l2').eq('active', true)) ?? []) as { l1: string; l2: string }[], asked = list(f.l1)
+  const cats = await categories(), asked = list(f.l1)
   brief.l2 = brief.l2.filter(x => cats.some(c => c.l2 === x))
   brief.l1 = [...new Set([...asked.filter(x => cats.some(c => c.l1 === x)), ...cats.filter(c => brief.l2.includes(c.l2)).map(c => c.l1)])]
   const row = ok(await requests().insert({ name, purpose, event_id: eventId, umbrella_id: umbrellaId, no_event_reason: reason, needed_by: neededBy, wanted, wants_phone: b.wantsPhone === true, notes: text(b.notes, 3000) || null, brief, requester_id: staffId }).select('*').single()) as RequestRow
