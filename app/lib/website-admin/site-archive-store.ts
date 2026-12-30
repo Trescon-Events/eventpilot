@@ -14,6 +14,15 @@ export async function liveArchives(ids: string[]): Promise<Map<string, Archive[]
   return new Map((data ?? []).map(v => [v.event_id as string, archivesOf(v.snapshot)]))
 }
 
+/** Archives that were taken offline, newest first: they can be put back, because Cloudflare keeps the frozen version. */
+export async function removedArchives(id: string, current: Archive[]): Promise<Archive[]> {
+  const { data, error } = await supabaseAdmin.from('website_versions').select('snapshot').eq('event_id', id).eq('kind', ARCHIVE_KIND).in('status', ['published', 'superseded']).order('published_at', { ascending: false }).limit(50)
+  if (error) throw new Error('The archives could not be read.')
+  const out: Archive[] = []
+  for (const a of (data ?? []).flatMap(v => archivesOf(v.snapshot))) if (![...current, ...out].some(x => x.at === a.at || x.event_id === a.event_id)) out.push(a)
+  return out
+}
+
 type Project = { name: string; canonical_deployment: { url?: string } | null }
 async function projects(account: string, token: string): Promise<Project[]> {
   const out: Project[] = []
@@ -42,6 +51,14 @@ export async function findFrozen(series: Series, folder: string): Promise<string
   await Promise.all(Array.from({ length: 6 }, async () => { while (i < urls.length) { const u = urls[i++]; try { const r = await getUrl(`${u}/`); if (r.ok && pageSignature(await r.text()) === want) found.push(u) } catch { /* another website that does not answer is not a match */ } } }))
   if (found.length === 1) return found[0]
   throw new Error(found.length ? 'Two websites in Cloudflare look exactly the same, so EventPilot cannot be sure which one to keep. Nothing was changed.' : 'EventPilot could not find the published version of this website in Cloudflare. If a new version was published in the last few minutes, wait and try again. Nothing was changed.')
+}
+
+/** The version found a moment ago is checked again before it is saved: it is still a published version of the Trescon account, and still the website that visitors see. */
+export async function stillFrozen(series: Series, folder: string, origin: string): Promise<boolean> {
+  const token = await getGlobalSecret(GLOBAL_SECRET_IDS.cloudflarePagesReadTrescon)
+  if (!token || !isFrozen(origin)) return false
+  const [list, live, copy] = await Promise.all([projects(series.cloudflareAccount, token), getUrl(editionUrl(series, folder)).then(r => (r.ok ? r.text() : '')), getUrl(`${origin}/`).then(r => (r.ok ? r.text() : ''))])
+  return list.some(p => p.canonical_deployment?.url === origin) && !!pageSignature(live) && pageSignature(live) === pageSignature(copy)
 }
 
 /** Does the new address already show something else? Free: it does not open, it leads elsewhere, or it only shows this same website (some folders answer for everything that starts with their name).
