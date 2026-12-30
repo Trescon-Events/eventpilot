@@ -44,17 +44,18 @@ export async function report(token: string, property: string, body: object) {
   return await r.json() as { rows?: { dimensionValues: { value: string }[]; metricValues: { value: string }[] }[] }
 }
 
-/** Shared by the visit alerts and the daily summary: this site's GA4 property, the filter for its own pages and a service-account token (or the reason it is not available). */
-export async function ga4Context(eventId: string): Promise<{ token: string; property: string; host: string; label: string; siteFilter: object } | { error: string }> {
+/** Shared by the visit alerts and the daily summary: this site's GA4 property, the filter for its own pages and a service-account token (or the reason it is not available). wholeDomain = every page of the domain, for the totals of a series. */
+export async function ga4Context(eventId: string, wholeDomain = false): Promise<{ token: string; property: string; host: string; label: string; siteFilter: object } | { error: string }> {
   const { data: site } = await supabaseAdmin.from('event_sites').select('id, live_url').eq('event_id', eventId).maybeSingle()
   if (!site) return { error: 'This event has no registered website.' }
   const { data: conn } = await supabaseAdmin.from('site_connections').select('property_ref').eq('site_id', site.id).eq('provider', 'ga4').maybeSingle()
   if (!conn?.property_ref) return { error: 'Google Analytics is not connected for this site yet.' }
   const scope = await siteScope(site.live_url as string | null)
   if (!scope) return { error: 'No live web address registered.' }
+  const part = wholeDomain ? { ...scope, base: '/', without: [] } : scope
   const token = await getGoogleServiceAccountToken()
   if (!token) return { error: 'The Google connection is not configured on the server.' }
-  return { token, property: conn.property_ref as string, host: scope.host, label: siteKey(scope), siteFilter: ga4SiteFilter(scope) }
+  return { token, property: conn.property_ref as string, host: scope.host, label: siteKey(part), siteFilter: ga4SiteFilter(part) }
 }
 
 /** Last 29 complete days (yesterday back), this site's own pages only. */

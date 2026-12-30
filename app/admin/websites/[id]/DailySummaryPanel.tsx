@@ -14,7 +14,7 @@ const FIGURES: [string, string][] = [
 type Settings = { enabled: boolean; recipients: string[]; send_time_dubai: string; subject_prefix: string; figures: Record<string, boolean> }
 type Ver = { id: string; status: string; note: string | null; created_at: string; restored_from: string | null }
 type Info = { configured: boolean; updatedAt: string | null; updatedByName: string | null }
-type Site = { brand: string; short: string; visitors: boolean } | null
+type Site = { brand: string; short: string; visitors: boolean; series?: string | null } | null
 type Run = { day: string; at: string; info: { ok?: boolean; error?: string; problems?: string[] } } | null
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const inp: React.CSSProperties = { padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
@@ -61,6 +61,7 @@ export default function DailySummaryPanel({ eventId }: { eventId: string }) {
   const act = async (payload: object, after?: () => void) => { const x = await post(payload); setToast({ text: x.msg, type: x.ok ? 'success' : 'error' }); if (x.ok) { after?.(); refresh() } }
 
   if (!draft || !current || !live) return <Card padded>Loading…</Card>
+  if (site?.series) return <Card padded><div style={{ fontWeight: 700 }}>Daily summary email</div><div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>{site.brand} has its own section in the {site.series} daily email, which covers the whole series. Its recipients and send time are set on the {site.series} series website.</div></Card>
   const lbl: React.CSSProperties = { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px' }
   return (
     <div style={{ display: 'grid', gap: '16px' }}>

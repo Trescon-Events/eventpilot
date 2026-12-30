@@ -1,0 +1,101 @@
+import { buildSummary, esc, ga4Figures, hubspotFigures, hubspotKey, line, table, type Built, type Ga4Figures, type HubspotFigures, type SummarySettings } from './daily-summary'
+import { dubaiYesterday } from './daily-summary-time'
+import { profileForUrl, profileOrder, siteProfile, type SiteProfile } from './profiles'
+import { liveBanner } from './site-setup-store'
+import { allSites } from './sites'
+
+/* The daily email of a series (World AI Show): one email for all its websites, with an overview, a section per edition and the series page last. An edition joins as soon as its website is
+   registered in EventPilot. The figures and rules are those of the single-website email (daily-summary.ts); only the layout differs. */
+
+/** tracked = the shared banner and tracking are switched on for this website; without it, no visits means "not measured", not zero. */
+export type SeriesPart = { site: SiteProfile; tracked: boolean; hubspot: HubspotFigures | null; ga4: Ga4Figures | null }
+export type SeriesFigures = { name: string; parts: SeriesPart[]; all: { hubspot: HubspotFigures | null; ga4: Ga4Figures | null }; problems: string[] }
+
+const wantsHubspot = (f: SummarySettings['figures']) => f.newContacts || f.forms || f.totals || f.industry || f.country || f.seniority
+const wantsGoogle = (f: SummarySettings['figures']) => f.visits || f.leads || f.sources || f.pages || f.countries
+
+async function collect(anchorId: string, home: SiteProfile, s: SummarySettings): Promise<SeriesFigures> {
+  const day = dubaiYesterday(), problems: string[] = [], hs = wantsHubspot(s.figures), ga = wantsGoogle(s.figures)
+  const key = hs ? await hubspotKey() : null
+  if (hs && !key) problems.push('HubSpot: no read-only key has been saved yet, so contact figures are left out.')
+  const contacts = async (site: SiteProfile, label: string) => {
+    if (!key) return null
+    try { return await hubspotFigures(key, day, site) } catch (e) { problems.push(`${label}, HubSpot: ${e instanceof Error ? e.message : 'failed'}; contact figures are left out.`); return null }
+  }
+  const visits = async (id: string, label: string, wholeDomain = false) => {
+    if (!ga) return null
+    const g = await ga4Figures(id, wholeDomain)
+    if ('error' in g) { problems.push(`${label}, Google Analytics: ${g.error} Website figures are left out.`); return null }
+    return g
+  }
+  const members = (await allSites()).map(x => ({ id: x.anchorId, site: profileForUrl(x.siteUrl) })).filter((x): x is { id: string; site: SiteProfile } => x.site?.series === home.series).sort((a, b) => profileOrder(a.site) - profileOrder(b.site))
+  const [allGa, allHs] = await Promise.all([visits(anchorId, home.name, true), contacts(home, home.name)])
+  const parts: SeriesPart[] = []
+  // One website after the other: HubSpot allows only a few searches a second.
+  for (const m of members) {
+    const label = m.site.seriesHome ? 'Series page' : m.site.name
+    // The series page has no contact marker of its own: its contacts are the series total above.
+    const [ga4, hubspot, banner] = await Promise.all([visits(m.id, label), m.site.seriesHome ? null : contacts(m.site, label), liveBanner(m.id)])
+    parts.push({ site: m.site, tracked: banner.on, ga4: ga4 && !ga4.sessions && !banner.on ? null : ga4, hubspot })
+  }
+  return { name: home.name, parts, all: { hubspot: allHs, ga4: allGa }, problems }
+}
+
+/* eslint-disable no-restricted-syntax -- email HTML: mail clients cannot read CSS custom properties, literal colours are required (same as daily-summary.ts) */
+export function renderSeries(d: SeriesFigures, s: SummarySettings, dayLabel: string): { subject: string; html: string } {
+  const f = s.figures, dash = (n: number | undefined | null) => (n === undefined || n === null ? '–' : String(n))
+  type Col = [string, (p: { hubspot: HubspotFigures | null; ga4: Ga4Figures | null }) => number | undefined]
+  const cols: Col[] = [
+    ...(f.visits ? [['Visits', p => p.ga4?.sessions], ['People', p => p.ga4?.users]] as Col[] : []),
+    ...(f.leads ? [['Form leads', p => p.ga4?.leads]] as Col[] : []),
+    ...(f.newContacts ? [['New contacts', p => p.hubspot?.newContacts]] as Col[] : []),
+  ]
+  const cell = 'padding:7px 8px;border-bottom:1px solid #e5e7eb', num = `${cell};text-align:right`
+  const row = (name: string, p: Parameters<Col[1]>[0], bold = false) => `<tr><td style="${cell}">${bold ? `<b>${esc(name)}</b>` : esc(name)}</td>${cols.map(([, get]) => `<td style="${num}">${bold ? `<b>${dash(get(p))}</b>` : dash(get(p))}</td>`).join('')}</tr>`
+  const title = (p: SeriesPart) => (p.site.seriesHome ? 'Series page and blog' : p.site.name)
+  const short = (p: SeriesPart) => title(p).replace(`${d.name} `, '')
+  const given = (rows: { name: string; count: number }[]) => rows.some(r => r.name !== 'Not provided')
+  const overview = cols.length ? `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px;margin-top:8px"><tr><td style="${cell}"></td>${cols.map(([h]) => `<td style="${num};color:#6b7280;font-size:12px">${esc(h)}</td>`).join('')}</tr>
+${d.parts.map(p => row(short(p), p)).join('\n')}
+${row('Whole series', d.all, true)}</table>` : ''
+
+  const section = (p: SeriesPart) => {
+    const top: string[] = [], out: string[] = []
+    if (p.hubspot && f.forms) top.push(line('Contacts who submitted a form', p.hubspot.formSubmitters))
+    if (p.hubspot && f.totals) top.push(line('Contacts in HubSpot (total)', p.hubspot.total))
+    if (top.length) out.push(`<table style="font-size:15px">${top.join('')}</table>`)
+    if (p.hubspot?.newContacts) {
+      if (f.industry && given(p.hubspot.byIndustry)) out.push(table('New contacts by industry', p.hubspot.byIndustry))
+      if (f.country && given(p.hubspot.byCountry)) out.push(table('New contacts by country', p.hubspot.byCountry))
+      if (f.seniority && given(p.hubspot.bySeniority)) out.push(table('New contacts by seniority', p.hubspot.bySeniority))
+    }
+    if (p.ga4?.sessions) {
+      if (f.sources) out.push(table('Where visitors came from', p.ga4.sources))
+      if (f.pages) out.push(table('Most viewed pages', p.ga4.pages))
+      if (f.countries) out.push(table('Visitors by country', p.ga4.countries))
+    } else if (wantsGoogle(f) && (p.ga4 || !p.tracked)) out.push(`<p style="margin:6px 0 0;color:#6b7280;font-size:14px">${p.ga4 ? 'No website visits were recorded yesterday.' : 'Website visits are not measured yet: the shared cookie banner and tracking are not switched on for this website.'}</p>`)
+    return `<h2 style="margin:32px 0 6px;padding-top:16px;border-top:2px solid #1b2a41;font-size:18px;color:#1b2a41">${esc(title(p))}</h2>${out.join('\n') || '<p style="margin:0;color:#6b7280;font-size:14px">No figures are available.</p>'}`
+  }
+  const notes = ['Website figures come from Google Analytics and only count visitors who accepted cookies, so they are lower than real traffic. Someone who visits two editions counts once in "Whole series", so the lines can add up to more.',
+    `Contact figures: the same day, midnight to midnight Dubai time. A contact is counted under the edition of the latest form they filled in. "Whole series" also includes contacts who agreed to ${d.name} updates.`]
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:620px;margin:0 auto;padding:16px">
+<h1 style="margin:0 0 2px;font-size:22px;color:#1b2a41">${esc(d.name)}: daily summary</h1>
+<p style="margin:0 0 12px;color:#6b7280;font-size:13px">For ${esc(dayLabel)} (Dubai time)</p>
+${d.problems.length ? `<p style="margin:0 0 12px;padding:10px;background:#fef3c7;font-size:13px">${d.problems.map(esc).join('<br>')}</p>` : ''}
+${overview}
+${d.parts.map(section).join('\n')}
+<hr style="border:none;border-top:1px solid #e5e7eb;margin:28px 0 8px">
+<p style="color:#6b7280;font-size:12px;line-height:1.5">${notes.map(esc).join('<br>')}</p>
+</body></html>`
+  const n = d.all.hubspot?.newContacts
+  return { subject: `${s.subject_prefix}${n === undefined ? '' : `: ${n} new contact${n === 1 ? '' : 's'}`}`, html }
+}
+/* eslint-enable no-restricted-syntax */
+
+/** The daily email of a website: its own, or for the home of a series the one email of the whole series. */
+export async function buildDailyEmail(anchorId: string, s: SummarySettings): Promise<Built> {
+  const site = await siteProfile(anchorId)
+  if (!site?.seriesHome) return buildSummary(anchorId, s)
+  const d = await collect(anchorId, site, s)
+  return { ...renderSeries(d, s, dubaiYesterday().label), problems: d.problems, hubspot: d.all.hubspot, ga4: d.all.ga4 }
+}

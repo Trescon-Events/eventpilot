@@ -1,7 +1,7 @@
 import { siteByAnchor } from './sites'
-import { profileForUrl, type SiteProfile } from './profiles-list'
+import { profileForUrl, profileOrder, type SiteProfile } from './profiles-list'
 
-export { profileForUrl, type SiteProfile }
+export { profileForUrl, profileOrder, type SiteProfile }
 export async function siteProfile(anchorId: string): Promise<SiteProfile | null> {
   return profileForUrl((await siteByAnchor(anchorId))?.siteUrl)
 }

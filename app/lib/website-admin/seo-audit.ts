@@ -100,7 +100,7 @@ async function collect(scope: SiteScope, siteId: string, edition: Edition): Prom
   // The site's redirect list lives in its own repository.
   const profile = profileForUrl(home)
   let redirects: AuditInput['redirects'] = null, redirectsWhy = 'EventPilot is not connected to this website\'s code, so its redirect list could not be read.'
-  if (profile && githubAppConfigured()) {
+  if (profile?.repo && githubAppConfigured()) {
     try {
       const file = await readRepoFile(profile.repo, 'public/_redirects')
       const from = [...new Set(parseRedirects(file?.text ?? '').filter(r => r.code >= 300 && r.code < 400 && !/[*:]/.test(r.from) && r.from !== '/').map(r => r.from))].slice(0, 200)
