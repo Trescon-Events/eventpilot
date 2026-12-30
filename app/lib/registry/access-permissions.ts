@@ -176,6 +176,9 @@ export const ACCESS_REGISTRY: AccessModule[] = [
       // vendor and sees it confirmed. Assignment (Ops > Access) works without these keys, like Badge Printing.
       { key: 'ops.mementos.view',   label: 'View the Mementos list and batches',                         enforced: true },
       { key: 'ops.mementos.manage', label: 'Review memento batches, send them to the memento vendor, revoke or resend', enforced: true },
+      // Booth Artwork (2026-12-30): exhibitors send booth artwork through a private link per booth. Assignment (Ops > Access) works without these keys.
+      { key: 'ops.booths.view',     label: 'View exhibitor booths and download their artwork',           enforced: true },
+      { key: 'ops.booths.manage',   label: 'Add booths, share upload links, approve artwork or ask for changes', enforced: true },
       // Speaker Doc Request (2026-10-12): Ops sees every confirmed speaker's Passport / National ID STATUS (never the files — that stays
       // sae.sensitive_documents.view) and reminds the producer from the assigned Ops person's own mailbox.
       { key: 'ops.speakers.view',   label: 'See confirmed speakers and their Passport / National ID status',  enforced: true },

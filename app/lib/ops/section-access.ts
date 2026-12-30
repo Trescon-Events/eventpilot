@@ -7,12 +7,13 @@ import type { OpsScope } from '@/app/lib/ops/scope'
    umbrella in Ops > Access (ops_section_assignments). An assignment gives (a) access to the section and (b) its
    notifications. Permissions still work too, so an existing Operations-role holder isn't locked out. */
 
-export type OpsSection = 'licenses' | 'badges' | 'speakers' | 'mementos'
+export type OpsSection = 'licenses' | 'badges' | 'speakers' | 'mementos' | 'booths'
 /** `single`: exactly one person handles the section (reminders go out as them), so only one can be assigned. */
 export const OPS_SECTIONS: Array<{ key: OpsSection; label: string; permissionPrefix: string; single?: boolean }> = [
   { key: 'licenses', label: 'Speaker Licences', permissionPrefix: 'ops.licenses' },
   { key: 'badges', label: 'Badge Printing', permissionPrefix: 'ops.badges' },
   { key: 'mementos', label: 'Mementos', permissionPrefix: 'ops.mementos' },
+  { key: 'booths', label: 'Booth Artwork', permissionPrefix: 'ops.booths' },
   { key: 'speakers', label: 'Speaker Doc Request', permissionPrefix: 'ops.speakers', single: true },
 ]
 const sectionInfo = (s: OpsSection) => OPS_SECTIONS.find(x => x.key === s)!
@@ -38,6 +39,15 @@ export async function hasSectionAccessForEvent(session: { sid?: string; adm?: bo
   if (session.adm) return true
   if (await hasEventPermission(session.sid, eventId, `${sectionInfo(section).permissionPrefix}.view`)) return true
   if (!session.sid) return false
+  return (await assignedStaffIds({ eventId }, section)).includes(session.sid)
+}
+
+/** Can act in the section (not only look): admin, ops.<section>.manage, or assigned to it. */
+export async function canManageSectionForEvent(session: { sid?: string; adm?: boolean } | null | undefined, eventId: string, section: OpsSection): Promise<boolean> {
+  if (!session) return false
+  if (session.adm) return true
+  if (!session.sid) return false
+  if (await hasEventPermission(session.sid, eventId, `${sectionInfo(section).permissionPrefix}.manage`)) return true
   return (await assignedStaffIds({ eventId }, section)).includes(session.sid)
 }
 

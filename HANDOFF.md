@@ -5,6 +5,15 @@
 
 ---
 
+## Booth Artwork (30 Dec 2026) — Claude Code with Madhu. Branch `feat/booth-artwork`, NOT live yet
+
+- **What:** Operations > Booth Artwork (`/admin/events/[id]/operations/booths`). The team adds exhibitors, copies a private link for each into their own email, checks the files, then approves or asks for changes. Exhibitors open `/public/booth-artwork/<token>` (no login) and see only the panels and print sizes of their own booth. No email goes to exhibitors; the assigned team (and whoever added the booth) is told when artwork arrives.
+- **Replaces** the three old WordPress upload forms on dubaifintechsummit.com (`exhibitor-booth-design*`, embedding forms.tresconglobal.com). Retire those pages in `~/dfs-web` only after this is live.
+- **Code:** `app/lib/booths/spec.ts` (panels, sizes, file rules; tested), `app/lib/booths/service.ts`, `app/api/public/booth-artwork/[token]`, `app/api/events/operations/booths`. New Operations section `booths` with `ops.booths.view` / `ops.booths.manage`, or assignment in Operations > Access. Sizes come from the DFS 2026 guideline PDFs: recheck them against the 2027 guidelines.
+- **Storage:** the existing private session-videos R2 bucket, prefix `booth-artwork/`. No new key.
+- **Before going live:** run `supabase/booth_artwork_migration.sql` in production (additive, three new tables), then merge.
+- **Tested** on `eventpilot-test` with fake people: 47 checks (access, guessed links, wrong and disguised files, incomplete uploads, locking, downloads, deletion) and a 70 MB upload in Chrome.
+
 ## Last session: Smart Data finished and live (29 Dec 2026) — Claude Code with Madhu
 
 - **State:** releases 1a, 1b, 2 and 3 and the follow-up fixes are live (`3e975d59`; CI passed; website and `data-worker` both run it). All Smart Data SQL is applied in production. No data request has been raised on the live site yet, and nothing has been sent to HubSpot.

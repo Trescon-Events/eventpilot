@@ -786,6 +786,15 @@ export function getModuleRegistry(): ModuleDef[] {
       },
     },
     {
+      key: 'booth-artwork', label: 'Booth Artwork',
+      description: 'Operations — a private upload link for each exhibitor booth, the artwork they sent and who is still missing something.',
+      icon: I.docLines, color: '#D9822B',
+      href: ctx => `/admin/events/${ctx.eventId}/operations/booths`,
+      needsEvent: true,
+      breadcrumbPattern: '/admin/events/:eventId/operations/booths', breadcrumbParent: 'operations',
+      access: { kind: 'event_permission', permissionKey: 'ops.booths.view' },
+    },
+    {
       key: 'operations', label: 'Operations',
       description: 'Event operations workspace — vendors today, with speaker licence procurement and other ops tools to follow.',
       icon: I.docLines, color: '#D9822B',
