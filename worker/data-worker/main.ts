@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { enrich, type EnrichInput } from '@/app/lib/smart-data/engine'
 import { engineDeps, saveResult } from '@/app/lib/smart-data/store'
 import { collectLatePhones } from '@/app/lib/smart-data/late-phones'
-import { checkCredits } from '@/app/lib/smart-data/credit-alerts'
+import { ranOut } from '@/app/lib/credits/service'
 import { Waiting } from '@/app/lib/smart-data/ledger'
 import { handleItem, type Item, type QueueStore } from '@/app/lib/smart-data/worker-loop'
 import { checkHubspot, enrichPerson, sendHubspot, undoHubspot } from '@/app/lib/smart-data/request-work'
@@ -53,9 +53,10 @@ const store: QueueStore = {
   async retry(item, error, delayMs, countAttempt) {
     must(await items().update({ status: 'queued', error, attempts: countAttempt ? item.attempts : item.attempts - 1, run_after: new Date(Date.now() + delayMs).toISOString() }).eq('id', item.id))
   },
-  async pauseJob(jobId, why) {
+  async pauseJob(jobId, why, tool) {
     const r = await supabaseAdmin.from('ld_jobs').update({ status: 'paused', paused_why: why }).eq('id', jobId).in('status', ['queued', 'running']).select('request_id')
     must(r)
+    if (tool) await ranOut(tool).catch(e => console.error('[data-worker] credit warning:', e instanceof Error ? e.message : e))
     const request = r.data?.[0]?.request_id && await loadRequest(r.data[0].request_id)
     if (request) await tell([request.assignee_id, await leadId()], request, 'Data request paused', `${why}. Press Resume on the request once this is sorted out.`)
   },
@@ -104,7 +105,7 @@ function every(ms: number, name: string, job: () => Promise<unknown>) {
   const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
   go(); setInterval(go, ms).unref()
 }
-if (!process.env.DATA_WORKER_ONCE) { every(3600_000, 'credit check', checkCredits); every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep); every(3600_000, 'clean-up proposal', proposeCleanup); every(60_000, 'clean-up', () => runApproved(() => stopping)) }
+if (!process.env.DATA_WORKER_ONCE) { every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep); every(3600_000, 'clean-up proposal', proposeCleanup); every(60_000, 'clean-up', () => runApproved(() => stopping)) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

@@ -1,4 +1,5 @@
 import { GEMINI_FLASH_MODEL } from '@/app/lib/ai/models'
+import { firecrawlCrawl, firecrawlCrawlStatus, firecrawlScrape, serper } from '@/app/lib/credits/metered'
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
 import { readFileSync } from 'fs'
@@ -32,10 +33,6 @@ export const maxDuration = 300
   this request.
 */
 
-const SERPER_URL           = 'https://google.serper.dev/search'
-const FIRECRAWL_SCRAPE_URL = 'https://api.firecrawl.dev/v2/scrape'
-const FIRECRAWL_CRAWL_URL  = 'https://api.firecrawl.dev/v2/crawl'
-
 const FETCH_TIMEOUT_MS  = 30_000
 const GEMINI_TIMEOUT_MS = 60_000
 const CRAWL_POLL_BUDGET_MS = 90_000
@@ -49,28 +46,18 @@ const SOURCE_CATEGORY_TO_DOC_CATEGORY: Record<string, string> = {
 const ARTICLE_TYPES = ['press_release', 'media_coverage', 'government', 'event_website', 'other']
 
 async function callSerper(query: string): Promise<{ url: string; title: string | null }[]> {
-  const res = await fetch(SERPER_URL, {
-    method: 'POST',
-    headers: { 'X-API-KEY': process.env.SERPER_API_KEY!, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ q: query, num: 10 }),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
-  if (!res.ok) throw new Error(`Serper error ${res.status}`)
-  const data = await res.json()
+  const res = await serper('Knowledge Base', 'search', { q: query, num: 10 }, FETCH_TIMEOUT_MS)
+  if (!res.ok || !res.json) throw new Error(`Serper error ${res.status}`)
+  const data = res.json
   return (data.organic ?? [])
     .map((r: { link?: string; title?: string }) => ({ url: r.link ?? '', title: r.title ?? null }))
     .filter((r: { url: string }) => r.url)
 }
 
-async function firecrawlScrape(url: string): Promise<{ markdown: string; title: string | null; publishedDate: string | null }> {
-  const res = await fetch(FIRECRAWL_SCRAPE_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.FIRECRAWL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, formats: ['markdown'] }),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
-  if (!res.ok) throw new Error(`Firecrawl scrape error ${res.status}`)
-  const data = await res.json()
+async function scrapePage(url: string): Promise<{ markdown: string; title: string | null; publishedDate: string | null }> {
+  const res = await firecrawlScrape('Knowledge Base', { url, formats: ['markdown'] }, FETCH_TIMEOUT_MS)
+  if (!res.ok || !res.json) throw new Error(`Firecrawl scrape error ${res.status}`)
+  const data = res.json
   return {
     markdown:      data.data?.markdown ?? '',
     title:         data.data?.metadata?.title ?? null,
@@ -81,26 +68,17 @@ async function firecrawlScrape(url: string): Promise<{ markdown: string; title: 
 // Firecrawl's crawl endpoint is asynchronous — kick it off, then poll until
 // it completes (or times out) and collect the URLs of the pages it found.
 async function firecrawlDiscoverUrls(url: string, limit: number): Promise<string[]> {
-  const startRes = await fetch(FIRECRAWL_CRAWL_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.FIRECRAWL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, limit, scrapeOptions: { formats: ['links'] } }),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
-  if (!startRes.ok) throw new Error(`Firecrawl crawl error ${startRes.status}`)
-  const { id } = await startRes.json()
+  const startRes = await firecrawlCrawl('Knowledge Base', { url, limit, scrapeOptions: { formats: ['links'] } }, FETCH_TIMEOUT_MS)
+  if (!startRes.ok || !startRes.json) throw new Error(`Firecrawl crawl error ${startRes.status}`)
+  const { id } = startRes.json
   if (!id) return []
 
-  const statusUrl = `${FIRECRAWL_CRAWL_URL}/${id}`
   const deadline = Date.now() + CRAWL_POLL_BUDGET_MS
 
   while (Date.now() < deadline) {
-    const pollRes = await fetch(statusUrl, {
-      headers: { Authorization: `Bearer ${process.env.FIRECRAWL_API_KEY}` },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    })
-    if (!pollRes.ok) throw new Error(`Firecrawl crawl status error ${pollRes.status}`)
-    const poll = await pollRes.json()
+    const pollRes = await firecrawlCrawlStatus('Knowledge Base', id, FETCH_TIMEOUT_MS)
+    if (!pollRes.ok || !pollRes.json) throw new Error(`Firecrawl crawl status error ${pollRes.status}`)
+    const poll = pollRes.json
 
     if (poll.status === 'completed') {
       const urls = (poll.data ?? [])
@@ -198,7 +176,7 @@ async function executeRun(runId: string, config: { id: string; auto_publish_thre
     log(`source "${source.name}" (${source.source_type}) — starting`)
     try {
       if (source.source_type === 'event_registry') {
-        const { markdown } = await firecrawlScrape(source.config.url)
+        const { markdown } = await scrapePage(source.config.url)
         const events = await extractEventRegistry(genAI, markdown)
         eventRegistryData = events
         await supabaseAdmin.from('kb_intel_config').update({
@@ -237,7 +215,7 @@ async function executeRun(runId: string, config: { id: string; auto_publish_thre
 
       for (const candidate of newUrls) {
         try {
-          const { markdown, title, publishedDate } = await firecrawlScrape(candidate.url)
+          const { markdown, title, publishedDate } = await scrapePage(candidate.url)
           const effectiveTitle = candidate.title ?? title ?? candidate.url
           const scored = await scoreArticle(genAI, effectiveTitle, markdown, eventContext)
           log(`  scored ${candidate.url} → ${scored.score}`)

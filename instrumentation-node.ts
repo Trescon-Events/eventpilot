@@ -1,4 +1,5 @@
 import { hydrateManagedKeys } from '@/app/lib/integrations/managed-keys'
+import { checkCredits } from '@/app/lib/credits/service'
 import { runDueSummaries } from '@/app/lib/website-admin/daily-summary-run'
 
 /* Node-only part of instrumentation.ts (kept in its own file so the Edge bundle never sees crypto). Loads the API keys stored in EventPilot
@@ -22,4 +23,18 @@ export function startDailySummaries() {
       .finally(() => { running = false })
   }, 5 * 60_000)
   t.unref?.()
+}
+
+/* Balances of every paid tool, read each hour, with a warning when one runs low (app/lib/credits). It runs here and not in the data worker because only this service
+   holds every tool's key. Live service only, for the same reason as above. */
+export function startCreditChecks() {
+  if (process.env.RAILWAY_ENVIRONMENT_NAME !== 'production') return
+  let running = false
+  const go = () => {
+    if (running) return
+    running = true
+    checkCredits().catch(e => console.error('[credits]', e instanceof Error ? e.message : e)).finally(() => { running = false })
+  }
+  setTimeout(go, 60_000).unref?.()
+  setInterval(go, 3600_000).unref?.()
 }

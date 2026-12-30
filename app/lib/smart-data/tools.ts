@@ -14,10 +14,10 @@ import { companyKey, nameKey } from './normalize'
 
 export interface Payer { staffId?: string | null; eventId?: string | null; jobId?: string | null; requestId?: string | null }
 export interface Category { l1: string; l2: string; hubspot_l2: string | null }
-const page = (url: string) => fetchPageText(url)
+const page = (url: string) => fetchPageText(url, undefined, 'Smart Data'), search = (q: string, num?: number) => webSearch(q, num, 'Smart Data')
 const FREE_MAIL = /^(gmail|yahoo|hotmail|outlook|live|icloud|aol|proton|protonmail|rediffmail|ymail|gmx|msn|me|mail)\./
 
-export const profileLink = (p: { firstName?: string | null; lastName?: string | null; company?: string | null }) => findProfileLink(p, webSearch)
+export const profileLink = (p: { firstName?: string | null; lastName?: string | null; company?: string | null }) => findProfileLink(p, search)
 
 /** Remembers every answer, "Not found" included, for 90 days. A failure is not an answer and is not remembered. */
 export async function website(name: string, country: string | null, payer: Payer, emailDomain?: string | null): Promise<Found & { remembered: boolean }> {
@@ -27,7 +27,7 @@ export async function website(name: string, country: string | null, payer: Payer
   if (had && Date.now() - Date.parse(had.checked_at) < 90 * 864e5 && (had.domain || !hint)) return { domain: had.domain, reason: had.reason ?? '', remembered: true }
   let partly = false
   const r = await findWebsite(name, country, {
-    search: webSearch, page, ask: askAi,
+    search, page, ask: askAi,
     apollo: async n => {
       try { return (await paidCall(ledgerStore, { provider: 'apollo', operation: 'company', callKey: `apollo:company:${name_key}`, ...payer }, () => liveProviders().apolloCompany(n))).value }
       catch (e) {

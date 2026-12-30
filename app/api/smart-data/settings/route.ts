@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ settings, roles: roles.data, staff: staff.data, autoRequesterDepartment: AUTO_REQUESTER_DEPARTMENT, admin: who.can.admin })
 }
 
-const NUMBERS = ['lookupsPerDay', 'phonesPerDay', 'requestCreditLimit', 'apolloAlertFirst', 'apolloAlertSecond', 'lushaAlertLeft'] as const
+const NUMBERS = ['lookupsPerDay', 'phonesPerDay', 'requestCreditLimit'] as const
 
 export async function POST(req: NextRequest) {
   const who = await requireSmartData(req, 'lead')
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     else {
       if (!who.can.admin) return deny()
       if (key === 'backupManagerId') { if (value !== null && !(await isStaff(value))) return bad('Choose an active staff member.') }
-      else if (NUMBERS.includes(key)) { if (!Number.isInteger(value) || value < 0 || value > (key.startsWith('apolloAlert') ? 100 : 100_000)) return bad(key.startsWith('apolloAlert') ? 'Give a whole number from 0 to 100.' : 'Give a whole number.') }
+      else if (NUMBERS.includes(key)) { if (!Number.isInteger(value) || value < 0 || value > 100_000) return bad('Give a whole number.') }
       else return bad('Unknown setting')
     }
     // ld_settings.value is not null, so "no backup manager" removes the row.

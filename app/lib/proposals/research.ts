@@ -136,7 +136,7 @@ ${producerPages.map((p, i) => `[Q${i}] ${p.url}\n${p.text}`).join('\n\n')}
   const imageList = g1.image.slice(0, 8).map((m, i) => `[I${i}] ${m.title} (page: ${m.pageUrl})`).join('\n')
   const logoList = logoImgs.filter(m => !BAD_IMAGE_HOST.test(m.imageUrl)).map((m, i) => `[L${i}] ${m.title} (page: ${m.pageUrl})`).join('\n')
 
-  const prompt1 = `You are a careful research analyst preparing a one-card profile of a PROPOSED conference speaker for a police-led summit. Wrong facts are embarrassing, so accuracy beats completeness. Use ONLY the material below — never your own memory.
+  const prompt1 = `You are a careful research analyst preparing a one-card profile of a PROPOSED conference speaker. Wrong facts are embarrassing, so accuracy beats completeness. Use ONLY the material below — never your own memory.
 
 THE PERSON (as given by our team; may be messy or misspelled)
 Name: ${clean(input.name)}

@@ -256,6 +256,8 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/admin/toolkit') ||
     pathname.startsWith('/admin/bespoke') ||
     pathname.startsWith('/admin/commercial') ||
+    // 2026-12-30: Credits. Sign-in only here; app/admin/credits/layout.tsx and its API check for a Smart Data admin, the DRT lead or the backup manager.
+    pathname.startsWith('/admin/credits') ||
     pathname.startsWith('/admin/task-manager') ||
     // 2026-09-01: Khalifa gets view-only status on his own PRs here — the
     // real allowlist (Madhu decide, Khalifa view-only, everyone else

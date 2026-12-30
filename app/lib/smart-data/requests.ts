@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import type { Abilities } from './roles'
 import { getAbilities } from './abilities'
 import { allRows, howMany, ok, parts } from './db'
-import { readBalances } from './credits'
+import { apolloNearlyUsed } from '@/app/lib/credits/service'
 import { getSettings } from './settings'
 import { getMapping } from './mapping'
 import { tell } from './request-tell'
@@ -40,12 +40,11 @@ export async function countsOf(ids: string[]): Promise<Map<string, Counts>> {
   return out
 }
 
-/* Asked at most every 5 minutes: it is a call to Apollo and Lusha. */
+/* Asked at most every 5 minutes: it is a call to Apollo. */
 let phones: { at: number; low: boolean } | null = null
 async function phonesNeedAdmin(): Promise<boolean> {
   if (!phones || Date.now() - phones.at > 300_000) {
-    const [b, s] = await Promise.all([readBalances(), getSettings()])
-    phones = { at: Date.now(), low: !b.apollo || (b.apollo.used / b.apollo.total) * 100 >= s.apolloAlertSecond }
+    phones = { at: Date.now(), low: await apolloNearlyUsed() }
   }
   return phones.low
 }

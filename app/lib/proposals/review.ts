@@ -60,12 +60,19 @@ export async function sendReviewEmail(a: { eventId: string; to: string; name: st
 }
 export { sendGraphMail }
 
+/** Who the client is, as the event says (or its umbrella). "The client" when nobody has filled it in. */
+export async function clientNameOf(eventId: string): Promise<string> {
+  const { data } = await supabaseAdmin.from('events').select('client_name, umbrella:event_umbrellas(client_name)').eq('id', eventId).maybeSingle()
+  const umbrella = data?.umbrella as unknown as { client_name: string | null } | null | undefined
+  return data?.client_name?.trim() || umbrella?.client_name?.trim() || 'The client'
+}
+
 /** Tells the producer who shared the batch (bell; email only when everything has been actioned). Never throws. */
 export async function notifyProducer(ctx: { batch: { id: string; event_id: string; name: string; shared_by: string | null; shared_by_email: string | null }; eventName: string }, n: { type: 'rejected' | 'comment' | 'complete'; reviewer: string; speaker?: string; text?: string; approved?: number; rejected?: number }): Promise<void> {
   try {
     const path = `/admin/events/${ctx.batch.event_id}/stakeholders/speaker-proposals/${ctx.batch.id}`
     const title = n.type === 'complete' ? `All speakers actioned — ${ctx.batch.name}` : n.type === 'rejected' ? `${n.reviewer} rejected ${n.speaker} — ${ctx.batch.name}` : `${n.reviewer} commented on ${n.speaker} — ${ctx.batch.name}`
-    const body = n.type === 'complete' ? `Dubai Police have decided on every speaker in “${ctx.batch.name}” (${ctx.eventName}): ${n.approved} approved, ${n.rejected} rejected.`
+    const body = n.type === 'complete' ? `${await clientNameOf(ctx.batch.event_id)} has decided on every speaker in “${ctx.batch.name}” (${ctx.eventName}): ${n.approved} approved, ${n.rejected} rejected.`
       : `${n.reviewer} ${n.type === 'rejected' ? 'rejected' : 'commented on'} ${n.speaker} in “${ctx.batch.name}” (${ctx.eventName}).${n.text ? ` “${n.text.slice(0, 200)}”` : ''}`
     const o = await ownersOf(ctx.batch.id) // the drop's owner and co-owners, falling back to whoever shared it
     const bell = recipientSids(o); if (!bell.length && isUuid(ctx.batch.shared_by)) bell.push(ctx.batch.shared_by)
