@@ -43,8 +43,8 @@ test('Search Console patterns match the same addresses as inScope', () => {
 test('settings are found by domain and folder, never by domain alone', () => {
   assert.equal(profileForUrl('https://www.dubaifintechsummit.com/')?.short, 'DFS')
   assert.equal(profileForUrl('https://dubaifamilywealthsummit.com')?.short, 'DFWS')
-  assert.equal(profileForUrl(`${W}/philippines/`)?.country, 'Philippines'); assert.equal(profileForUrl(`${W}/mumbai/enterprise`)?.country, 'India'); assert.equal(profileForUrl(W)?.seriesHome, true)
-  for (const u of ['https://dubaifintechsummit.com/other-event/', `${W}/philippines2027/`, `${W}/mumbai/`, `${W}/dubai/`, 'nonsense', '', null]) assert.equal(profileForUrl(u), null)
+  assert.equal(profileForUrl(W)?.seriesHome, true)
+  for (const u of ['https://dubaifintechsummit.com/other-event/', `${W}/philippines/`, `${W}/philippines2027/`, `${W}/mumbai/`, `${W}/dubai/`, 'nonsense', '', null]) assert.equal(profileForUrl(u), null)
 })
 test('campaign links stay inside the edition', () => {
   const link = (base: string, site: string) => { const r = buildUtm({ base, source: 'linkedin', medium: 'social', campaign: 'x' }, site); return 'url' in r ? r.url.split('?')[0] : r.error }

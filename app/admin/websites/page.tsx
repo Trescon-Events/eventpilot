@@ -18,6 +18,7 @@ export default function WebsitesPage() {
   return (
     <div style={{ padding: '24px', maxWidth: '1000px' }}>
       <PageHeader eyebrow="Websites" title="Websites" description="Each website is managed here, outside any one event workspace, and points at the edition it currently serves. SEO, banners, tracking, alerts and the daily summary live inside each website." />
+      <div style={{ marginTop: '16px' }}><Button variant="teal" href="/admin/websites/new">Set up a website</Button></div>
       <div style={{ display: 'grid', gap: '12px', marginTop: '16px' }}>
         {err && <Card padded>{err}</Card>}
         {!rows && !err && <Card padded>Loading…</Card>}

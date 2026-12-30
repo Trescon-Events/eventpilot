@@ -1,0 +1,58 @@
+import { COUNTRIES } from '@/app/lib/docuhub/locations'
+import { seriesByKey, type Series, type SiteProfile } from './profiles-list'
+import { scopeOf, siteKey } from './scope'
+
+/* What the team chooses when it adds an edition of a series on the "Set up a website" screen: the website's folder, the name of the edition and its country. An approver approves it; from then on the
+   edition has its own figures and its own section in the daily series email. No code change and no deploy. Pure; the database part is site-details-store.ts. */
+
+export type SiteDetails = { series: string; live_url: string; place: string; country: string }
+
+/** HubSpot forms write a few countries differently from the standard list. The value must match form_event_country exactly, or the edition's contacts are not found. */
+const HUBSPOT_SPELLING: Record<string, string> = { 'United Arab Emirates': 'UAE' }
+export const EVENT_COUNTRIES = [...new Set(COUNTRIES.map(c => HUBSPOT_SPELLING[c] ?? c))].sort((a, b) => a.localeCompare(b))
+const CITIES: [RegExp, string][] = [[/dubai|abu dhabi|sharjah/i, 'UAE'], [/mumbai|bengaluru|bangalore|delhi|hyderabad|chennai/i, 'India'], [/riyadh|jeddah/i, 'Saudi Arabia'], [/jakarta/i, 'Indonesia'], [/manila/i, 'Philippines'], [/kuala lumpur/i, 'Malaysia'], [/singapore/i, 'Singapore']]
+
+const RESERVED = /^\/(blogs?|assets|_site|api|cdn-cgi)\//
+/** '/vietnam/' from whatever was picked or typed ('vietnam', 'worldaishow.com/vietnam', '/Vietnam/'); null when it cannot be the folder of a current edition. */
+export function cleanFolder(series: Series, input: unknown): string | null {
+  if (typeof input !== 'string') return null
+  const t = input.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '')
+  const path = t.startsWith(series.key) ? t.slice(series.key.length) : t
+  const f = `/${path.replace(/^\/+|\/+$/g, '')}/`
+  if (!/^\/[a-z0-9-]+\/([a-z0-9-]+\/)?$/.test(f) || RESERVED.test(f) || /20\d\d\/$/.test(f)) return null
+  return f
+}
+export const editionUrl = (series: Series, folder: string) => `https://${series.key}${folder}`
+
+export function checkDetails(x: unknown): { ok: true; value: SiteDetails } | { ok: false; error: string } {
+  const d = x as Partial<SiteDetails> | null, series = seriesByKey(d?.series)
+  if (!d || !series) return { ok: false, error: 'Choose the series.' }
+  const url = scopeOf(d.live_url), folder = url?.host === series.key ? cleanFolder(series, url.base) : null
+  if (!folder) return { ok: false, error: `Choose the website's own folder on ${series.key}, for example ${series.key}/vietnam/.` }
+  const place = String(d.place ?? '').trim().replace(/\s+/g, ' ')
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} &,.'()-]{1,59}$/u.test(place)) return { ok: false, error: 'Give the edition a name of 2 to 60 letters, for example Vietnam.' }
+  if (typeof d.country !== 'string' || !EVENT_COUNTRIES.includes(d.country)) return { ok: false, error: 'Choose the country from the list.' }
+  return { ok: true, value: { series: series.key, live_url: editionUrl(series, folder), place, country: d.country } }
+}
+
+/** The settings of an approved edition. Only for the address that was approved: if the registered address is changed elsewhere, the edition has no settings until that is approved too. */
+export function editionProfile(x: unknown, siteUrl: string | null | undefined): SiteProfile | null {
+  const c = checkDetails(x), here = scopeOf(siteUrl)
+  if (!c.ok || !here || siteKey(here) !== siteKey(scopeOf(c.value.live_url)!)) return null
+  const s = seriesByKey(c.value.series)!
+  return { brand: s.name, country: c.value.country, name: `${s.name} ${c.value.place}`, short: `${s.short} ${c.value.place}`, series: s.name, repo: null, visitorProperty: null, featuredSlots: [] }
+}
+
+/** First suggestions from the event's name; the user can change both. 'World AI Show Enterprise India 2027' -> 'Enterprise India', 'India'. */
+export function suggestFor(series: Series, eventName: string): { place: string; country: string } {
+  const place = eventName.replace(new RegExp(series.name, 'i'), ' ').replace(/\b20\d\d\b/g, ' ').replace(/\s+/g, ' ').trim()
+  const named = EVENT_COUNTRIES.filter(c => new RegExp(`(^|[^\\p{L}])${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'iu').test(place)).sort((a, b) => b.length - a.length)[0]
+  return { place, country: named ?? CITIES.find(([rx]) => rx.test(place))?.[1] ?? '' }
+}
+
+/** The edition folders a page links to. */
+export function foldersIn(series: Series, html: string): string[] {
+  const out = [...html.matchAll(/href="([^"#?]+)/g)].map(m => m[1]).filter(h => h.startsWith('/') || scopeOf(h)?.host === series.key)
+    .filter(h => !/\.[a-z0-9]{2,5}$/i.test(h.replace(/^https?:\/\/[^/]+/, ''))).map(h => cleanFolder(series, h)).filter(f => f !== null)
+  return [...new Set(out)].sort()
+}

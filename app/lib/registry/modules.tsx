@@ -1309,6 +1309,15 @@ export function getModuleRegistry(): ModuleDef[] {
       sidebar: { section: 'home', order: 9.6 },
     },
     {
+      key: 'website-setup', label: 'Set up a website',
+      description: 'Add an edition of an event series (World AI Show): choose the event, the website folder and the country, then an approver approves. The edition gets its own figures and its own section in the daily series email.',
+      icon: I.browser, color: '#009C89',
+      href: '/admin/websites/new',
+      breadcrumbPattern: '/admin/websites/new', breadcrumbParent: 'websites',
+      // Real gate is websites/new/layout.tsx: anyone who may use Website Admin, and the approvers of the series page.
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+    },
+    {
       key: 'website-workspace', label: 'Website',
       description: 'One website: Overview and current edition, SEO, banners, ads, tracking, traffic alerts, daily summary, content check, access, activity and history.',
       icon: I.browser, color: '#009C89',

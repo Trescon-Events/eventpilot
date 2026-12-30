@@ -1,18 +1,37 @@
+// event-dates: project-dates-ok — sorting only: orders the editions in the email with eventDays() (event days, else project dates)
+import { supabaseAdmin } from '@/app/lib/supabase'
+import { eventDays } from '@/app/lib/events/event-days'
 import { buildSummary, esc, ga4Figures, hubspotFigures, hubspotKey, line, table, type Built, type Ga4Figures, type HubspotFigures, type SummarySettings } from './daily-summary'
 import { dubaiYesterday } from './daily-summary-time'
-import { profileForUrl, profileOrder, siteProfile, type SiteProfile } from './profiles'
+import { profileForUrl, siteProfile, type SiteProfile } from './profiles'
+import { editionProfile } from './site-details'
+import { liveDetails } from './site-details-store'
 import { liveBanner } from './site-setup-store'
 import { allSites } from './sites'
 
-/* The daily email of a series (World AI Show): one email for all its websites, with an overview, a section per edition and the series page last. An edition joins as soon as its website is
-   registered in EventPilot. The figures and rules are those of the single-website email (daily-summary.ts); only the layout differs. */
+/* The daily email of a series (World AI Show): one email for all its websites, with an overview, a section per edition and the series page last. An edition joins as soon as its setup is
+   approved ("Set up a website") and leaves when its website is archived; nobody edits this email. The figures and rules are those of the single-website email (daily-summary.ts); only the layout differs. */
 
 /** tracked = the shared banner and tracking are switched on for this website; without it, no visits means "not measured", not zero. */
-export type SeriesPart = { site: SiteProfile; tracked: boolean; hubspot: HubspotFigures | null; ga4: Ga4Figures | null }
+export type SeriesPart = { site: SiteProfile; tracked: boolean; sharedWith?: string[]; hubspot: HubspotFigures | null; ga4: Ga4Figures | null }
 export type SeriesFigures = { name: string; parts: SeriesPart[]; all: { hubspot: HubspotFigures | null; ga4: Ga4Figures | null }; problems: string[] }
 
 const wantsHubspot = (f: SummarySettings['figures']) => f.newContacts || f.forms || f.totals || f.industry || f.country || f.seniority
 const wantsGoogle = (f: SummarySettings['figures']) => f.visits || f.leads || f.sources || f.pages || f.countries
+
+type Member = { id: string; site: SiteProfile; start: string | null }
+/** Editions by event date (no date yet: after the dated ones, by name), the series page last. */
+export const memberOrder = (a: Member, b: Member) => Number(!!a.site.seriesHome) - Number(!!b.site.seriesHome) || (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.site.name.localeCompare(b.site.name)
+
+/** Every current website of a series: the ones the team set up, without the archived ones. */
+export async function seriesMembers(series: string): Promise<Member[]> {
+  const [sites, details] = await Promise.all([allSites(), liveDetails()])
+  const found = sites.filter(x => !x.archived).map(x => ({ row: x, site: profileForUrl(x.siteUrl) ?? editionProfile(details.get(x.anchorId), x.siteUrl) })).filter((x): x is { row: typeof x.row; site: SiteProfile } => x.site?.series === series)
+  if (!found.length) return []
+  const { data } = await supabaseAdmin.from('events').select('id, actual_start_date, actual_end_date, event_date, end_date').in('id', found.map(x => x.row.currentEventId))
+  const start = new Map((data ?? []).map(e => [e.id as string, eventDays(e).start]))
+  return found.map(x => ({ id: x.row.anchorId, site: x.site, start: start.get(x.row.currentEventId) ?? null })).sort(memberOrder)
+}
 
 async function collect(anchorId: string, home: SiteProfile, s: SummarySettings): Promise<SeriesFigures> {
   const day = dubaiYesterday(), problems: string[] = [], hs = wantsHubspot(s.figures), ga = wantsGoogle(s.figures)
@@ -28,7 +47,7 @@ async function collect(anchorId: string, home: SiteProfile, s: SummarySettings):
     if ('error' in g) { problems.push(`${label}, Google Analytics: ${g.error} Website figures are left out.`); return null }
     return g
   }
-  const members = (await allSites()).map(x => ({ id: x.anchorId, site: profileForUrl(x.siteUrl) })).filter((x): x is { id: string; site: SiteProfile } => x.site?.series === home.series).sort((a, b) => profileOrder(a.site) - profileOrder(b.site))
+  const members = await seriesMembers(home.series!)
   const [allGa, allHs] = await Promise.all([visits(anchorId, home.name, true), contacts(home, home.name)])
   const parts: SeriesPart[] = []
   // One website after the other: HubSpot allows only a few searches a second.
@@ -36,7 +55,8 @@ async function collect(anchorId: string, home: SiteProfile, s: SummarySettings):
     const label = m.site.seriesHome ? 'Series page' : m.site.name
     // The series page has no contact marker of its own: its contacts are the series total above.
     const [ga4, hubspot, banner] = await Promise.all([visits(m.id, label), m.site.seriesHome ? null : contacts(m.site, label), liveBanner(m.id)])
-    parts.push({ site: m.site, tracked: banner.on, ga4: ga4 && !ga4.sessions && !banner.on ? null : ga4, hubspot })
+    const sharedWith = m.site.country ? members.filter(o => o.id !== m.id && o.site.country === m.site.country).map(o => o.site.name) : []
+    parts.push({ site: m.site, tracked: banner.on, sharedWith, ga4: ga4 && !ga4.sessions && !banner.on ? null : ga4, hubspot })
   }
   return { name: home.name, parts, all: { hubspot: allHs, ga4: allGa }, problems }
 }
@@ -64,6 +84,7 @@ ${row('Whole series', d.all, true)}</table>` : ''
     if (p.hubspot && f.forms) top.push(line('Contacts who submitted a form', p.hubspot.formSubmitters))
     if (p.hubspot && f.totals) top.push(line('Contacts in HubSpot (total)', p.hubspot.total))
     if (top.length) out.push(`<table style="font-size:15px">${top.join('')}</table>`)
+    if (p.hubspot && p.sharedWith?.length) out.push(`<p style="margin:6px 0 0;color:#6b7280;font-size:14px">These contacts are for ${esc(p.site.country)} as a whole. They are the same people as under ${esc(p.sharedWith.join(' and '))}, because the forms do not yet say which of these editions someone asked about.</p>`)
     if (p.hubspot?.newContacts) {
       if (f.industry && given(p.hubspot.byIndustry)) out.push(table('New contacts by industry', p.hubspot.byIndustry))
       if (f.country && given(p.hubspot.byCountry)) out.push(table('New contacts by country', p.hubspot.byCountry))
