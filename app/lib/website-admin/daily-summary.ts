@@ -1,6 +1,7 @@
 import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
 import { ga4Context, report } from './visit-alerts'
 import { siteProfile, type SiteProfile } from './profiles'
+import { dubaiYesterday } from './daily-summary-time'
 
 /* Website daily summary email, moved here from the paused Cloudflare Worker. Two sources: HubSpot (contacts clearly tagged with this website's brand; the portal is SHARED with Magure and other Trescon brands, so every
    query is restricted to that brand's markers) and Google Analytics 4 (this site's hostname only). Read-only on both. Wording and figures are a DRAFT until Madhu approves; sending is OFF until an approver
@@ -68,39 +69,47 @@ function tally(rows: Contact[], keys: string[]): Tally {
   return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }))
 }
 export type HubspotFigures = { total: number; newContacts: number; formSubmitters: number; knownVisitors: number | null; byIndustry: Tally; byCountry: Tally; bySeniority: Tally }
-export async function hubspotFigures(key: string, sinceMs: number, site: SiteProfile): Promise<HubspotFigures> {
-  const since = String(sinceMs)
+export async function hubspotFigures(key: string, window: { from: number; to: number }, site: SiteProfile): Promise<HubspotFigures> {
+  const within = (propertyName: string): Filter[] => [{ propertyName, operator: 'GTE', value: String(window.from) }, { propertyName, operator: 'LT', value: String(window.to) }]
   const groups = groupsFor(site)
   const withFilter = (extra: Filter[]) => groups.map(g => ({ filters: [...g.filters, ...extra] }))
   const total = (await hsSearch(key, { filterGroups: groups, limit: 1 })).total
   const props = [...INDUSTRY_PROPS, 'country', 'hs_seniority', 'createdate']
   const created: Contact[] = []; let after: string | undefined
   do {
-    const d = await hsSearch(key, { filterGroups: withFilter([{ propertyName: 'createdate', operator: 'GTE', value: since }]), properties: props, limit: 100, ...(after ? { after } : {}) })
+    const d = await hsSearch(key, { filterGroups: withFilter(within('createdate')), properties: props, limit: 100, ...(after ? { after } : {}) })
     created.push(...d.results); after = d.paging?.next?.after
   } while (after && created.length < 2000)
-  const converted = await hsSearch(key, { filterGroups: withFilter([{ propertyName: 'recent_conversion_date', operator: 'GTE', value: since }]), limit: 1 })
-  const active = site.visitorProperty ? await hsSearch(key, { filterGroups: [{ filters: [{ propertyName: site.visitorProperty, operator: 'GTE', value: '1' }, { propertyName: 'hs_analytics_last_visit_timestamp', operator: 'GTE', value: since }] }], limit: 1 }) : null
+  const converted = await hsSearch(key, { filterGroups: withFilter(within('recent_conversion_date')), limit: 1 })
+  const active = site.visitorProperty ? await hsSearch(key, { filterGroups: [{ filters: [{ propertyName: site.visitorProperty, operator: 'GTE', value: '1' }, ...within('hs_analytics_last_visit_timestamp')] }], limit: 1 }) : null
   return { total, newContacts: created.length, formSubmitters: converted.total, knownVisitors: active ? active.total : null, byIndustry: tally(created, INDUSTRY_PROPS), byCountry: tally(created, ['country']), bySeniority: tally(created, ['hs_seniority']) }
 }
 
 /* ------------------------------------------------------------------ Google Analytics */
+/** The five most viewed pages that exist: bots and mangled links also show up in Google Analytics. A page is left out only when the site itself answers "not found". */
+async function realPages(host: string, rows: Tally): Promise<Tally> {
+  const found = await Promise.all(rows.map(async r => {
+    if (!r.name.startsWith('/') || r.name.startsWith('//')) return false
+    try { const x = await fetch(`https://${host}${r.name}`, { method: 'HEAD', signal: AbortSignal.timeout(5000) }); return x.status !== 404 && x.status !== 410 } catch { return true }
+  }))
+  return rows.filter((_, i) => found[i]).slice(0, 5)
+}
 export type Ga4Figures = { host: string; sessions: number; users: number; newUsers: number; leads: number; sources: Tally; pages: Tally; countries: Tally }
 export async function ga4Figures(eventId: string): Promise<Ga4Figures | { error: string }> {
   const ctx = await ga4Context(eventId)
   if ('error' in ctx) return ctx
   const { token, property, host, hostFilter } = ctx
   const range = [{ startDate: 'yesterday', endDate: 'yesterday' }]
-  const top = (dim: string, metric: string) => report(token, property, { dateRanges: range, dimensions: [{ name: dim }], metrics: [{ name: metric }], dimensionFilter: hostFilter, orderBys: [{ metric: { metricName: metric }, desc: true }], limit: 5 })
+  const top = (dim: string, metric: string, limit = 5) => report(token, property, { dateRanges: range, dimensions: [{ name: dim }], metrics: [{ name: metric }], dimensionFilter: hostFilter, orderBys: [{ metric: { metricName: metric }, desc: true }], limit })
   const asTally = (d: Awaited<ReturnType<typeof report>>): Tally => (d.rows ?? []).map(r => ({ name: r.dimensionValues[0].value || '(not set)', count: Number(r.metricValues[0].value) }))
   try {
     const [t, lead, src, pg, geo] = await Promise.all([
       report(token, property, { dateRanges: range, metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'newUsers' }], dimensionFilter: hostFilter }),
       report(token, property, { dateRanges: range, metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [hostFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } } }),
-      top('sessionDefaultChannelGroup', 'sessions'), top('pagePath', 'screenPageViews'), top('country', 'sessions'),
+      top('sessionDefaultChannelGroup', 'sessions'), top('pagePath', 'screenPageViews', 20), top('country', 'sessions'),
     ])
     const m = t.rows?.[0]?.metricValues ?? []
-    return { host, sessions: Number(m[0]?.value ?? 0), users: Number(m[1]?.value ?? 0), newUsers: Number(m[2]?.value ?? 0), leads: Number(lead.rows?.[0]?.metricValues?.[0]?.value ?? 0), sources: asTally(src), pages: asTally(pg), countries: asTally(geo) }
+    return { host, sessions: Number(m[0]?.value ?? 0), users: Number(m[1]?.value ?? 0), newUsers: Number(m[2]?.value ?? 0), leads: Number(lead.rows?.[0]?.metricValues?.[0]?.value ?? 0), sources: asTally(src), pages: await realPages(host, asTally(pg)), countries: asTally(geo) }
   } catch (e) { return { error: e instanceof Error ? e.message : 'Could not read Google Analytics.' } }
 }
 
@@ -121,11 +130,12 @@ export async function buildSummary(eventId: string, s: SummarySettings): Promise
   const wantsGa = f.visits || f.leads || f.sources || f.pages || f.countries
   let hubspot: HubspotFigures | null = null, ga4: Ga4Figures | null = null
   const site = await siteProfile(eventId)
+  const day = dubaiYesterday()
   if (wantsHs && !site) problems.push('HubSpot: contact figures are not set up for this website.')
   else if (wantsHs && site) {
     const key = await hubspotKey()
     if (!key) problems.push('HubSpot: no read-only key has been saved yet, so contact figures are left out.')
-    else { try { hubspot = await hubspotFigures(key, Date.now() - 24 * 3600e3, site) } catch (e) { problems.push(`HubSpot: ${e instanceof Error ? e.message : 'failed'}; contact figures are left out.`) } }
+    else { try { hubspot = await hubspotFigures(key, day, site) } catch (e) { problems.push(`HubSpot: ${e instanceof Error ? e.message : 'failed'}; contact figures are left out.`) } }
   }
   if (wantsGa) {
     const g = await ga4Figures(eventId)
@@ -152,12 +162,11 @@ export async function buildSummary(eventId: string, s: SummarySettings): Promise
     if (f.pages) parts.push(table('Most viewed pages', ga4.pages))
     if (f.countries) parts.push(table('Visitors by country', ga4.countries))
   }
-  const dubai = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')
   const notes = ['Website figures come from Google Analytics and only count visitors who accepted cookies, so they are lower than real traffic.',
-    `Contact figures: the last 24 hours. Only contacts clearly tagged as ${site?.brand ?? 'this event'} are counted. Industry comes from enrichment where available; "Not provided" means the person was not asked or has not been enriched yet.`]
+    `Contact figures: the same day, midnight to midnight Dubai time. Only contacts clearly tagged as ${site?.brand ?? 'this event'} are counted. Industry comes from enrichment where available; "Not provided" means the person was not asked or has not been enriched yet.`]
   const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:620px;margin:0 auto;padding:16px">
 <h2 style="margin:0 0 2px;color:#1b2a41">${esc(site?.brand ?? 'Website')}: daily summary</h2>
-<p style="margin:0 0 12px;color:#6b7280;font-size:13px">To ${esc(dubai)} Dubai time</p>
+<p style="margin:0 0 12px;color:#6b7280;font-size:13px">For ${esc(day.label)} (Dubai time)</p>
 ${parts.length ? parts.join('\n') : '<p>No figures are available right now.</p>'}
 ${problems.length ? `<p style="margin:18px 0 0;padding:10px;background:#fef3c7;font-size:13px">${problems.map(esc).join('<br>')}</p>` : ''}
 <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 8px">

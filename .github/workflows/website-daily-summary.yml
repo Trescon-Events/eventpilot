@@ -1,5 +1,6 @@
 name: Website daily summary (every 30 minutes)
 
+# BACKUP only: the app checks every 5 minutes itself (instrumentation-node.ts), because GitHub often runs this hours late.
 # Calls /api/cron/website-daily-summary. The endpoint sends each site's daily summary email at most once a day, at or after the send time chosen in Website Admin > Daily summary (Dubai time),
 # and only for sites where an approver switched it on. Uses the Railway direct URL (the primary host is behind Cloudflare, which challenges GitHub Actions IPs).
 on:
