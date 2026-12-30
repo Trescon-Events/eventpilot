@@ -6,14 +6,15 @@ import { api, Err, field, small, td, th } from '@/app/components/smart-data/kit'
 import type { Link, Place } from '@/app/lib/smart-data/event-targets'
 import type { Sent } from '@/app/lib/smart-data/fields'
 
-type E = Place & { fields: string[] }
+type E = Place & { fields: string[]; hold: string | null }
+type D = { superAdmin: boolean; events: E[]; links: Link[]; values: V[] }
 type V = { id: string; field: string; label: string; active: boolean; variant: string | null }
 const NAME: Record<string, string> = { delegate: 'Delegate', bespoke_delegate: 'Bespoke delegate', vendor: 'Vendor (sponsor)', speaker: 'Speaker', media: 'Media', partner: 'Partnership', investor: 'Investor', startup: 'Startup' }
 const date = (d: string | null) => d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No date'
 
 export default function EventTargetsPage() {
-  const [d, setD] = useState<{ events: E[]; links: Link[]; values: V[] } | null>(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [q, setQ] = useState(''), [show, setShow] = useState('open'), [add, setAdd] = useState<{ event: string; field: string; text: string } | null>(null)
-  const load = useCallback(() => api<{ events: E[]; links: Link[]; values: V[] }>('/api/smart-data/event-targets').then(r => r.error ? setErr(r.error) : setD(r)), [])
+  const [d, setD] = useState<D | null>(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [q, setQ] = useState(''), [show, setShow] = useState('open'), [add, setAdd] = useState<{ event: string; field: string; text: string } | null>(null)
+  const load = useCallback(() => api<D>('/api/smart-data/event-targets').then(r => r.error ? setErr(r.error) : setD(r)), [])
   useEffect(() => { void load() }, [load])
   async function send(e: E | null, b: Record<string, unknown>) {
     setErr(''); setMsg(''); setBusy(true)
@@ -40,8 +41,8 @@ export default function EventTargetsPage() {
         {rows.map(e => { const mine = byEvent.get(e.id) ?? [], suggested = mine.filter(l => l.status === 'suggested'), empty = e.fields.filter(f => !mine.some(l => l.field === f)).length; return (
           <Card padded key={e.id}><div style={{ display: 'grid', gap: 8 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}><b>{e.name}</b><span style={small}>{date(e.start)}{e.start && !e.real ? ' (project date)' : ''}{e.type ? `, ${e.type}` : ''}{e.kind === 'umbrella' ? ', umbrella' : ''}</span>{e.cancelled && <Badge color="grey">Cancelled</Badge>}<span style={{ flex: 1 }} />
-              {suggested.length > 0 && <Button disabled={busy} onClick={() => void send(e, { action: 'confirm', values: suggested.map(l => l.value_id) })}>Confirm all {suggested.length}</Button>}{empty > 1 && <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'none_left' })}>{empty === e.fields.length ? 'No targets needed' : `The other ${empty} are not needed`}</Button>}</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={{ ...th, width: 150 }}>Target</th><th style={th}>HubSpot value</th><th style={th} /></tr></thead><tbody>{e.fields.map(f => {
+              {suggested.length > 0 && <Button disabled={busy} onClick={() => void send(e, { action: 'confirm', values: suggested.map(l => l.value_id) })}>Confirm all {suggested.length}</Button>}{e.hold && <Badge color="amber">On hold</Badge>}{e.hold && d?.superAdmin && <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'release' })}>This one is right, release it</Button>}{!e.hold && empty > 1 && <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'none_left' })}>{empty === e.fields.length ? 'No targets needed' : `The other ${empty} are not needed`}</Button>}</div>
+            {e.hold ? <span style={small}>{e.hold} Nothing is linked until Madhu confirms.</span> : <table style={{ width: '100%', borderCollapse: 'collapse' }}><thead><tr><th style={{ ...th, width: 150 }}>Target</th><th style={th}>HubSpot value</th><th style={th} /></tr></thead><tbody>{e.fields.map(f => {
               const l = mine.filter(x => x.field === f), none = l.some(x => x.status === 'none'), adding = add?.event === e.id && add.field === f ? add : null, options = (d?.values ?? []).filter(v => v.field === f && v.active), exact = adding && options.find(v => v.label.toLowerCase() === adding.text.trim().toLowerCase())
               return <tr key={f}><td style={td}>{NAME[f]}</td><td style={td}><div style={{ display: 'grid', gap: 5 }}>
                 {none && <span style={small}>Not needed</span>}{!l.length && <span style={small}>Nothing similar was found</span>}
@@ -50,7 +51,7 @@ export default function EventTargetsPage() {
                 {adding && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}><input autoFocus aria-label={`${NAME[f]} value`} style={{ ...field, minWidth: 320 }} list={`v-${f}`} placeholder="Type to search HubSpot's values" value={adding.text} onChange={ev => setAdd({ ...adding, text: ev.target.value })} /><datalist id={`v-${f}`}>{options.map(v => <option key={v.id} value={v.label} />)}</datalist>
                   <Button disabled={busy || !adding.text.trim()} onClick={() => void send(e, exact ? { action: 'confirm', values: [exact.id] } : { action: 'create', field: f, label: adding.text.trim() })}>{exact || !adding.text.trim() ? 'Use this value' : 'Create this new value'}</Button><Button variant="ghost" onClick={() => setAdd(null)}>Close</Button></div>}
               </div></td><td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>{!adding && !none && <Button variant="ghost" onClick={() => setAdd({ event: e.id, field: f, text: '' })}>Choose</Button>} <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'none', field: f, none: !none })}>{none ? 'Needed after all' : 'Not needed'}</Button></td></tr>
-            })}</tbody></table>
+            })}</tbody></table>}
           </div></Card>) })}
         {d && !rows.length && <Card padded>No events here.</Card>}
       </div>

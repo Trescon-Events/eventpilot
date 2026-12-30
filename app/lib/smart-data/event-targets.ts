@@ -28,14 +28,23 @@ export async function places(): Promise<Place[]> {
 export const allLinks = () => allRows<Link>((a, b) => links().select(LINK).order('id').range(a, b))
 export const targetValues = () => allRows<ValueRow>((a, b) => supabaseAdmin.from('ld_field_values').select(VALUE).in('field', [...TARGETS]).order('field').order('sort').order('id').range(a, b))
 
+/** Events Madhu asked to leave alone until it is clear which one is right: event id → the question. Kept in ld_settings. Nothing is suggested or linked for them. */
+export async function heldEvents(): Promise<Record<string, string>> { return (ok(await supabaseAdmin.from('ld_settings').select('value').eq('key', 'targetHolds').maybeSingle())?.value ?? {}) as Record<string, string> }
+export async function releaseHold(id: string, staffId: string): Promise<string | null> {
+  const held = await heldEvents()
+  if (!held[id]) return 'This event is not on hold.'
+  ok(await supabaseAdmin.from('ld_settings').update({ value: Object.fromEntries(Object.entries(held).filter(([k]) => k !== id)), updated_by: staffId, updated_at: new Date().toISOString() }).eq('key', 'targetHolds'))
+  return null
+}
+
 const cityOf = (p: Place) => p.city?.trim().toLowerCase() || JSON.stringify(readName(p.name).places)
 /** Prepares suggestions for upcoming events that have none yet. What a person confirmed, refused or marked as not needed is left alone. */
 export async function suggestLinks(): Promise<number> {
-  const [all, have, vals] = await Promise.all([places(), allLinks(), targetValues()]), byEvent = new Map<string, Link[]>(), usable = vals.filter(v => v.active && v.contact_value !== null), rows: object[] = []
+  const [all, have, vals, held] = await Promise.all([places(), allLinks(), targetValues(), heldEvents()]), byEvent = new Map<string, Link[]>(), usable = vals.filter(v => v.active && v.contact_value !== null), rows: object[] = []
   if (!usable.length) return 0
   for (const l of have) byEvent.set(l.event_id ?? l.umbrella_id!, [...byEvent.get(l.event_id ?? l.umbrella_id!) ?? [], l])
   for (const p of all) {
-    if (p.over || p.cancelled || /^zz test/i.test(p.name)) continue
+    if (p.over || p.cancelled || held[p.id] || /^zz test/i.test(p.name)) continue
     for (const field of targetsFor(p.type)) {
       if (byEvent.get(p.id)?.some(l => l.field === field)) continue
       // Another edition of the same series in the same city comes first, then the name.

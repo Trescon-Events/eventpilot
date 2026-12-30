@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { bad, guarded } from '@/app/lib/smart-data/guarded'
 import { audit } from '@/app/lib/smart-data/requests'
 import { addValue, sendField } from '@/app/lib/smart-data/fields'
-import { allLinks, confirmLink, dropLink, findPlace, places, setNone, suggestLinks, targetsFor, targetValues } from '@/app/lib/smart-data/event-targets'
+import { isSuperAdminStaff } from '@/app/lib/access/super-admin'
+import { allLinks, confirmLink, dropLink, findPlace, heldEvents, places, releaseHold, setNone, suggestLinks, targetsFor, targetValues } from '@/app/lib/smart-data/event-targets'
 
 /* Events and targets (PRD phase 2A, 2.1), for DRT, Marketing and module admins. */
-export const GET = (req: NextRequest) => guarded(req, 'link', async () => {
-  const [events, links, values] = await Promise.all([places(), allLinks(), targetValues()])
+export const GET = (req: NextRequest) => guarded(req, 'link', async who => {
+  const [events, links, values, held, superAdmin] = await Promise.all([places(), allLinks(), targetValues(), heldEvents(), isSuperAdminStaff(who.staffId)])
   return NextResponse.json({
-    events: events.filter(e => !/^zz test/i.test(e.name)).map(e => ({ ...e, fields: targetsFor(e.type) })), links: links.filter(l => l.status !== 'rejected'),
+    superAdmin,
+    events: events.filter(e => !/^zz test/i.test(e.name)).map(e => ({ ...e, fields: targetsFor(e.type), hold: held[e.id] ?? null })), links: links.filter(l => l.status !== 'rejected'),
     values: values.map(v => ({ id: v.id, field: v.field, label: v.label.trim(), active: v.active, variant: v.variant })),
   })
 })
@@ -17,6 +19,15 @@ export const POST = (req: NextRequest) => guarded(req, 'link', async who => {
   if (b.action === 'suggest') return NextResponse.json({ ok: true, n: await suggestLinks() })
   const place = await findPlace(b.kind, b.id)
   if (!place) return bad('This event was not found.', 404)
+  if (b.action === 'release') {
+    if (!(await isSuperAdminStaff(me))) return bad('Only the Super Admin can release this event.', 403)
+    const no = await releaseHold(place.id, me)
+    if (no) return bad(no)
+    await audit(null, me, 'target_release', b, place.id)
+    await suggestLinks()
+    return NextResponse.json({ ok: true })
+  }
+  if ((await heldEvents())[place.id]) return bad('This event is on hold until Madhu confirms which one is right.', 409)
   let error: string | null = null, hubspot: unknown
   if (b.action === 'confirm') for (const v of (Array.isArray(b.values) ? b.values : []).slice(0, 20)) { error = await confirmLink(place, v, me); if (error) break }
   else if (b.action === 'drop') error = await dropLink(place, b.link, me)

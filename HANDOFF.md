@@ -25,7 +25,10 @@
 - **Rules from Madhu (30 Dec):** Free and Paid may both be linked, staff choose, nothing pre-selected; no new values with a year; company target fields (`delegate_target` etc. on companies) are left alone; contacts are never deleted automatically after they reach HubSpot.
 - **SQL:** `supabase/smart_data_2a_fields_migration.sql`, tested on a throwaway database, NOT applied in production.
 - **Blocked on:** the stored HubSpot key still lacks `crm.schemas.contacts.write` and `crm.schemas.companies.write` (checked 30 Dec). Reading works; every write fails with a plain message until then.
-- **After go-live:** Madhu approves the HubSpot field list again (it gained the country dropdown; no request can be sent before that). Three L2 values wait for the first write: Translation & Localization, Publishing, Wellness & Health Retreats. The DRT lead confirms events the week of 4 Jan and places 74 L2 values under an L1.
+- **After go-live:** Madhu approves the HubSpot field list again (it gained the country dropdown; no request can be sent before that). Three L2 values wait for the first write: Translation & Localization, Publishing, Wellness & Health Retreats. The 74 suggested L1s are in `app/lib/smart-data/l1-suggestions.ts` and shown on the L2 tab with a Confirm button.
+- **On hold (Madhu, 30 Dec):** WAIS Manufacturing Mumbai 2027, World AI Show Cyber Security Delhi 2027 and both World AI Show Healthcare Dubai 2027 get no suggestion and cannot be linked until he releases them on the page (`ld_settings` key `targetHolds`).
+- **HubSpot's own workflows set L1 from L2** (4 on companies: 1703098982, 1703087685, 1705008565, 1705015392; 2 on contacts: 1707815287, 1706145816). An L2 they do not know is skipped and L1 stays as it was. Their contact rules disagree with our L1 for 30 categories and are partly wrong (Robotics → Narcotics), and they run after our send. Not changed; for Madhu and the DRT lead.
+- The DRT lead confirms events the week of 4 Jan and places 74 L2 values under an L1.
 
 ## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Went live 30 Dec 2026
 

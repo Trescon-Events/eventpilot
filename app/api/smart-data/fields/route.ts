@@ -3,8 +3,10 @@ import { bad, guarded } from '@/app/lib/smart-data/guarded'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { isSuperAdminEmail } from '@/app/lib/access/super-admin'
 import { howMany, ok } from '@/app/lib/smart-data/db'
+import { wordKey } from '@/app/lib/smart-data/value-list'
 import { audit } from '@/app/lib/smart-data/requests'
 import { forgetCategories } from '@/app/lib/smart-data/tools'
+import { L1_SUGGESTIONS } from '@/app/lib/smart-data/l1-suggestions'
 import { countryOption } from '@/app/lib/smart-data/country'
 import { addToSide, addValue, allFields, Busy, chooseCountry, countryTable, getField, moveValue, preview, renameValue, resolveFlag, sendField, setActive, syncField, valuesOf } from '@/app/lib/smart-data/fields'
 
@@ -25,7 +27,13 @@ export const GET = (req: NextRequest) => guarded(req, 'lead', async who => {
   if (field) {
     const f = await getField(field)
     if (!f) return bad('Unknown field.', 404)
-    return NextResponse.json({ field: f, values: await valuesOf(f.id), l1: f.kind === 'l2' ? (await valuesOf('l1')).map(r => ({ id: r.id, label: r.label, active: r.active })) : [] })
+    const [values, l1] = await Promise.all([valuesOf(f.id), f.kind === 'l2' ? valuesOf('l1') : []])
+    // For values without an L1: what we suggest. A person confirms.
+    const suggested = f.kind !== 'l2' ? {} : Object.fromEntries(values.filter(r => !r.parent_id && r.active).flatMap(r => {
+      const s = L1_SUGGESTIONS[(r.contact_value ?? r.company_value ?? '').trim()], parent = s && l1.find(x => x.active && wordKey(x.label) === wordKey(s[0]))
+      return parent ? [[r.id, { id: parent.id, label: parent.label.trim(), note: s[1], workflow: s[2] }]] : []
+    }))
+    return NextResponse.json({ field: f, values, l1: l1.map(r => ({ id: r.id, label: r.label, active: r.active })), suggested })
   }
   const [fields, open] = await Promise.all([allFields(), supabaseAdmin.from('ld_field_values').select('field, flag, contact_state, company_state').or('flag.not.is.null,contact_state.in.(waiting,failed),company_state.in.(waiting,failed)').limit(1000)])
   const rows = ok(open) ?? [], count = (id: string, test: (r: (typeof rows)[number]) => boolean) => rows.filter(r => r.field === id && test(r)).length

@@ -179,3 +179,11 @@ begin
     execute format('grant execute on function %s to service_role', t);
   end loop;
 end $$;
+
+-- Madhu, 30 Dec 2026: leave these four events without targets until the right one is confirmed. Released on the Events and targets page.
+insert into ld_settings (key, value) values ('targetHolds', '{
+  "e1c8b4ee-7811-4674-9b00-f92946af9144": "HubSpot has a Manufacturing show in Delhi, EventPilot has it in Mumbai. Which city is right?",
+  "9cf3194b-60ed-451c-8aa4-da9fd47fd74d": "HubSpot has a Cyber Security show in Mumbai, EventPilot has it in Delhi. Which city is right?",
+  "8b645e49-697f-4d0f-9de3-4c4614175f39": "This event is in EventPilot twice: 25 March 2027 and 5 December 2026. Which one is right?",
+  "a84ad79c-cf66-4ef1-a5de-ab24bfa3948b": "This event is in EventPilot twice: 25 March 2027 and 5 December 2026. Which one is right?"
+}'::jsonb) on conflict (key) do nothing;
