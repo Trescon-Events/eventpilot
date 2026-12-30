@@ -19,6 +19,7 @@ export async function getMapping(): Promise<{ mapping: Mapping; approved: { by: 
 export async function setMapping(key: string, property: string | null, staffId: string): Promise<string | null> {
   const [object, name] = key.split('.'), field = (object === 'contact' ? CONTACT_FIELDS : object === 'company' ? COMPANY_FIELDS : []).find(f => f.key === name)
   if (!field) return 'Unknown field.'
+  if (field.native) return 'This is a HubSpot default field. It cannot be changed here.'
   if (property) {
     if (NEVER.test(property)) return 'Smart Data never writes to that HubSpot field.'
     if (!/^[a-z0-9_]+$/.test(property)) return 'Use HubSpot\'s internal name, such as "jobtitle".'

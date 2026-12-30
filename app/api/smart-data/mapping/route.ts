@@ -7,7 +7,9 @@ import { COMPANY_FIELDS, CONTACT_FIELDS, RULE_LABEL } from '@/app/lib/smart-data
 /* Which HubSpot fields are written. Nothing is sent until a module admin approves the list, and any change needs a new approval. */
 export const GET = (req: NextRequest) => guarded(req, 'lead', async who => {
   const { mapping, approved } = await getMapping(), now = effective(mapping)
-  const rows = [...CONTACT_FIELDS.map(f => ({ ...f, object: 'contact' })), ...COMPANY_FIELDS.map(f => ({ ...f, object: 'company' }))].map(f => ({ key: `${f.object}.${f.key}`, object: f.object, label: f.label, property: now[`${f.object}.${f.key}`], rule: RULE_LABEL[f.rule], note: f.note }))
+  // The email is not one of the fields that can be chosen: it is how a contact is found.
+  const email = { key: 'contact.email', object: 'contact', label: 'Email', property: 'email', native: true, rule: 'For a new contact, or when HubSpot has none', note: 'Contacts are found by it. An address already in HubSpot is never changed.' }
+  const rows = [email, ...[...CONTACT_FIELDS.map(f => ({ ...f, object: 'contact' })), ...COMPANY_FIELDS.map(f => ({ ...f, object: 'company' }))].map(f => ({ key: `${f.object}.${f.key}`, object: f.object, label: f.label, property: now[`${f.object}.${f.key}`], native: !!f.native, rule: RULE_LABEL[f.rule], note: f.note }))]
   return NextResponse.json({ rows, approved, admin: who.can.admin })
 })
 export const POST = (req: NextRequest) => guarded(req, 'admin', async who => {

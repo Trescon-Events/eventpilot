@@ -4,25 +4,25 @@ import { TARGETS, TARGET_LABEL } from './target-rules'
 
 export type Rule = 'fill' | 'update' | 'add' | 'set'
 export const RULE_LABEL: Record<Rule, string> = { fill: 'Only when empty in HubSpot', update: 'When empty, or when ours was checked more recently', add: 'Added to what is there', set: 'Always our latest' }
-export interface FieldDef { key: string; label: string; property: string | null; rule: Rule; note?: string }
+export interface FieldDef { key: string; label: string; property: string | null; rule: Rule; note?: string; /** one of HubSpot's own fields: shown, and never pointed elsewhere (Madhu, 30 Dec 2026) */ native?: true }
 
 export const CONTACT_FIELDS: FieldDef[] = [
-  { key: 'firstName', label: 'First name', property: 'firstname', rule: 'fill' },
-  { key: 'lastName', label: 'Last name', property: 'lastname', rule: 'fill' },
-  { key: 'jobTitle', label: 'Job title', property: 'jobtitle', rule: 'update' },
-  { key: 'company', label: 'Company name', property: 'company', rule: 'update' },
-  { key: 'website', label: 'Company website', property: 'website', rule: 'update' },
-  { key: 'country', label: 'Country', property: 'country', rule: 'update' },
+  { key: 'firstName', label: 'First name', property: 'firstname', rule: 'fill', native: true },
+  { key: 'lastName', label: 'Last name', property: 'lastname', rule: 'fill', native: true },
+  { key: 'jobTitle', label: 'Job title', property: 'jobtitle', rule: 'update', native: true },
+  { key: 'company', label: 'Company name', property: 'company', rule: 'update', native: true },
+  { key: 'website', label: 'Company website', property: 'website', rule: 'update', native: true },
+  { key: 'country', label: 'Country', property: 'country', rule: 'update', native: true },
   { key: 'countryList', label: 'Country (the "Country-list" dropdown)', property: 'country_list', rule: 'update', note: 'Left empty when HubSpot has no such country.' },
-  { key: 'city', label: 'City', property: 'city', rule: 'fill' },
+  { key: 'city', label: 'City', property: 'city', rule: 'fill', native: true },
   { key: 'linkedin', label: 'LinkedIn link', property: 'linkedin', rule: 'fill' },
-  { key: 'linkedinNative', label: 'LinkedIn link (HubSpot\'s own field)', property: 'hs_linkedin_url', rule: 'fill' },
+  { key: 'linkedinNative', label: 'LinkedIn link (HubSpot\'s own field)', property: 'hs_linkedin_url', rule: 'fill', native: true },
   { key: 'l1', label: 'Sector (L1)', property: 'industry_sector_l1', rule: 'fill', note: 'HubSpot allows only one L1 per contact, so an existing one stays.' },
   { key: 'l2', label: 'Sub-sectors (L2)', property: 'sub_industry_l2', rule: 'add' },
   { key: 'industry', label: 'Industry', property: 'industry_field', rule: 'fill' },
-  { key: 'seniority', label: 'Seniority', property: 'hs_seniority', rule: 'fill' },
-  { key: 'mobile', label: 'Mobile phone', property: 'mobilephone', rule: 'fill' },
-  { key: 'phone', label: 'Other phone', property: 'phone', rule: 'fill' },
+  { key: 'seniority', label: 'Seniority', property: 'hs_seniority', rule: 'fill', native: true },
+  { key: 'mobile', label: 'Mobile phone', property: 'mobilephone', rule: 'fill', native: true },
+  { key: 'phone', label: 'Other phone', property: 'phone', rule: 'fill', native: true },
   // The marketing lists are built on these. Values are added to what is there, never replaced.
   ...TARGETS.map((f): FieldDef => ({ key: `target_${f}`, label: TARGET_LABEL[f], property: f === 'partner' ? 'partnership_target' : `${f}_target`, rule: 'add', note: 'The target value of the event.' })),
   { key: 'source', label: 'Source', property: 'lead_source', rule: 'add', note: 'Sends "DRT Bulk Upload", an option HubSpot already has.' },
@@ -32,9 +32,9 @@ export const CONTACT_FIELDS: FieldDef[] = [
   { key: 'doNotCall', label: 'Do not call', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Do not call (data provider)" (yes/no). Only ever set to yes.' },
 ]
 export const COMPANY_FIELDS: FieldDef[] = [
-  { key: 'name', label: 'Company name', property: 'name', rule: 'fill' },
-  { key: 'domain', label: 'Website domain', property: 'domain', rule: 'fill' },
-  { key: 'country', label: 'Country', property: 'country', rule: 'fill' },
+  { key: 'name', label: 'Company name', property: 'name', rule: 'fill', native: true },
+  { key: 'domain', label: 'Website domain', property: 'domain', rule: 'fill', native: true },
+  { key: 'country', label: 'Country', property: 'country', rule: 'fill', native: true },
   { key: 'l1', label: 'Sector (L1)', property: 'industry_sector', rule: 'fill' },
   { key: 'l2', label: 'Sub-sectors (L2)', property: 'sub_industry_l2', rule: 'add' },
 ]
@@ -48,7 +48,7 @@ export interface Existing { id: string; properties: Record<string, string | null
 export type Changes = Record<string, { old: string | null; new: string }>
 
 export const propertyFor = (object: 'contact' | 'company', f: FieldDef, m: Mapping): string | null => {
-  const p = `${object}.${f.key}` in m ? m[`${object}.${f.key}`] : f.property
+  const p = !f.native && `${object}.${f.key}` in m ? m[`${object}.${f.key}`] : f.property
   return p && !NEVER.test(p) ? p : null
 }
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')

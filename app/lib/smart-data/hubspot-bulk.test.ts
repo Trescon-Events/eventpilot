@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
-import { changesFor, NEVER, type Changes } from './hubspot-fields'
+import { changesFor, COMPANY_FIELDS, CONTACT_FIELDS, NEVER, propertyFor, type Changes } from './hubspot-fields'
 import { fakeHubSpot } from './testing/fake-hubspot.mjs'
 
 const MAP = { 'contact.tags': 'smart_data_tags', 'contact.emailCheckedOn': 'email_checked_on' }
@@ -129,4 +129,11 @@ test('DRT says HubSpot has no such company: one new company is made, once', asyn
 test('of several companies at one website, the one with our name is used', async () => {
   const t = await setup(); t.hs.add('companies', { name: 'Bank Resort Bali', domain: 'bank.example' }); t.hs.add('companies', { name: 'Somebody Else', domain: 'bank.example' }); const hit = t.hs.add('companies', { name: 'Zeta Ltd', domain: 'bank.example' }), p = person('asha')
   await t.send([{ ...p, company: { ...p.company, values: { name: 'Zeta' } } }]); assert.deepEqual((t.hs.state as never as { links: { to: string }[] }).links.map(l => l.to), [hit.id])
+})
+
+test('a HubSpot default field cannot be pointed at another field; our own fields can', () => {
+  const field = (k: string) => CONTACT_FIELDS.find(f => f.key === k)!
+  assert.equal(propertyFor('contact', field('jobTitle'), { 'contact.jobTitle': 'industry_field' }), 'jobtitle'); assert.equal(propertyFor('contact', field('phone'), { 'contact.phone': null }), 'phone')
+  assert.equal(propertyFor('contact', field('industry'), { 'contact.industry': 'other_field' }), 'other_field')
+  assert.deepEqual([...CONTACT_FIELDS, ...COMPANY_FIELDS].filter(f => f.native).map(f => f.property), ['firstname', 'lastname', 'jobtitle', 'company', 'website', 'country', 'city', 'hs_linkedin_url', 'hs_seniority', 'mobilephone', 'phone', 'name', 'domain', 'country'])
 })
