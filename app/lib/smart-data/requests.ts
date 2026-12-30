@@ -266,6 +266,17 @@ export async function askForTarget(t: Tag, event: string, from: { lookupId?: str
   if (await firstToAsk(t, from)) await tellAbout([await leadId()], { title: `${event} needs its ${TARGET_LABEL[t.field]}`, body: `Someone needs contacts for ${event}, and it has no confirmed ${TARGET_LABEL[t.field]} yet. The contacts wait until it is set.`, link: `/smart-data/event-targets?event=${t.id}`, button: 'Set the target', eventId: t.kind === 'event' ? t.id : null, umbrellaId: t.kind === 'umbrella' ? t.id : null })
 }
 
+/** The requester, or for a producer who may only send speakers: approvals go to the backup manager (or the module admins), and news points to their drop, because they cannot open the request. */
+async function tellRequester(r: RequestRow, title: string, body: string, o: { approve?: boolean; not?: string } = {}): Promise<void> {
+  if (r.purpose !== 'speaker' || (await getAbilities({ sid: r.requester_id }))?.request) return tell([r.requester_id].filter(x => x !== o.not), r, title, body)
+  if (o.approve) {
+    const backup = (await getSettings()).backupManagerId, admins = backup ? [backup] : (ok(await supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin')) ?? []).map(x => x.staff_id as string)
+    return tell(admins, r, title, `${body} The producer who sent these speakers cannot approve data requests, so you approve for them.`)
+  }
+  const c = ok(await supabaseAdmin.from('ld_proposal_speakers').select('candidate:speaker_proposal_candidates(batch_id, event_id)').eq('request_id', r.id).limit(1))?.[0]?.candidate as unknown as { batch_id: string; event_id: string } | undefined
+  if (c) await tellAbout([r.requester_id].filter(x => x !== o.not), { title, body: title === 'Data delivered' ? 'The contact details of your approved speakers are complete. They are shown on the drop.' : body, link: `/admin/events/${c.event_id}/stakeholders/speaker-proposals/${c.batch_id}`, subject: `${title}: ${r.name}`, button: 'Open the drop', eventId: r.event_id })
+}
+
 const MESSAGE: Partial<Record<Action, [string, string]>> = {
   submit_list: ['List ready for your approval', 'Check the companies, the number of people and the estimated cost, then approve it or send it back.'],
   send_back: ['Data request sent back', 'The requester asked for changes.'],
@@ -306,7 +317,7 @@ export async function act(r: RequestRow, action: Action, staffId: string, can: A
   }
   await mirrorTask(next)
   const [title, body] = MESSAGE[action] ?? ['', ''], say = `${body}${opts.note ? ` "${opts.note}"` : ''}`, others = (ids: (string | null)[]) => ids.filter(x => x !== staffId)
-  if (d.effects.includes('tell_requester')) await tell(others([r.requester_id]), next, title, say)
+  if (d.effects.includes('tell_requester')) await tellRequester(next, title, say, { approve: action === 'submit_list', not: staffId })
   if (d.effects.includes('tell_worker')) await tell(others([next.assignee_id ?? await leadId()]), next, title, say)
   if (d.effects.includes('tell_lead')) await tell(others([await leadId()]), next, 'Cost needs your approval', `This request may use about ${next.estimate.toLocaleString('en-GB')} credits, over the limit of ${ctx.creditLimit.toLocaleString('en-GB')}.`)
   if (d.effects.includes('tell_admin')) await tell(others(((ok(await supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin')) ?? []) as { staff_id: string }[]).map(x => x.staff_id)), next, 'Phone numbers need your approval', 'Apollo credits are nearly used up, and this request asks for phone numbers.')
@@ -344,7 +355,7 @@ export async function advance(requestId: string): Promise<void> {
     if (await failed(last)) { const n = await move({ approvals: { ...r.approvals, review: undefined }, side_note: 'HubSpot could not be checked, so this was not sent for approval. Try again.' }); if (n) await tell([r.assignee_id], n, 'HubSpot check failed', 'The request was not sent for final approval. Open it and try again.'); return }
     if (!(await countsOf([r.id])).get(r.id)?.ready) { await move({ approvals: { ...r.approvals, review: undefined }, side_note: 'After the HubSpot check, nobody is left to send. The reasons are shown next to each person.' }); return }
     const n = await move({ stage: 'final_approval', side: null, side_note: null })
-    if (n) { await audit(r.id, null, 'checked', {}, r.event_id); await mirrorTask(n); await tell([r.requester_id], n, 'Data ready for your final approval', 'Check the totals and the sample, then approve it to send the contacts to HubSpot.') }
+    if (n) { await audit(r.id, null, 'checked', {}, r.event_id); await mirrorTask(n); await tellRequester(n, 'Data ready for your final approval', 'Check the totals and the sample, then approve it to send the contacts to HubSpot.', { approve: true }) }
   } else if (r.stage === 'delivering') {
     if (last?.kind !== 'hubspot_send') return last?.kind === 'hubspot_undo' ? undefined : hubspotJob(r, 'hubspot_send', null)
     const c = (await countsOf([r.id])).get(r.id), left = (c?.ready ?? 0) - (c?.sent ?? 0), broke = await failed(last)
@@ -357,7 +368,7 @@ export async function advance(requestId: string): Promise<void> {
       return
     }
     const n = await move({ stage: 'delivered', side_note: null, delivered_at: new Date().toISOString() })
-    if (n) { await audit(r.id, null, 'delivered', { sent: c?.sent }, r.event_id); await mirrorTask(n); await tell([r.requester_id, r.assignee_id], n, 'Data delivered', `${c?.sent ?? 0} contacts are in HubSpot. The links to the lists are on the request.`) }
+    if (n) { await audit(r.id, null, 'delivered', { sent: c?.sent }, r.event_id); await mirrorTask(n); const done = `${c?.sent ?? 0} contacts are in HubSpot. The links to the lists are on the request.`; await tell([r.assignee_id].filter(x => x !== r.requester_id), n, 'Data delivered', done); await tellRequester(n, 'Data delivered', done) }
   }
 }
 

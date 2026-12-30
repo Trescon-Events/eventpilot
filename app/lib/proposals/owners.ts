@@ -62,4 +62,17 @@ export async function eligibleTeam(eventId: string): Promise<(Person & { access:
   return (await people(ids)).map(p => ({ ...p, access: withAccess.has(p.sid) })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** Is this person an assigned producer of this event: the Producer access role on the event or on its umbrella (not expired), or listed on the event as a producer. Read fresh, so a removed producer loses it at once. */
+export async function isEventProducer(eventId: string, staffId: string | null | undefined): Promise<boolean> {
+  if (!isStaffId(staffId)) return false
+  const live = `expires_at.is.null,expires_at.gt.${new Date().toISOString()}`, held = (table: string) => supabaseAdmin.from(table).select('staff_id, access_roles_catalog!inner(slug)').eq('staff_id', staffId).eq('access_roles_catalog.slug', 'producer').or(live).limit(1)
+  const [staff, event, role, listed] = await Promise.all([
+    supabaseAdmin.from('staff_members').select('is_active, account_type').eq('id', staffId).maybeSingle(), supabaseAdmin.from('events').select('umbrella_id').eq('id', eventId).maybeSingle(),
+    held('event_access_assignments').eq('event_id', eventId), supabaseAdmin.from('event_staff').select('staff_id').eq('event_id', eventId).eq('staff_id', staffId).eq('project_role_type', 'producer').limit(1),
+  ])
+  if (!staff.data?.is_active || staff.data.account_type !== 'internal' || !event.data) return false
+  if (role.data?.length || listed.data?.length) return true
+  return !!event.data.umbrella_id && !!(await held('umbrella_access_assignments').eq('umbrella_id', event.data.umbrella_id)).data?.length
+}
+
 export { isStaffId }
