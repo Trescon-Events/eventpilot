@@ -58,7 +58,9 @@ Spec: `docs/build_suggestions/smart-data.md`.
 
 ## Website Admin: second website (DFWS) — 29 Dec 2026
 - Per-website settings now live in `app/lib/website-admin/profiles.ts` (repo, HubSpot brand, visitor property, featured slots), keyed on the registered live address. Publishing, code access and the daily summary use it; an unlisted site gets no repo writes. Before this, every site published into the DFS repo, so DEPLOY THIS BEFORE registering DFWS.
-- After this is live: register the DFWS site (anchor = event "Dubai Family Wealth Summit 2026", 186a86e4-…) with GA4 543848022 and Search Console; give `eventpilot-siteops@…` read access to both; add the DFWS repo to the "DFS Website Admin" GitHub app (org owner); set the summary recipient (Ankit) and switch on after wording approval.
+- **DONE and live (29 Dec 2026, PRs #33 and #34):** DFWS registered (anchor 186a86e4-6842-492d-8070-5507cc6d1023); GA4, Search Console and GitHub access in place; approved tracking list saved; approvers and problem alerts = Lohith and Fouzan on DFS and DFWS; daily summaries ON for both, to each event's `enquiry@` group.
+- **To check:** the first daily summaries (due 30 Dec after 08:00 Dubai; the GitHub job runs hours apart, so they can be late). Traffic alerts are not set on either site. The DFWS content check has findings on 18 of 20 pages, not reviewed.
+- **Next:** the same setup for Trescon's own 2027 event sites. `profileForUrl` matches by hostname only, and the World AI Show events share worldaishow.com under paths, so make it hostname + path BEFORE registering any of them.
 
 ## HubSpot Social publishing + Shorts YouTube settings + DocuHub fixes — 27 Dec 2026 — Madhu + Claude Code (Sonnet 5.5). ALL PUSHED to main (CI green). Handed off to: next session (Session Videos / YouTube)
 
