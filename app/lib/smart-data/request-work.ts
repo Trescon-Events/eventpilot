@@ -5,7 +5,7 @@ import { enrich } from './engine'
 import { engineDeps, saveResult, savePerson, tieCalls } from './store'
 import { allRows, ok, parts } from './db'
 import { SpendLimit, Waiting } from './ledger'
-import { BOUNCED, CHUNK, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
+import { CHUNK, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
 import { getMapping } from './mapping'
 import { exclusions, eventName, loadRequest, overBudget, type PersonInput, type RequestRow } from './requests'
 import { missing, relevantL2 } from './requirements'
@@ -121,11 +121,11 @@ async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: s
     const all = (c.company!.l2 ?? []).map(k => cats.get(k)).filter((k): k is NonNullable<typeof k> => !!k?.hubspot_l2)
     const mobile = c.phones.find(p => /mobile|cell/i.test(p.kind ?? '')), other = c.phones.find(p => p !== mobile)
     out.push({
-      id: x.id, email: e.email, linkedinUrl: c.linkedin_url, list: e.status === 'good' ? 'ready' : 'risky', checkedAt: c.enriched_at, keepHubspotEmail: x.choice === 'keep_hubspot_email',
+      id: x.id, email: e.email, linkedinUrl: c.linkedin_url, checkedAt: c.enriched_at, keepHubspotEmail: x.choice === 'keep_hubspot_email',
       values: {
         firstName: c.first_name, lastName: c.last_name, jobTitle: c.job_title, company: c.company!.name, website: domain, country: c.country, countryList: countryOption(c.country, table.options, table.chosen), city: c.city, linkedin: c.linkedin_url, linkedinNative: c.linkedin_url,
         l1: l2[0].hubspot_l1 ?? l2[0].l1, l2: l2.map(k => k.hubspot_l2!), industry: c.company!.industry, seniority: c.seniority, mobile: mobile?.phone, phone: other?.phone, source: 'DRT Bulk Upload', tags, ...(target.field ? { [`target_${target.field}`]: target.hubspot } : {}),
-        emailStatus: cap(e.status), emailCheckedOn: e.checked_at?.slice(0, 10), enrichedOn: c.enriched_at?.slice(0, 10), doNotCall: c.phones.some(p => p.do_not_call) ? 'true' : null,
+        emailCheckedOn: e.checked_at?.slice(0, 10), enrichedOn: c.enriched_at?.slice(0, 10), doNotCall: c.phones.some(p => p.do_not_call) ? 'true' : null,
       },
       company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, asNew: c.company!.extra?.hubspotNew === true, checkedAt: null, values: { name: c.company!.name, country: c.company!.country, l1: all[0]?.hubspot_l1 ?? all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
     })
@@ -150,7 +150,7 @@ export async function checkHubspot(requestId: string): Promise<{ checked: number
     const plans = await api.plan(out)
     await Promise.all(out.map(async p => {
       const a = plans.get(p.id)!, again = emails.has(p.email); emails.add(p.email)
-      const note = again ? 'Another person in this request has the same email' : a.action === 'skip' || a.action === 'review' || a.action === 'company' ? a.why : 'bounced' in a && a.bounced ? BOUNCED : null
+      const note = again ? 'Another person in this request has the same email' : a.action === 'skip' || a.action === 'review' || a.action === 'company' ? a.why : null
       const plan = { action: again ? 'skip' : a.action, hubspotId: 'hubspotId' in a ? a.hubspotId : null, changes: 'changes' in a ? a.changes : {} }
       ok(await people().update({ plan, hubspot_id: plan.hubspotId, ...(again ? { status: 'duplicate' } : a.action === 'review' ? { status: 'needs_completion', reasons: ['job_change'] } : a.action === 'company' ? { status: 'needs_completion', reasons: ['company_match'] } : a.action === 'skip' ? { status: /same email/.test(a.why) ? 'duplicate' : 'blocked' } : {}), ...(note ? { notes: [note] } : {}) }).eq('id', p.id))
     }))
@@ -170,8 +170,8 @@ async function sendNow(requestId: string, stop: () => boolean): Promise<{ sent: 
   if (target.state !== 'ready') throw new Error(TARGET_WAITS[target.state])
   let sent = 0, failed = 0
   const lists = { ...r.lists }
-  for (const [k, label] of [['ready', 'Ready'], ['risky', 'Risky - do not bulk send']] as const) if (!lists[k] || !(await api.listExists(lists[k]))) {   // someone may have deleted it in HubSpot
-    lists[k] = await api.makeList(`${event} | ${r.name} | ${label}`, r.number)
+  if (!lists.ready || !(await api.listExists(lists.ready))) {   // someone may have deleted it in HubSpot
+    lists.ready = await api.makeList(`${event} | ${r.name}`, r.number)
     ok(await supabaseAdmin.from('ld_requests').update({ lists }).eq('id', r.id))
   }
   const store = { company: async (id: string, hubspotId: string) => { ok(await supabaseAdmin.from('ld_companies').update({ hubspot_id: hubspotId }).eq('id', id)) }, log: async (entries: { personId: string | null; object: string; hubspotId: string; action: string; changes: unknown }[]) => {
@@ -188,8 +188,8 @@ async function sendNow(requestId: string, stop: () => boolean): Promise<{ sent: 
     await incomplete(unfit)
     if (!out.length) continue
     const at = new Date().toISOString(), contact = new Map(part.map(p => [p.id, p.contact_id]))
-    for (const x of await api.send(out, lists as { ready: string; risky: string }, store as never)) {
-      const patch = x.action === 'failed' ? { send_error: x.why } : x.action === 'review' ? { status: 'needs_completion', reasons: ['job_change'], notes: [x.why], hubspot_id: x.hubspotId } : x.action === 'company' ? { status: 'needs_completion', reasons: ['company_match'], notes: [x.why] } : x.action === 'skip' ? { status: /same email/.test(x.why ?? '') ? 'duplicate' : 'blocked', notes: [x.why] } : { sent_at: at, hubspot_id: x.hubspotId, plan: { action: x.action }, ...(x.bounced ? { notes: [BOUNCED] } : {}) }
+    for (const x of await api.send(out, lists.ready, store as never)) {
+      const patch = x.action === 'failed' ? { send_error: x.why } : x.action === 'review' ? { status: 'needs_completion', reasons: ['job_change'], notes: [x.why], hubspot_id: x.hubspotId } : x.action === 'company' ? { status: 'needs_completion', reasons: ['company_match'], notes: [x.why] } : x.action === 'skip' ? { status: /same email/.test(x.why ?? '') ? 'duplicate' : 'blocked', notes: [x.why] } : { sent_at: at, hubspot_id: x.hubspotId, plan: { action: x.action } }
       ok(await people().update(patch).eq('id', x.id))
       if ('sent_at' in patch) { sent++; await tagSent(r, [contact.get(x.id)!], target.values.map(v => v.id)); ok(await supabaseAdmin.from('ld_contacts').update({ hubspot_id: x.hubspotId }).eq('id', contact.get(x.id)!)) }
       if (x.action === 'failed') failed++
@@ -197,7 +197,7 @@ async function sendNow(requestId: string, stop: () => boolean): Promise<{ sent: 
   }
 }
 
-/** Takes the people off both lists and puts back the values we replaced. HubSpot contacts are never deleted. */
+/** Takes the people off the list and puts back the values we replaced. HubSpot contacts are never deleted. */
 async function undoNow(requestId: string): Promise<{ undone: number }> {
   const r = (await loadRequest(requestId))!, { api } = await hubspotFor(r)
   const sent = await allRows<{ id: string; hubspot_id: string }>((a, b) => people().select('id, hubspot_id').eq('request_id', r.id).not('sent_at', 'is', null).order('seq').range(a, b))

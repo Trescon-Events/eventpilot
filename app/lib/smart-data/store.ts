@@ -3,7 +3,6 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
 import { RateLimited, type LedgerStore } from './ledger'
 import type { EngineDeps, EnrichResult, HubSpotHit, Person } from './engine'
-import { BOUNCE_DATES, lastBounced } from './hubspot-bulk'
 import { liveProviders, type PersonQuery } from './providers'
 import { linkedinKey, linkedinUrl, nameKey, companyKey, sameCompany, samePersonName, surelySame, emailOf, domainOf, phoneOf } from './normalize'
 
@@ -82,16 +81,9 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   const p = hit.properties
   const stop = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'This person has unsubscribed (HubSpot).' : p.hs_email_hard_bounce_reason_enum ? 'Email to this person has hard bounced (HubSpot).' : null
   const doNotContact = hits.map(h => stop(h.properties)).find(Boolean) ?? null
-  const domain = domainOf(p.website), once = doNotContact ? [] : hits.filter(h => Number(h.properties.hs_email_bounce) > 0 && emailOf(h.properties.email))
-  let bounced: string[] = []
-  if (once.length) {   // the search does not say when, so the dates are read
-    const r = await fetch('https://api.hubapi.com/crm/v3/objects/contacts/batch/read', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ properties: ['email'], propertiesWithHistory: BOUNCE_DATES, inputs: once.map(h => ({ id: h.id })) }) })
-    if (r.status === 429) throw new RateLimited('HubSpot')
-    if (!r.ok) throw new Error(`HubSpot could not be read (${r.status})`)
-    bounced = (((await r.json()).results ?? []) as { properties: { email: string }; propertiesWithHistory: Parameters<typeof lastBounced>[0] }[]).filter(x => lastBounced(x.propertiesWithHistory)).map(x => emailOf(x.properties.email)!)
-  }
+  const domain = domainOf(p.website)
   return {
-    hubspotId: hit.id, doNotContact, bounced, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
+    hubspotId: hit.id, doNotContact, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
     person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: linkedinKey(p.linkedin) ? p.linkedin : p.hs_linkedin_url, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
   }
 }

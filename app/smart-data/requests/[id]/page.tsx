@@ -94,7 +94,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
             <div>Estimate: about {r.estimate.toLocaleString('en-GB')} credits</div><div>Used so far: {used.toLocaleString('en-GB')}{used ? ` (${paid.map(x => `${x.provider === 'apollo' ? 'Apollo' : 'Lusha'} ${Number(x.credits).toLocaleString('en-GB')}`).join(', ')})` : ''}{checks ? `, plus ${checks.toLocaleString('en-GB')} email checks` : ''}</div>
             {(d.plan.create + d.plan.update + d.plan.same > 0) && !c.sent && <div>In HubSpot, sending would create {d.plan.create.toLocaleString('en-GB')}, update {d.plan.update.toLocaleString('en-GB')}, and leave {d.plan.same.toLocaleString('en-GB')} as they are.</div>}
             {c.sent > 0 && <div>{c.sent.toLocaleString('en-GB')} sent to HubSpot.</div>}
-            {d.links.ready && <a href={d.links.ready} target="_blank" rel="noreferrer">Open the Ready list in HubSpot</a>}{d.links.risky && <a href={d.links.risky} target="_blank" rel="noreferrer">Open the Risky list in HubSpot (do not bulk send)</a>}
+            {d.links.ready && <a href={d.links.ready} target="_blank" rel="noreferrer">Open the list in HubSpot</a>}
             {signed.map(([k, l]) => <div key={k} style={small}>{l}: {name(at[k]!.by)}{at[k]!.for ? `, for ${name(at[k]!.for)}` : ''}, {when(at[k]!.at)}</div>)}
           </div></Card>
         </div>
@@ -148,7 +148,7 @@ function People({ url, d, cats, version, busy, send, canList }: { url: string; d
             {(review || canList) && <td style={td}><input type="checkbox" aria-label={`Choose ${name}`} checked={picked.includes(p.id)} onChange={e => setPicked(e.target.checked ? [...picked, p.id] : picked.filter(x => x !== p.id))} /></td>}
             <td style={td}>{link && /^https?:/i.test(link) ? <a href={link} target="_blank" rel="noreferrer">{name}</a> : name}<div style={small}>{p.jobTitle ?? i.jobTitle}{p.country ?? i.country ? `, ${p.country ?? i.country}` : ''}</div></td>
             <td style={td}>{p.company?.name ?? i.company}<div style={small}>{p.company?.domain ?? i.domain}</div></td>
-            <td style={td}>{p.email ? <>{p.email.address} <Badge color={p.email.status === 'good' ? 'teal' : p.email.status === 'risky' ? 'amber' : 'grey'}>{p.email.status}</Badge></> : '—'}</td>
+            <td style={td}>{p.email ? <>{p.email.address} {p.email.status === 'unknown' && <Badge color="grey">not confirmed yet</Badge>}</> : '—'}</td>
             {d.request.wants_phone && <td style={td}>{p.phones ? p.phones.map(x => <div key={x.phone}>{x.phone}{x.do_not_call && <Badge color="red">do not call</Badge>}</div>) : p.hasPhone ? 'Found' : '—'}</td>}
             <td style={td}>{(p.l2.length ? p.l2 : p.company?.l2 ?? []).join('; ') || (p.company?.guess ? <span style={small}>Maybe {p.company.guess.join('; ')}</span> : '—')}</td>
             <td style={td}><Badge color={p.send_error ? 'red' : STATUS[p.status]?.[1] ?? 'grey'}>{p.sent_at ? 'In HubSpot' : p.send_error ? 'Not sent' : STATUS[p.status]?.[0] ?? p.status}</Badge>{[...p.why, ...p.notes, ...(p.send_error ? [p.send_error] : [])].map(x => <div key={x} style={small}>{x}</div>)}

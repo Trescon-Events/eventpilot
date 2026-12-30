@@ -10,12 +10,13 @@ Then paste a LinkedIn link, or type a name and company. You get the email first.
 ## What the email results mean
 | Result | Meaning | What happens |
 |---|---|---|
-| **Good** | Confirmed | Can be sent to HubSpot |
-| **Risky** | The company's server accepts every address, so nobody can be sure | Goes to HubSpot on a separate "do not bulk send" list |
-| **Unknown** | The check did not finish | Checked again, then left for you to look at |
-| **Invalid** | It will bounce | Never used. The app looks for another |
+| No mark | It can be used | Can be sent to HubSpot |
+| **Not confirmed yet** | The check did not finish | Checked again, then left for you to look at |
+| **Does not work** | The address does not exist | Never used. The app looks for another |
 
-If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check says Good. If the company writes addresses with an initial (mkhan@), a colleague could own it: the person's note says so, so look before sending.
+HubSpot looks after deliverability, so nobody is marked good or risky here. People who unsubscribed or hard bounced in HubSpot are not sent.
+
+If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check confirms it. If the company writes addresses with an initial (mkhan@), a colleague could own it: the person's note says so, so look before sending.
 
 ## Work on a data request
 1. A colleague fills in **New request**: always for an event, with the HubSpot target the contacts will get. Phone numbers need a reason. Producers send client-approved speakers with one button in Speaker Proposals. The DRT lead gets a task and assigns it.
@@ -37,7 +38,7 @@ People and companies you leave out are left out of **every request for that even
 - **Events and targets:** which HubSpot target value belongs to each event. The app suggests from the names; check each one, then confirm, choose another, create a new value or say "Not needed". An event may have both a Free and a Paid delegate value. Marketing can open this page too.
 - **Fields and values:** the dropdown values in HubSpot (targets, L1, L2, industry). Change them here and HubSpot follows. New target values never carry a year. "Retire" hides a value from new choices; everyone who has it keeps it. The first change to each field waits for Madhu, who sees the list before and after. The app compares with HubSpot every night and tells you when someone changed a value there, so you can decide what to keep. An L2 without an L1 is not offered on requests until you place it.
 - **Clean-up:** once a month the app proposes records to remove or join: held twice, not used for 12 months, already in HubSpot and unused for 90 days, or without a working email. Look through the lists, untick anyone who should stay, then approve. Records with a phone number are left unticked, because numbers are expensive to buy again. **Nothing is removed until you approve, and it cannot be undone.** HubSpot is not touched.
-- **Undo a HubSpot send:** on the request page. It takes everyone off the request's HubSpot lists and puts back the values that were replaced. The contacts themselves stay in HubSpot.
+- **Undo a HubSpot send:** on the request page. It takes everyone off the request's HubSpot list and puts back the values that were replaced. The contacts themselves stay in HubSpot.
 - **Going on leave:** switch on "The DRT lead is away" in Settings. Requests then go to the backup manager.
 
 ## If something looks wrong

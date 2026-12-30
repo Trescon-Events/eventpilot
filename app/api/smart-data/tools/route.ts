@@ -23,7 +23,7 @@ export const POST = (req: NextRequest) => guarded(req, 'drt', async who => {
       const e = emailOf(t('email'))
       if (!e) return done(null, 'Not an email address')
       const { status } = await checkEmail(e, payer)
-      return done({ good: 'Good', risky: 'Risky', unknown: 'Could not be confirmed', invalid: 'Invalid, will bounce' }[status])
+      return done({ good: 'Can be used', risky: 'Can be used', unknown: 'Could not be confirmed', invalid: 'Does not work' }[status])
     }
   }
   return bad('Unknown tool.')

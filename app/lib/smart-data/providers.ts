@@ -137,7 +137,7 @@ export function liveProviders(env: Record<string, string | undefined> = process.
     async zeroBounce(email) {
       const b = await json('ZeroBounce', `https://api.zerobounce.net/v2/validate?api_key=${encodeURIComponent(key('ZEROBOUNCE_API_KEY', 'ZeroBounce'))}&email=${encodeURIComponent(email)}`)
       if (b.error) throw /credit/i.test(String(b.error)) ? new OutOfCredits('ZeroBounce') : new NotCharged(`ZeroBounce: ${b.error}`)
-      return { value: { status: String(b.status ?? 'unknown') }, credits: b.status && b.status !== 'unknown' ? 1 : 0, estimated: true }
+      return { value: { status: String(b.status ?? 'unknown'), sub: String(b.sub_status ?? '') }, credits: b.status && b.status !== 'unknown' ? 1 : 0, estimated: true }
     },
   }
 }

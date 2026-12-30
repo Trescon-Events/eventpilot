@@ -6,14 +6,14 @@ import { clearlyDifferent, linkedinKey, sameCompany } from './normalize'
 import { changesFor, COMPANY_FIELDS, CONTACT_FIELDS, propertyFor, type Changes, type Existing, type Mapping, type PropertyDef, type Values } from './hubspot-fields'
 
 export const CHUNK = 50   // the most HubSpot reads at once when the dates of earlier changes are asked for
-export interface Outgoing { id: string; email: string; linkedinUrl: string; list: 'ready' | 'risky'; checkedAt: string | null; values: Values; company: { domain: string; /** our record, and its HubSpot id when we know it */ id?: string; hubspotId?: string | null; /** DRT said HubSpot has no company for this one yet */ asNew?: boolean; checkedAt: string | null; values: Values }; keepHubspotEmail: boolean }
+export interface Outgoing { id: string; email: string; linkedinUrl: string; checkedAt: string | null; values: Values; company: { domain: string; /** our record, and its HubSpot id when we know it */ id?: string; hubspotId?: string | null; /** DRT said HubSpot has no company for this one yet */ asNew?: boolean; checkedAt: string | null; values: Values }; keepHubspotEmail: boolean }
 export type Plan =
   | { action: 'create'; changes: Changes }
-  | { action: 'update' | 'same'; hubspotId: string; hasCompany: boolean; changes: Changes; /** HubSpot keeps another address than the one we checked */ otherEmail?: boolean; /** the most recent email to this address bounced */ bounced?: boolean }
+  | { action: 'update' | 'same'; hubspotId: string; hasCompany: boolean; changes: Changes; /** HubSpot keeps another address than the one we checked */ otherEmail?: boolean; }
   | { action: 'review'; hubspotId: string; why: string }
   | { action: 'company'; hubspotId?: string; why: string }
   | { action: 'skip'; hubspotId?: string; why: string }
-export interface SendResult { id: string; hubspotId?: string; companyId?: string; action: 'create' | 'update' | 'same' | 'review' | 'company' | 'skip' | 'failed'; why?: string; /** put in the risky list because the most recent email bounced */ bounced?: boolean }
+export interface SendResult { id: string; hubspotId?: string; companyId?: string; action: 'create' | 'update' | 'same' | 'review' | 'company' | 'skip' | 'failed'; why?: string }
 export interface SendStore {
   /** Remembers the HubSpot id at once: HubSpot's search does not show a new company for some seconds. */
   company?(id: string, hubspotId: string): Promise<void>
@@ -24,14 +24,6 @@ type Rec = { id: string; properties: Record<string, string | null>; propertiesWi
 
 const CHECKS = ['email', 'hs_email_optout', 'hs_email_hard_bounce_reason_enum', 'associatedcompanyid', 'linkedin', 'hs_linkedin_url']
 export const blockedWhy = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'Unsubscribed in HubSpot' : p.hs_email_hard_bounce_reason_enum ? 'Email has hard bounced in HubSpot' : null
-/* HubSpot counts bounces and deliveries, and dates each change of the count. A soft bounce (a full mailbox, a server that was down) stops nobody by itself. */
-export const BOUNCE_DATES = ['hs_email_bounce', 'hs_email_delivered']
-/** Did the most recent marketing email to this address bounce? */
-export function lastBounced(history: Record<string, { value?: string | null; timestamp: string }[]> | undefined): boolean {
-  const [bounce, delivered] = BOUNCE_DATES.map(p => { const h = history?.[p]?.[0]; return h && Number(h.value) > 0 ? Date.parse(h.timestamp) || 0 : 0 })
-  return bounce > delivered
-}
-export const BOUNCED = 'The most recent email to this person bounced, so they are marked risky'
 const plain = (c: Changes) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.new]))
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 
@@ -46,16 +38,16 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
   const dated = CONTACT_FIELDS.filter(f => f.rule === 'update').map(f => propertyFor('contact', f, mapping)).filter((p): p is string => !!p)
   const companyProps = [...new Set(['domain', ...COMPANY_FIELDS.map(f => propertyFor('company', f, mapping)).filter((p): p is string => !!p)])]
   const existing = (r: Rec): Existing => ({ id: r.id, properties: r.properties, changedAt: Object.fromEntries(dated.map(p => [p, r.propertiesWithHistory?.[p]?.[0]?.timestamp])) })
-  const readContacts = async (ids: string[], by?: 'email'): Promise<Rec[]> => ids.length ? (await must('POST', '/crm/v3/objects/contacts/batch/read', { properties: contactProps, propertiesWithHistory: [...new Set([...dated, ...BOUNCE_DATES])], ...(by ? { idProperty: by } : {}), inputs: ids.map(id => ({ id })) })).results ?? [] : []
+  const readContacts = async (ids: string[], by?: 'email'): Promise<Rec[]> => ids.length ? (await must('POST', '/crm/v3/objects/contacts/batch/read', { properties: contactProps, propertiesWithHistory: dated, ...(by ? { idProperty: by } : {}), inputs: ids.map(id => ({ id })) })).results ?? [] : []
 
-  /** Our check says nothing about an address we did not check, so its result is not written and the contact is not listed as safe. */
-  const checkedOnly = ['emailStatus', 'emailCheckedOn'].map(k => propertyFor('contact', CONTACT_FIELDS.find(f => f.key === k)!, mapping))
+  /** Our check says nothing about an address we did not check, so its result is not written. */
+  const checkedOnly = ['emailCheckedOn'].map(k => propertyFor('contact', CONTACT_FIELDS.find(f => f.key === k)!, mapping))
   function against(p: Outgoing, r: Rec): Extract<Plan, { changes: Changes; hubspotId: string }> {
-    const has = r.properties.email?.toLowerCase(), otherEmail = !!has && has !== p.email, bounced = has === p.email && lastBounced(r.propertiesWithHistory)
-    const changes = changesFor('contact', bounced ? { ...p.values, emailStatus: 'Risky' } : p.values, p.checkedAt, existing(r), mapping, defs.contact)
+    const has = r.properties.email?.toLowerCase(), otherEmail = !!has && has !== p.email
+    const changes = changesFor('contact', p.values, p.checkedAt, existing(r), mapping, defs.contact)
     if (!has) changes.email = { old: null, new: p.email }
     if (otherEmail) for (const k of checkedOnly) if (k) delete changes[k]
-    return { action: Object.keys(changes).length ? 'update' : 'same', hubspotId: r.id, hasCompany: !!r.properties.associatedcompanyid, changes, otherEmail, bounced }
+    return { action: Object.keys(changes).length ? 'update' : 'same', hubspotId: r.id, hasCompany: !!r.properties.associatedcompanyid, changes, otherEmail }
   }
 
   /** The HubSpot company of each person's website. `other` holds the websites where HubSpot only has companies with a clearly different name: nothing is written to those. */
@@ -154,8 +146,8 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
     return { ids, bad }
   }
 
-  async function send(people: Outgoing[], lists: { ready: string; risky: string }, store: SendStore): Promise<SendResult[]> {
-    const { plans, recs } = await inspect(people), results: SendResult[] = [], done: { p: Outgoing; hubspotId: string; action: 'create' | 'update' | 'same'; link: boolean; otherEmail?: boolean; bounced?: boolean }[] = []
+  async function send(people: Outgoing[], list: string, store: SendStore): Promise<SendResult[]> {
+    const { plans, recs } = await inspect(people), results: SendResult[] = [], done: { p: Outgoing; hubspotId: string; action: 'create' | 'update' | 'same'; link: boolean }[] = []
     const fail = (p: Outgoing, why: string) => results.push({ id: p.id, action: 'failed', why: why.slice(0, 300) })
     let going = people.filter(p => { const a = plans.get(p.id)!; if (a.action !== 'review' && a.action !== 'skip' && a.action !== 'company') return true; results.push({ id: p.id, hubspotId: a.hubspotId, action: a.action, why: a.why }); return false })
     if (!going.length) return results
@@ -166,7 +158,7 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
     async function update(items: { p: Outgoing; plan: Extract<Plan, { hubspotId: string; changes: Changes }> }[]) {
       const real = items.filter(x => Object.keys(x.plan.changes).length)
       const entry = (x: typeof items[number]) => ({ personId: x.p.id, object: 'contact' as const, hubspotId: x.plan.hubspotId, action: 'update' as const, changes: x.plan.changes })
-      const ok = (x: typeof items[number]) => done.push({ p: x.p, hubspotId: x.plan.hubspotId, action: x.plan.action as 'update' | 'same', link: !x.plan.hasCompany, otherEmail: x.plan.otherEmail, bounced: x.plan.bounced })
+      const ok = (x: typeof items[number]) => done.push({ p: x.p, hubspotId: x.plan.hubspotId, action: x.plan.action as 'update' | 'same', link: !x.plan.hasCompany })
       items.filter(x => !real.includes(x)).forEach(ok)
       if (!real.length) return
       const takeBack = await store.log(real.map(entry))
@@ -223,11 +215,9 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
       // One company deleted a moment ago refuses the whole batch.
       if (all.status >= 300) for (const d of links) { const one = await call('POST', path, body([d])); if (one.status === 429) throw new RateLimited('HubSpot'); if (one.status >= 300) { done.splice(done.indexOf(d), 1); fail(d.p, `HubSpot did not link the company: ${one.body?.message ?? one.status}`) } }
     }
-    for (const list of ['ready', 'risky'] as const) {
-      const ids = [...new Set(done.filter(d => (d.otherEmail || d.bounced ? 'risky' : d.p.list) === list).map(d => d.hubspotId))]
-      if (ids.length) await must('PUT', `/crm/v3/lists/${lists[list]}/memberships/add`, ids)
-    }
-    results.push(...done.map(d => ({ id: d.p.id, hubspotId: d.hubspotId, companyId: company.get(d.p.company.domain), action: d.action, ...(d.bounced ? { bounced: true, why: BOUNCED } : {}) })))
+    const ids = [...new Set(done.map(d => d.hubspotId))]
+    if (ids.length) await must('PUT', `/crm/v3/lists/${list}/memberships/add`, ids)
+    results.push(...done.map(d => ({ id: d.p.id, hubspotId: d.hubspotId, companyId: company.get(d.p.company.domain), action: d.action })))
     return results
   }
 

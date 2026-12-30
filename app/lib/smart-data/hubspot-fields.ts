@@ -27,7 +27,6 @@ export const CONTACT_FIELDS: FieldDef[] = [
   ...TARGETS.map((f): FieldDef => ({ key: `target_${f}`, label: TARGET_LABEL[f], property: f === 'partner' ? 'partnership_target' : `${f}_target`, rule: 'add', note: 'The target value of the event.' })),
   { key: 'source', label: 'Source', property: 'lead_source', rule: 'add', note: 'Sends "DRT Bulk Upload", an option HubSpot already has.' },
   { key: 'tags', label: 'Event, purpose and request tags', property: null, rule: 'add', note: 'Needs a new HubSpot field: "Smart Data tags" (multi-line text).' },
-  { key: 'emailStatus', label: 'Email status', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Email check result" (dropdown: Good, Risky).' },
   { key: 'emailCheckedOn', label: 'Email checked on', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Email checked on" (date).' },
   { key: 'enrichedOn', label: 'Details checked on', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Details checked on" (date).' },
   { key: 'doNotCall', label: 'Do not call', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Do not call (data provider)" (yes/no). Only ever set to yes.' },

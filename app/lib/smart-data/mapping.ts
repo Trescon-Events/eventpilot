@@ -32,7 +32,7 @@ export async function setMapping(key: string, property: string | null, staffId: 
   return null
 }
 /* Without these, contacts would arrive unlabelled or in no marketing list, or a do-not-call number would arrive looking like any other. */
-const REQUIRED = ['tags', 'emailStatus', 'emailCheckedOn', 'enrichedOn', 'doNotCall', ...TARGETS.map(f => `target_${f}`)]
+const REQUIRED = ['tags', 'emailCheckedOn', 'enrichedOn', 'doNotCall', ...TARGETS.map(f => `target_${f}`)]
 export async function approveMapping(staffId: string): Promise<string | null> {
   const { mapping } = await getMapping(), now = effective(mapping), none = CONTACT_FIELDS.filter(f => REQUIRED.includes(f.key) && !now[`contact.${f.key}`]).map(f => f.label)
   if (none.length) return `Choose a HubSpot field first for: ${none.join(', ')}.`
