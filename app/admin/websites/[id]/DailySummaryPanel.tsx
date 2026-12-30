@@ -1,4 +1,5 @@
 'use client'
+import { indiaTime } from '@/app/lib/website-admin/daily-summary-time'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
 
@@ -98,7 +99,7 @@ export default function DailySummaryPanel({ eventId }: { eventId: string }) {
           <div><div style={{ fontSize: '12px', color: 'var(--ink3)', marginBottom: '4px' }}>Who receives it (one email address per line)</div>
             <textarea style={{ ...inp, width: '100%', minHeight: '70px' }} value={recipientsText} onChange={e => setRecipientsText(e.target.value)} placeholder="name@example.com" /></div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <label style={lbl}>Send at <input type="time" style={inp} value={draft.send_time_dubai} onChange={e => setDraft({ ...draft, send_time_dubai: e.target.value })} /> Dubai time</label>
+            <label style={lbl}>Send at <input type="time" style={inp} value={draft.send_time_dubai} onChange={e => setDraft({ ...draft, send_time_dubai: e.target.value })} /> Dubai time{/^\d\d:\d\d$/.test(draft.send_time_dubai) ? ` (${indiaTime(draft.send_time_dubai)} India)` : ''}</label>
             <label style={lbl}>Subject starts with <input style={{ ...inp, width: '220px' }} value={draft.subject_prefix} maxLength={60} onChange={e => setDraft({ ...draft, subject_prefix: e.target.value })} /></label>
           </div>
           <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>Figures to include</div>
