@@ -31,11 +31,12 @@ People and companies you leave out are left out of **every request for that even
 
 ## For the DRT lead
 - **Usage and cost:** credits by person, request and event. A request that needs more than the limit waits for your approval.
+- **Credits:** what is left with every paid tool, when it runs out, and who tops it up. That person and the backup are warned once by bell and email when a tool runs low, before a contract ends, or when a balance cannot be read for two days. OpenAI, Gemini and Audo cannot tell us their figure: type it in once a month.
 - **Clean-up:** once a month the app proposes records to remove or join: held twice, not used for 12 months, already in HubSpot and unused for 90 days, or without a working email. Look through the lists, untick anyone who should stay, then approve. Records with a phone number are left unticked, because numbers are expensive to buy again. **Nothing is removed until you approve, and it cannot be undone.** HubSpot is not touched.
 - **Undo a HubSpot send:** on the request page. It takes everyone off the request's HubSpot lists and puts back the values that were replaced. The contacts themselves stay in HubSpot.
 - **Going on leave:** switch on "The DRT lead is away" in Settings. Requests then go to the backup manager.
 
 ## If something looks wrong
-- **Paused:** the page says why, usually a provider out of credits. Once that is fixed, press **Resume**.
+- **Paused:** the page says why, usually a provider out of credits. The person who tops it up is told at once. Once that is fixed, press **Resume**.
 - **A page could not be opened:** some sites block automatic reading. Save the page as a PDF and upload it.
 - **Anything else:** send Madhu the request number.

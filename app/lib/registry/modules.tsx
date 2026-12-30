@@ -500,6 +500,16 @@ export function getModuleRegistry(): ModuleDef[] {
       sidebar: { section: 'admin', parent: 'admin', order: 9 },
     },
     {
+      key: 'credits', label: 'Credits',
+      description: 'What is left with every paid tool EventPilot uses, when it runs out, who tops it up, and when to warn them.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/credits',
+      // Real gate: app/admin/credits/layout.tsx and /api/admin/credits.
+      access: { kind: 'smart_data', need: 'lead' },
+      breadcrumbPattern: '/admin/credits', breadcrumbParent: 'admin',
+      sidebar: { section: 'admin', parent: 'admin', order: 10 },
+    },
+    {
       key: 'dev-approvals', label: 'PR Approvals',
       description: 'Review and approve Khalifa\'s Task Manager pull requests from inside EventPilot — friendly summary, live CI status, one-click approve & ship or send back.',
       icon: I.check, color: '#166534',

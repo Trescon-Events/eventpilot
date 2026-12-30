@@ -2,6 +2,7 @@ import { GEMINI_FLASH_MODEL } from '@/app/lib/ai/models'
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { firecrawlReady, firecrawlScrape } from '@/app/lib/credits/metered'
 import { requireMarketIntelAccess } from '@/app/lib/access/market-intel-access'
 
 export const maxDuration = 300
@@ -72,18 +73,10 @@ async function fetchViaJina(url: string): Promise<{ text: string; rateLimited: b
 }
 
 async function fetchViaFirecrawl(url: string): Promise<string> {
-  const apiKey = process.env.FIRECRAWL_API_KEY
-  if (!apiKey) return ''
+  if (!firecrawlReady()) return ''
   try {
-    const res = await fetch('https://api.firecrawl.dev/v2/scrape', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, formats: ['markdown'] }),
-      signal: AbortSignal.timeout(25000),
-    })
-    if (!res.ok) return ''
-    const json = await res.json()
-    return json?.data?.markdown ?? ''
+    const res = await firecrawlScrape('Market Intelligence', { url, formats: ['markdown'] }, 25_000)
+    return res.ok ? res.json?.data?.markdown ?? '' : ''
   } catch {
     return ''
   }

@@ -7,7 +7,8 @@ export interface QueueStore {
   done(item: Item, result: unknown): Promise<void>
   fail(item: Item, error: string): Promise<void>
   retry(item: Item, error: string, delayMs: number, countAttempt: boolean): Promise<void>
-  pauseJob(jobId: string, why: string): Promise<void>
+  /** `ranOut`: the tool that has no credits left, when that is the reason. */
+  pauseJob(jobId: string, why: string, ranOut?: string): Promise<void>
 }
 
 export async function handleItem(item: Item, run: (item: Item) => Promise<unknown>, store: QueueStore): Promise<'done' | 'retry' | 'failed' | 'paused'> {
@@ -18,7 +19,7 @@ export async function handleItem(item: Item, run: (item: Item) => Promise<unknow
     const msg = e instanceof Error ? e.message : String(e)
     if (e instanceof OutOfCredits || e instanceof SpendLimit) {
       await store.retry(item, msg, 0, false)
-      await store.pauseJob(item.job_id, msg)
+      await store.pauseJob(item.job_id, msg, e instanceof OutOfCredits ? e.provider : undefined)
       return 'paused'
     }
     if (e instanceof RateLimited || e instanceof InProgress || e instanceof Waiting) { await store.retry(item, msg, 60_000, false); return 'retry' }

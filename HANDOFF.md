@@ -5,6 +5,16 @@
 
 ---
 
+## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Built, NOT live
+
+- Plan: `docs/build_suggestions/smart-data-phase-2a.md` (releases A, B, C, D; Madhu says yes to each before SQL or push). Branch `feat/smart-data-2a`, worktree `~/EventPilot-smart-data-2a`.
+- **What:** Admin > Credits (`/admin/credits`): balance, pace, run-out date, renewal, owner and backup, and warning levels for 12 paid tools. Open to super admin, module admins, DRT lead and backup manager. Code: `app/lib/credits/` (`tools.ts` how each balance is read, `forecast.ts` when to warn, `service.ts`, `metered.ts`).
+- **Every Serper and Firecrawl call now goes through `app/lib/credits/metered.ts`**, which counts it by module. Use it for any new call.
+- The hourly check runs in the website (`instrumentation-node.ts`, production only), not the data worker: only the website holds every tool's key. The Apollo and Lusha warnings moved here from Smart Data Settings.
+- By hand: OpenAI (our key may not see billing), Gemini (billed afterwards), Audo (no balance call). fal's balance call is not in its documentation, so it may stop working; the page then says so.
+- Also fixed: Speaker Proposals told producers "Dubai Police have decided" whatever the client. It now uses the event's client name, then its umbrella's, then "The client".
+- **SQL to apply before the push:** `supabase/smart_data_2a_credits_migration.sql` (new tables only).
+
 ## Booth Artwork (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PR #37)
 
 - **What:** Operations > Booth Artwork (`/admin/events/[id]/operations/booths`). The team adds exhibitors, copies a private link for each into their own email, checks the files, then approves or asks for changes. Exhibitors open `/public/booth-artwork/<token>` (no login) and see only the panels and print sizes of their own booth. No email goes to exhibitors; the assigned team (and whoever added the booth) is told when artwork arrives.

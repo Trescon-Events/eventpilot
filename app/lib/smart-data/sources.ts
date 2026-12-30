@@ -2,6 +2,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { extractPdfText } from '@/app/lib/pdf-text'
 import { docxText } from '@/app/lib/proposals/files'
+import { firecrawlReady, firecrawlScrape, type Answer } from '@/app/lib/credits/metered'
 import { askAi, readPicture } from './ask-ai'
 import { allRows, ok, parts } from './db'
 import { GiveUp, NotCharged, OutOfCredits, RateLimited, SpendLimit } from './ledger'
@@ -23,15 +24,11 @@ export async function openPage(url: string, unfold = false): Promise<Page | null
   return unfold ? await scrape(url, true) ?? await scrape(url, false) : scrape(url, false)
 }
 async function scrape(url: string, unfold: boolean): Promise<Page | null> {
-  const key = process.env.FIRECRAWL_API_KEY
-  if (!key) throw new NotCharged('Reading web pages is not set up (FIRECRAWL_API_KEY is missing)')
-  let res: Response
+  if (!firecrawlReady()) throw new NotCharged('Reading web pages is not set up (FIRECRAWL_API_KEY is missing)')
+  let res: Answer
   for (let attempt = 0; ; attempt++) {
   try {
-    res = await fetch('https://api.firecrawl.dev/v2/scrape', {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(100_000),
-      body: JSON.stringify({ url, formats: ['markdown', 'links'], onlyMainContent: false, waitFor: 1500, timeout: 90_000, ...(unfold ? { actions: [{ type: 'executeJavascript', script: UNFOLD }, { type: 'wait', milliseconds: 11_000 }] } : {}) }),
-    })
+    res = await firecrawlScrape('Smart Data', { url, formats: ['markdown', 'links'], onlyMainContent: false, waitFor: 1500, timeout: 90_000, ...(unfold ? { actions: [{ type: 'executeJavascript', script: UNFOLD }, { type: 'wait', milliseconds: 11_000 }] } : {}) }, 100_000)
   } catch { return null }
   if (res.status !== 429) break
   // Waiting here keeps the pages already read. Starting the whole directory again would pay for them twice.
@@ -40,7 +37,7 @@ async function scrape(url: string, unfold: boolean): Promise<Page | null> {
   }
   if (res.status === 402) throw new OutOfCredits('Firecrawl')
   if (!res.ok) return null
-  const d = ((await res.json()) as { data?: { markdown?: string; links?: string[]; metadata?: { statusCode?: number } } }).data
+  const d = (res.json as { data?: { markdown?: string; links?: string[]; metadata?: { statusCode?: number } } } | null)?.data
   if (!d?.markdown?.trim() || (d.metadata?.statusCode ?? 200) >= 400) return null
   return { text: d.markdown, links: d.links ?? [] }
 }

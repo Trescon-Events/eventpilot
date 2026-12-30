@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio'
+import { firecrawlReady, firecrawlScrape } from '@/app/lib/credits/metered'
 
 /* Speaker Proposals — reading one web page properly: its text AND its images. Firecrawl fetches (it gets past most bot walls); cheerio reads the HTML.
    The earlier research only used a page's text, so a conference speaker page with the person's photo and bio never contributed the photo.
@@ -67,12 +68,11 @@ function pageDate(html: string, metaDate: string | null): string | null {
 /** Fetches a page through Firecrawl: main text (markdown) plus the raw HTML for its images. Null if unreachable or not allowed. */
 export async function fetchPageRich(url: string, maxText = 7000): Promise<FetchedPage | null> {
   if (!canFetch(url)) return null
-  const key = process.env.FIRECRAWL_API_KEY
-  if (!key) return null
+  if (!firecrawlReady()) return null
   try {
-    const res = await withSlot(() => fetch('https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url, formats: ['markdown', 'rawHtml'], onlyMainContent: false, timeout: 30000 }), signal: AbortSignal.timeout(40_000) }))
-    if (!res.ok) return null
-    const j = await res.json() as { data?: { markdown?: string; rawHtml?: string; metadata?: { title?: string; publishedTime?: string; ogImage?: string; sourceURL?: string } } }
+    const res = await withSlot(() => firecrawlScrape('Speaker Proposals', { url, formats: ['markdown', 'rawHtml'], onlyMainContent: false, timeout: 30000 }, 40_000))
+    if (!res.ok || !res.json) return null
+    const j = res.json as { data?: { markdown?: string; rawHtml?: string; metadata?: { title?: string; publishedTime?: string; ogImage?: string; sourceURL?: string } } }
     const html = j.data?.rawHtml ?? ''
     const markdown = (j.data?.markdown ?? '').replace(/\n{3,}/g, '\n\n').trim()
     if (!markdown && !html) return null
