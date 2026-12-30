@@ -91,7 +91,7 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
     case 'approve_final':
       if (!requester && !who.cover) return ownerOnly
       if (r.stage !== 'final_approval') return wrong
-      if (!c.mappingApproved) return no('Nothing can be sent yet: the HubSpot field list has not been approved in Settings.')
+      if (!c.mappingApproved) return no('Nothing can be sent yet: the field mapping has not been approved. A module admin does that on the Field mapping page.')
       if (c.targetWaits) return no(c.targetWaits)
       return go('delivering', ['send'], { approvals: { ...r.approvals, final: sign() } })
     case 'retry_send':

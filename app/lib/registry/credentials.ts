@@ -438,7 +438,7 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'hubspot-crm', platform: 'HubSpot — CRM Sync service key', group: 'CRM, social & marketing',
-    what: 'Speaker/sponsor sync to HubSpot (service key "EventPilot CRM Sync"). Smart Data also edits dropdown values with it, which needs crm.schemas.contacts.write and crm.schemas.companies.write. Can ALSO be pasted at Admin → Settings → Global Integrations (stored encrypted in the DB).',
+    what: 'Speaker/sponsor sync to HubSpot (service key "EventPilot CRM Sync"). Smart Data also edits dropdown values, and creates or renames fields from its Field mapping page, which needs crm.schemas.contacts.write and crm.schemas.companies.write. Can ALSO be pasted at Admin → Settings → Global Integrations (stored encrypted in the DB).',
     vars: ['HUBSPOT_CRM_SERVICE_KEY'], stores: ['railway', 'database'],
     consoleUrl: 'https://app.hubspot.com/service-keys/2953901',
     login: 'confirm',

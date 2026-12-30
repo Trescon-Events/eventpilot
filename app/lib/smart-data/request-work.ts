@@ -6,7 +6,9 @@ import { engineDeps, saveResult, savePerson, tieCalls } from './store'
 import { allRows, ok, parts } from './db'
 import { SpendLimit, Waiting } from './ledger'
 import { CHUNK, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
-import { getMapping } from './mapping'
+import { getMapping, withChosen } from './mapping'
+import { fieldsOf, type Mapping } from './hubspot-fields'
+import { departmentLabel, SMART_FIELDS } from './source-fields'
 import { exclusions, eventName, loadRequest, overBudget, type PersonInput, type RequestRow } from './requests'
 import { missing, relevantL2 } from './requirements'
 import { countryOption } from './country'
@@ -19,7 +21,7 @@ import { domainOf, emailOf, isBrokenLinkedin, isEncodedLinkedin, isSalesNavigato
 const people = () => supabaseAdmin.from('ld_request_people')
 type Row = { id: string; request_id: string; status: string; input: PersonInput; contact_id: string | null; email_tries: number; reasons: string[]; choice: string | null }
 
-const CONTACT = 'id, first_name, last_name, job_title, seniority, country, city, linkedin_url, hubspot_id, enriched_at, company:ld_companies(id, name, domain, website, country, industry, l2, extra, hubspot_id), emails:ld_emails(email, status, checked_at, former), phones:ld_phones(phone, kind, do_not_call)'
+const CONTACT = 'id, first_name, last_name, job_title, seniority, country, city, linkedin_url, hubspot_id, enriched_at, extra, company:ld_companies(id, name, domain, website, country, industry, size_range, l2, extra, hubspot_id), emails:ld_emails(email, status, checked_at, former), phones:ld_phones(phone, kind, do_not_call)'
 
 export async function enrichPerson(personId: string, job: { id: string; staffId: string | null }): Promise<{ contactId: string | null; summary: unknown }> {
   const row = ok(await people().select('id, request_id, status, input, contact_id, email_tries, reasons, choice').eq('id', personId).maybeSingle()) as Row | null
@@ -100,14 +102,16 @@ export async function enrichPerson(personId: string, job: { id: string; staffId:
 }
 
 type Saved = {
-  id: string; first_name: string; last_name: string; job_title: string; seniority: string | null; country: string; city: string | null; linkedin_url: string; hubspot_id: string | null; enriched_at: string | null
-  company: { id: string; name: string; domain: string | null; website: string | null; country: string | null; industry: string | null; l2: string[]; extra: Record<string, unknown>; hubspot_id: string | null } | null
+  id: string; first_name: string; last_name: string; job_title: string; seniority: string | null; country: string; city: string | null; linkedin_url: string; hubspot_id: string | null; enriched_at: string | null; extra: Record<string, unknown> | null
+  company: { id: string; name: string; domain: string | null; website: string | null; country: string | null; industry: string | null; size_range: string | null; l2: string[]; extra: Record<string, unknown>; hubspot_id: string | null } | null
   emails: { email: string; status: string; checked_at: string | null; former: boolean }[]; phones: { phone: string; kind: string | null; do_not_call: boolean }[]
 }
 type Target = Awaited<ReturnType<typeof requestTarget>>
+/** The details kept in `extra`, by Smart Data field. */
+const extras = (of: 'person' | 'company', extra: Record<string, unknown> | null, m: Mapping) => Object.fromEntries([...SMART_FIELDS.filter(f => f.of === of && f.extra).map(f => [f.key, f.extra!]), ...fieldsOf(of === 'person' ? 'contact' : 'company', m).filter(f => f.own).map(f => [f.key, f.key])].filter(([, at]) => extra?.[at] != null).map(([k, at]) => [k, String(extra![at])]))
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
-async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: string[], target: Target): Promise<{ people: Outgoing[]; unfit: string[] }> {
+async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: string[], target: Target, mapping: Mapping): Promise<{ people: Outgoing[]; unfit: string[] }> {
   const cats = new Map((await categories()).map(c => [c.l2, c])), saved = new Map<string, Saved>()
   for (const ids of parts(rows.map(x => x.contact_id).filter((x): x is string => !!x), 100)) for (const c of ok(await supabaseAdmin.from('ld_contacts').select(CONTACT).in('id', ids)) as unknown as Saved[]) saved.set(c.id, c)
   const table = await countryTable(), out: Outgoing[] = [], unfit: string[] = [], late: string[] = [], skip = await exclusions(r.id)   // someone may have been excluded for this event since
@@ -123,11 +127,12 @@ async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: s
     out.push({
       id: x.id, email: e.email, linkedinUrl: c.linkedin_url, checkedAt: c.enriched_at, keepHubspotEmail: x.choice === 'keep_hubspot_email',
       values: {
+        ...extras('person', c.extra, mapping), department: departmentLabel(c.extra?.departments),
         firstName: c.first_name, lastName: c.last_name, jobTitle: c.job_title, company: c.company!.name, website: domain, country: c.country, countryList: countryOption(c.country, table.options, table.chosen), city: c.city, linkedin: c.linkedin_url, linkedinNative: c.linkedin_url,
         l1: l2[0].hubspot_l1 ?? l2[0].l1, l2: l2.map(k => k.hubspot_l2!), industry: c.company!.industry, seniority: c.seniority, mobile: mobile?.phone, phone: other?.phone, source: 'DRT Bulk Upload', tags, ...(target.field ? { [`target_${target.field}`]: target.hubspot } : {}),
         emailCheckedOn: e.checked_at?.slice(0, 10), enrichedOn: c.enriched_at?.slice(0, 10), doNotCall: c.phones.some(p => p.do_not_call) ? 'true' : null,
       },
-      company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, asNew: c.company!.extra?.hubspotNew === true, checkedAt: null, values: { name: c.company!.name, country: c.company!.country, l1: all[0]?.hubspot_l1 ?? all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
+      company: { domain, id: c.company!.id, hubspotId: c.company!.hubspot_id, asNew: c.company!.extra?.hubspotNew === true, checkedAt: null, values: { ...extras('company', c.company!.extra, mapping), name: c.company!.name, country: c.company!.country, size: c.company!.size_range, l1: all[0]?.hubspot_l1 ?? all[0]?.l1, l2: all.map(k => k.hubspot_l2!) } },
     })
   }
   if (late.length) ok(await people().update({ status: 'excluded' }).in('id', late))
@@ -136,16 +141,16 @@ async function outgoing(r: RequestRow, rows: (Row & { l2: string[] })[], tags: s
 
 async function hubspotFor(r: RequestRow) {
   const { mapping, approved } = await getMapping(), event = await eventName(r), target = await requestTarget(r)
-  return { api: makeHubSpot(hubspotCall, mapping, await readDefs(hubspotCall, mapping)), approved: !!approved, event, target, tags: [`Event: ${event}`, `Purpose: ${cap(r.purpose).replace('_', ' ')}`, `Request: ${r.number} ${r.name}`] }
+  return { api: makeHubSpot(hubspotCall, mapping, await withChosen(await readDefs(hubspotCall, mapping), mapping)), mapping, approved: !!approved, event, target, tags: [`Event: ${event}`, `Purpose: ${cap(r.purpose).replace('_', ' ')}`, `Request: ${r.number} ${r.name}`] }
 }
 const waiting = (requestId: string) => allRows<Row & { l2: string[] }>((a, b) => people().select('id, request_id, status, input, contact_id, email_tries, reasons, choice, l2').eq('request_id', requestId).eq('status', 'ready').is('sent_at', null).is('send_error', null).order('seq').range(a, b))
 const incomplete = (ids: string[]) => ids.length ? people().update({ status: 'needs_completion', reasons: ['error'], notes: ['A required field went missing after the check. Try this person again.'] }).in('id', ids).then(ok) : null
 
 /** Looks every ready person up in HubSpot and notes what sending would do. Changes nothing there. */
 export async function checkHubspot(requestId: string): Promise<{ checked: number }> {
-  const r = (await loadRequest(requestId))!, rows = await waiting(requestId), { api, tags, target } = await hubspotFor(r), emails = new Set<string>()
+  const r = (await loadRequest(requestId))!, rows = await waiting(requestId), { api, tags, target, mapping } = await hubspotFor(r), emails = new Set<string>()
   for (const part of parts(rows, CHUNK)) {
-    const { people: out, unfit } = await outgoing(r, part, tags, target)
+    const { people: out, unfit } = await outgoing(r, part, tags, target, mapping)
     await incomplete(unfit)
     const plans = await api.plan(out)
     await Promise.all(out.map(async p => {
@@ -165,8 +170,8 @@ export const sendHubspot = (requestId: string, stop: () => boolean) => inLine(()
 export const undoHubspot = (requestId: string) => inLine(() => undoNow(requestId))
 
 async function sendNow(requestId: string, stop: () => boolean): Promise<{ sent: number; failed: number }> {
-  const r = (await loadRequest(requestId))!, { api, approved, event, tags, target } = await hubspotFor(r)
-  if (!approved) throw new Error('The HubSpot field list has not been approved in Settings')
+  const r = (await loadRequest(requestId))!, { api, approved, event, tags, target, mapping } = await hubspotFor(r)
+  if (!approved) throw new Error('The field mapping has not been approved. A module admin does that on the Field mapping page')
   if (target.state !== 'ready') throw new Error(TARGET_WAITS[target.state])
   let sent = 0, failed = 0
   const lists = { ...r.lists }
@@ -184,7 +189,7 @@ async function sendNow(requestId: string, stop: () => boolean): Promise<{ sent: 
     if (!state || state.side === 'on_hold' || state.side === 'cancelled') return { sent, failed }
     const part = (ok(await people().select('id, request_id, status, input, contact_id, email_tries, reasons, choice, l2').eq('request_id', r.id).eq('status', 'ready').is('sent_at', null).is('send_error', null).order('seq').limit(CHUNK)) ?? []) as (Row & { l2: string[] })[]
     if (!part.length) return { sent, failed }
-    const { people: out, unfit } = await outgoing(r, part, tags, target)
+    const { people: out, unfit } = await outgoing(r, part, tags, target, mapping)
     await incomplete(unfit)
     if (!out.length) continue
     const at = new Date().toISOString(), contact = new Map(part.map(p => [p.id, p.contact_id]))

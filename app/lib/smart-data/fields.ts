@@ -90,7 +90,7 @@ export async function preview(f: FieldRow, call: HubSpotCall = hubspotCall): Pro
   return { mark: hash.digest('hex'), lists }
 }
 
-async function adminIds(): Promise<string[]> {
+export async function adminIds(): Promise<string[]> {
   const [roles, sup] = await Promise.all([supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin'), supabaseAdmin.from('staff_members').select('id').eq('email', SUPER_ADMIN_EMAIL)])
   return [...new Set([...(ok(roles) ?? []).map(r => r.staff_id), ...(ok(sup) ?? []).map(r => r.id)])]
 }

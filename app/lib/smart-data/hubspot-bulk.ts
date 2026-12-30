@@ -3,7 +3,7 @@
 import type { HubSpotCall } from '@/app/lib/hubspot/crm-client'
 import { RateLimited } from './ledger'
 import { clearlyDifferent, linkedinKey, sameCompany } from './normalize'
-import { changesFor, COMPANY_FIELDS, CONTACT_FIELDS, propertyFor, type Changes, type Existing, type Mapping, type PropertyDef, type Values } from './hubspot-fields'
+import { changesFor, CONTACT_FIELDS, fieldsOf, propertyFor, type Changes, type Existing, type Mapping, type PropertyDef, type Values } from './hubspot-fields'
 
 export const CHUNK = 50   // the most HubSpot reads at once when the dates of earlier changes are asked for
 export interface Outgoing { id: string; email: string; linkedinUrl: string; checkedAt: string | null; values: Values; company: { domain: string; /** our record, and its HubSpot id when we know it */ id?: string; hubspotId?: string | null; /** DRT said HubSpot has no company for this one yet */ asNew?: boolean; checkedAt: string | null; values: Values }; keepHubspotEmail: boolean }
@@ -34,9 +34,9 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
     if (r.status >= 300) throw new Error(`HubSpot ${method} ${path} failed (${r.status}): ${String(r.body?.message ?? '').slice(0, 200)}`)
     return r.body
   }
-  const contactProps = [...new Set([...CHECKS, ...CONTACT_FIELDS.map(f => propertyFor('contact', f, mapping)).filter((p): p is string => !!p)])]
+  const contactProps = [...new Set([...CHECKS, ...fieldsOf('contact', mapping).map(f => propertyFor('contact', f, mapping)).filter((p): p is string => !!p)])]
   const dated = CONTACT_FIELDS.filter(f => f.rule === 'update').map(f => propertyFor('contact', f, mapping)).filter((p): p is string => !!p)
-  const companyProps = [...new Set(['domain', ...COMPANY_FIELDS.map(f => propertyFor('company', f, mapping)).filter((p): p is string => !!p)])]
+  const companyProps = [...new Set(['domain', ...fieldsOf('company', mapping).map(f => propertyFor('company', f, mapping)).filter((p): p is string => !!p)])]
   const existing = (r: Rec): Existing => ({ id: r.id, properties: r.properties, changedAt: Object.fromEntries(dated.map(p => [p, r.propertiesWithHistory?.[p]?.[0]?.timestamp])) })
   const readContacts = async (ids: string[], by?: 'email'): Promise<Rec[]> => ids.length ? (await must('POST', '/crm/v3/objects/contacts/batch/read', { properties: contactProps, propertiesWithHistory: dated, ...(by ? { idProperty: by } : {}), inputs: ids.map(id => ({ id })) })).results ?? [] : []
 
@@ -260,7 +260,7 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
 /** The definitions of the mapped fields: HubSpot's type and choices. */
 export async function readDefs(call: HubSpotCall, mapping: Mapping) {
   const one = async (object: 'contact' | 'company') => {
-    const names = [...new Set((object === 'contact' ? CONTACT_FIELDS : COMPANY_FIELDS).map(f => propertyFor(object, f, mapping)).filter((p): p is string => !!p))]
+    const names = [...new Set(fieldsOf(object, mapping).map(f => propertyFor(object, f, mapping)).filter((p): p is string => !!p))]
     const r = await call('POST', `/crm/v3/properties/${object === 'contact' ? 'contacts' : 'companies'}/batch/read`, { archived: false, inputs: names.map(name => ({ name })) })
     if (r.status === 429) throw new RateLimited('HubSpot')
     if (r.status >= 300) throw new Error(`HubSpot fields could not be read (${r.status})`)

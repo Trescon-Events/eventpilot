@@ -5,6 +5,16 @@
 
 ---
 
+## Smart Data: Field mapping page (30 Dec 2026) — Claude Code with Madhu. Built and tested, NOT LIVE. Needs `supabase/smart_data_2a_mapping_migration.sql` on production BEFORE the push
+
+- **What:** `/smart-data/hubspot-fields` (was "HubSpot fields") is now one table: Apollo, Lusha, Smart Data, HubSpot, a Send switch, and when it is written. HubSpot default fields are matched automatically and locked. The others can point to another field, or a new one can be made from inside the searchable box, in Smart Data (`my_...` fields, stored in `extra`) or in HubSpot.
+- **Confirmations:** every change is confirmed twice (`Confirm.tsx`). Creating or renaming a field in HubSpot takes three steps with a red warning, a tick box and typing the name. The server checks the typed name too. A change made on an outdated view is refused (409, `markOf`).
+- **Approval:** any change to a field, a switch or a source cancels the approval. Matching values and "read it from" repairs do not. The approval of 29 Dec no longer counts, so the mapping must be approved once after going live; nothing is sent until then.
+- **Now also sent:** department (HubSpot "Department/Job Function") and company size ("Number of Employees"). "Head" goes as "Director", and "&" counts as "and". Industry and seniority words HubSpot does not have are matched on the page (module admins and the DRT lead).
+- **Weekly check of Apollo and Lusha** (`provider-check.ts`, in the data worker, Mondays after 02:00 India): compares field names in the answers we already paid for (`ld_provider_fields`, names and counts only, never values). It reports a field that disappeared, went empty, never came, or is new, once, to module admins and the DRT lead. It uses no credits. The first 20 answers from a provider only teach it what is normal; after that a missing field is reported from about 5 to 10 answers without it.
+- **Settings** are in `ld_settings`: `hubspotMapping`, `sourceMapping`, `hubspotValues`, `hubspotMappingApproved`, `providerCheck`.
+- **Next:** the first HubSpot send (request "First HubSpot send (five Trescon staff)") waits for this page and its approval; its plan must be shown again because department and company size are new. Then the approval table for people and companies (proposed, not agreed). Release D not started.
+
 ## Event website check (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PRs #38 and #39)
 
 - **What:** Websites > a site > SEO now opens with "Event website check", our own SEO audit for event sites. It replaces the old "Page-by-page check". It only reads the site. About 27 checks in four groups: can Google and AI search read the site; old addresses and links; this edition (old year in titles, invitations to something that is over, Event data against the event days in EventPilot, archives); how each page looks in search. Plus "Searches worth going after" from Search Console.

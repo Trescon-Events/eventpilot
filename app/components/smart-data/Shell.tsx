@@ -14,7 +14,7 @@ export default function SmartDataShell({ can, children }: { can: Abilities; chil
     ...(can.lead ? [{ label: 'Manage', items: [
       { label: 'Usage and cost', href: '/smart-data/usage', icon: <BarChart3 size={16} /> }, { label: 'Credits', href: '/admin/credits', icon: <Coins size={16} /> }, { label: 'Fields and values', href: '/smart-data/fields', icon: <Tags size={16} /> },
       { label: 'Clean-up', href: '/smart-data/clean-up', icon: <Eraser size={16} /> },
-      { label: 'HubSpot fields', href: '/smart-data/hubspot-fields', icon: <Link2 size={16} /> }, { label: 'Settings', href: '/smart-data/settings', icon: <Settings size={16} /> },
+      { label: 'Field mapping', href: '/smart-data/hubspot-fields', icon: <Link2 size={16} /> }, { label: 'Settings', href: '/smart-data/settings', icon: <Settings size={16} /> },
     ] }] : []),
   ]
   return (

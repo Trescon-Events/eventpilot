@@ -352,3 +352,12 @@ test('a shared-style address such as md@ is used; one saved without its reason i
   assert.deepEqual([zb('role_based'), zb('role_based_catch_all'), zb('disposable'), zb('toxic'), zb()].map(z => verdict(null, z)), ['good', 'risky', 'invalid', 'invalid', 'invalid'])
   assert.deepEqual([zbReusable(zb(), 1), zbReusable(zb(''), 1e12), zbReusable({ status: 'valid' }, 1e12), zbReusable({ status: 'unknown' }, 864e5 + 1)], [false, true, true, false])
 })
+
+test('details from the field mapping: a new employer drops the old department, the same employer keeps it', async () => {
+  const old = new Date(Date.now() - 200 * 864e5).toISOString()
+  const held = (company: { name: string; domain: string }): Person => ({ id: 'c1', firstName: 'Asha', lastName: 'Rao', jobTitle: 'Head', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { ...company, kept: { founded: '1990' } }, kept: { department: 'Finance', state: 'Goa' }, detailsAt: old, email: { address: 'asha@old.com', status: 'good', source: 'x', checkedAt: old }, phones: [] })
+  const same = await run(deps({ records: async () => held({ name: 'Acme', domain: 'acme.com' }) }))
+  assert.deepEqual(same.person.kept, { department: 'Finance', state: 'Goa' }); assert.deepEqual(same.person.company!.kept, { founded: '1990' })
+  const moved = await run(deps({ records: async () => held({ name: 'Other Group', domain: 'other.com' }) }))
+  assert.equal(moved.person.company!.name, 'Acme'); assert.deepEqual(moved.person.kept, { state: 'Goa' }); assert.equal(moved.person.company!.kept, undefined)
+})

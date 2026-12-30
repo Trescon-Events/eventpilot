@@ -6,12 +6,14 @@
 import { NotCharged, OutOfCredits, RateLimited, type Paid } from './ledger'
 import { emailOf, domainOf, phoneOf } from './normalize'
 import type { MvResult, ZbResult } from './email-rules'
+import { keptOnly, repaired, shapeOf, spread, type Sources } from './source-fields'
 
 export interface PersonQuery { /** from an Apollo search, which does not show the last name or the link */ apolloId?: string | null; linkedinUrl?: string | null; firstName?: string | null; lastName?: string | null; fullName?: string | null; company?: string | null; domain?: string | null; email?: string | null }
 export interface FoundPerson {
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; matchConfidence?: string | null
-  company?: { /** our own record's id, when it came from our records */ id?: string | null; name?: string | null; domain?: string | null; website?: string | null; industry?: string | null; country?: string | null; size?: string | null; /** the website finder or DRT confirmed the website */ siteConfirmed?: boolean; /** saved onto another record of the same employer, so this is no job change */ sameEmployer?: boolean } | null
+  /** other details that are kept, by Smart Data field (source-fields.ts) */ kept?: Record<string, string>
+  company?: { /** our own record's id, when it came from our records */ id?: string | null; name?: string | null; domain?: string | null; website?: string | null; industry?: string | null; country?: string | null; size?: string | null; /** the website finder or DRT confirmed the website */ siteConfirmed?: boolean; /** saved onto another record of the same employer, so this is no job change */ sameEmployer?: boolean; /** other details that are kept, by Smart Data field */ kept?: Record<string, string> } | null
   emails: string[]
   /** Numbers Trescon already holds in the provider's account. They cost nothing. */
   phones?: FoundPhone[]
@@ -34,7 +36,8 @@ export interface Providers {
 type Fetch = typeof fetch
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export function liveProviders(env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Providers {
+export function liveProviders(env: Record<string, string | undefined> = process.env, f: Fetch = fetch, more: { sources?: () => Promise<Sources>; /** told which fields an answer had, so a renamed one is noticed */ saw?: (provider: string, shape: { keys: string[]; filled: string[] }) => Promise<void> } = {}): Providers {
+  const sources = more.sources ?? (async () => ({})), saw = more.saw ?? (async () => undefined)
   const key = (name: string, provider: string) => {
     const k = env[name]
     if (!k) throw new NotCharged(`${provider} is not set up (${name} is missing)`)
@@ -74,19 +77,29 @@ export function liveProviders(env: Record<string, string | undefined> = process.
     return { r: r && !r.error ? (r as Json) : null, credits: Number(body.billing?.creditsCharged ?? 0) }
   }
 
+  // Which detail goes into which Smart Data field is chosen on the Field mapping page.
+  const chosen = async (answer: Json, provider: 'apollo' | 'lusha') => {
+    const { person: p, company: c } = spread(answer, provider, await sources()), pk = keptOnly(p), ck = keptOnly(c)
+    return {
+      person: { jobTitle: p.jobTitle, seniority: p.seniority, country: p.country, city: p.city, ...(Object.keys(pk).length ? { kept: pk } : {}) },
+      company: { industry: c.industry, country: c.companyCountry, size: c.size, ...(Object.keys(ck).length ? { kept: ck } : {}) },
+    }
+  }
   const apolloPhones = (nums: Json[] | undefined): FoundPhone[] => (nums ?? []).map(n => ({ phone: phoneOf(n.sanitized_number ?? n.raw_number) ?? '', kind: String(n.type_cd ?? n.type ?? 'unknown'), doNotCall: (n.dnc_status_cd ?? n.dnc_status) === 'found' })).filter(n => n.phone)
 
   return {
     async apolloMatch(q) {
-      const p = (await apolloPost(apolloParams(q))).person as Json | undefined
-      if (!p) return { value: null, credits: 0 }
+      const answer = (await apolloPost(apolloParams(q))).person as Json | undefined
+      if (!answer) return { value: null, credits: 0 }
+      await saw('apollo', shapeOf(answer))
+      const p = repaired(answer, 'apollo', await sources())
       const o = (p.organization ?? {}) as Json
-      const email = emailOf(p.email)
+      const email = emailOf(p.email), at = await chosen(p, 'apollo')
       return {
         credits: 1, estimated: true,
         value: {
-          firstName: p.first_name, lastName: p.last_name, jobTitle: p.title, seniority: p.seniority, country: p.country, city: p.city, linkedinUrl: p.linkedin_url, apolloId: p.id, matchConfidence: p.match_confidence,
-          company: o.name ? { name: o.name, domain: domainOf(o.primary_domain ?? o.website_url), website: o.website_url, industry: o.industry, country: o.country, size: o.estimated_num_employees ? String(o.estimated_num_employees) : null } : null,
+          firstName: p.first_name, lastName: p.last_name, ...at.person, linkedinUrl: p.linkedin_url, apolloId: p.id, matchConfidence: p.match_confidence,
+          company: o.name ? { name: o.name, domain: domainOf(o.primary_domain ?? o.website_url), website: o.website_url, ...at.company } : null,
           emails: email && !email.startsWith('email_not_unlocked') ? [email] : [],
           phones: apolloPhones(((p.contact?.phone_numbers ?? []) as Json[]).filter(n => (n.status_cd ?? n.status) === 'valid_number')),
         },
@@ -116,16 +129,20 @@ export function liveProviders(env: Record<string, string | undefined> = process.
       return { value: phones, credits: 1 + (reported ? body.credits_consumed : phones.length ? 5 : 0), estimated: !reported }
     },
     async lushaEmail(q) {
-      const { r, credits } = await lusha(q, 'emails')
-      if (!r) return { value: null, credits }
-      const emails = ((r.emails ?? []) as Json[]).filter(e => e.type !== 'private').map(e => emailOf(e.email ?? e.address)).filter((e): e is string => !!e)
+      const { r: answer, credits } = await lusha(q, 'emails')
+      if (!answer) return { value: null, credits }
+      const shape = shapeOf(answer), not = (x: string) => x !== 'phones'   // not asked for here
+      await saw('lusha', { keys: shape.keys.filter(not), filled: shape.filled.filter(not) })
+      const r = repaired(answer, 'lusha', await sources())
+      const emails = ((r.emails ?? []) as Json[]).filter(e => e.type !== 'private').map(e => emailOf(e.email ?? e.address)).filter((e): e is string => !!e), at = await chosen(r, 'lusha')
       return {
         credits,
-        value: { firstName: r.firstName, lastName: r.lastName, jobTitle: r.jobTitle?.title, linkedinUrl: r.socialLinks?.linkedin, country: r.location?.country, city: r.location?.city, emails, company: r.company?.name ? { name: r.company.name, domain: domainOf(r.company.domain), industry: typeof r.company.industry === 'string' ? r.company.industry : null } : null },
+        value: { firstName: r.firstName, lastName: r.lastName, ...at.person, linkedinUrl: r.socialLinks?.linkedin, emails, company: r.company?.name ? { name: r.company.name, domain: domainOf(r.company.domain), ...at.company } : null },
       }
     },
     async lushaPhone(q) {
-      const { r, credits } = await lusha(q, 'phones')
+      const { r: answer, credits } = await lusha(q, 'phones'), r = answer && repaired(answer, 'lusha', await sources())
+      if (answer) { const only = (x: string) => !['emails', 'error'].includes(x), shape = shapeOf(answer); await saw('lusha phones', { keys: shape.keys.filter(only), filled: shape.filled.filter(only) }) }
       const phones = ((r?.phones ?? []) as Json[]).map(p => ({ phone: phoneOf(p.number) ?? '', kind: String(p.type ?? 'unknown'), doNotCall: !!p.doNotCall })).filter(p => p.phone)
       return { value: phones, credits }
     },

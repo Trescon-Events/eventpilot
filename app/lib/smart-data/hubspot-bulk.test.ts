@@ -135,5 +135,5 @@ test('a HubSpot default field cannot be pointed at another field; our own fields
   const field = (k: string) => CONTACT_FIELDS.find(f => f.key === k)!
   assert.equal(propertyFor('contact', field('jobTitle'), { 'contact.jobTitle': 'industry_field' }), 'jobtitle'); assert.equal(propertyFor('contact', field('phone'), { 'contact.phone': null }), 'phone')
   assert.equal(propertyFor('contact', field('industry'), { 'contact.industry': 'other_field' }), 'other_field')
-  assert.deepEqual([...CONTACT_FIELDS, ...COMPANY_FIELDS].filter(f => f.native).map(f => f.property), ['firstname', 'lastname', 'jobtitle', 'company', 'website', 'country', 'city', 'hs_linkedin_url', 'hs_seniority', 'mobilephone', 'phone', 'name', 'domain', 'country'])
+  assert.deepEqual([...CONTACT_FIELDS, ...COMPANY_FIELDS].filter(f => f.native).map(f => f.property), ['firstname', 'lastname', 'jobtitle', 'company', 'website', 'country', 'city', 'hs_linkedin_url', 'hs_seniority', 'state', 'mobilephone', 'phone', 'name', 'domain', 'country', 'numberofemployees', 'state', 'city', 'linkedin_company_page', 'description', 'founded_year', 'annualrevenue'])
 })

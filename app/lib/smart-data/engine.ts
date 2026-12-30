@@ -5,12 +5,14 @@ import { linkedinKey, linkedinUrl, isSalesNavigator, isBrokenLinkedin, isEncoded
 import { mvSettles, verdict, zbReusable, type EmailStatus, type MvResult, type ZbResult } from './email-rules'
 import type { FoundPerson, FoundPhone, PersonQuery, Providers } from './providers'
 import { FINDER, suggest, type Colleague } from './email-finder'
+import { withoutJob } from './source-fields'
 
 export interface Person {
   id?: string | null
   firstName?: string | null; lastName?: string | null; jobTitle?: string | null; seniority?: string | null; country?: string | null; city?: string | null
   linkedinUrl?: string | null; apolloId?: string | null; hubspotId?: string | null
   company?: FoundPerson['company']
+  kept?: FoundPerson['kept']
   /** When the job was last confirmed by a paid source. */
   detailsAt?: string | null
   email?: { address: string; status: EmailStatus; source: string; checkedAt: string | null; /** at an earlier employer */ former?: boolean } | null
@@ -73,7 +75,10 @@ function fill(p: Person, f: FoundPerson | null, newestJob = false) {
   p.firstName ||= f.firstName; p.lastName ||= f.lastName; p.country ||= f.country; p.city ||= f.city; p.apolloId ||= f.apolloId
   const k = linkedinKey(f.linkedinUrl)
   if (k && (!p.linkedinUrl || (isEncodedLinkedin(p.linkedinUrl) && !isEncodedLinkedin(f.linkedinUrl)))) p.linkedinUrl = linkedinUrl(k)
-  const same = !p.company?.name || !f.company?.name || sameCompany(p.company, f.company) || sameCompany(f.company, p.company)
+  const same = !p.company?.name || !f.company?.name || sameCompany(p.company, f.company) || sameCompany(f.company, p.company), paid = newestJob && !!f.company?.name
+  const kept = paid ? { ...(same ? p.kept : withoutJob(p.kept)), ...f.kept } : { ...(same ? f.kept : withoutJob(f.kept)), ...p.kept }
+  if (Object.keys(kept).length) p.kept = kept; else delete p.kept
+  const about = paid ? { ...p.company?.kept, ...f.company?.kept } : { ...f.company?.kept, ...p.company?.kept }
   if (newestJob && f.company?.name) {   // a paid answer about this very person is newer than what was held
     p.jobTitle = f.jobTitle || (same ? p.jobTitle : null); p.seniority = f.seniority || (same ? p.seniority : null)
     p.company = same ? blanks(f.company, p.company ?? {}) : f.company
@@ -81,6 +86,7 @@ function fill(p: Person, f: FoundPerson | null, newestJob = false) {
     p.jobTitle ||= f.jobTitle; p.seniority ||= f.seniority
     if (f.company) p.company = blanks(p.company ?? {}, f.company)
   }
+  if (same && p.company && Object.keys(about).length) p.company = { ...p.company, kept: about }
 }
 
 export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: EngineDeps): Promise<EnrichResult | { error: string }> {

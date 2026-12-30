@@ -1384,8 +1384,8 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'smart_data', need: 'link' },
     },
     {
-      key: 'smart-data-hubspot-fields', label: 'Smart Data HubSpot fields',
-      description: 'Which HubSpot field each piece of data goes to, and its approval.',
+      key: 'smart-data-hubspot-fields', label: 'Smart Data field mapping',
+      description: 'Which Apollo and Lusha details are kept, which HubSpot field each one goes to, and the approval.',
       icon: I.gear, color: '#0291DB',
       href: '/smart-data/hubspot-fields',
       breadcrumbPattern: '/smart-data/hubspot-fields', breadcrumbParent: 'smart-data',
