@@ -16,7 +16,7 @@
 - **Separate fix, own PR:** `middleware.ts` sent everyone but platform admins away from `/admin/websites`, so the site approvers (Lohith, Fouzan) could not open the pages they approve. Fixed; the real check stays in the page's own layout and API routes.
 - **Next session:** the same website setup for Trescon's own 2027 event sites (starting text: `~/dfws-migration/NEXT-SESSION-PROMPT.md`). Hostname + path matching comes first. Not decided: a weekly run of this check with alerts.
 
-## Smart Data phase 2A, Release C: tags everywhere, speakers to DRT (30 Dec 2026) — Claude Code with Madhu. BUILT, NOT LIVE: waits for Madhu's yes
+## Smart Data phase 2A, Release C: tags everywhere, speakers to DRT (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026
 
 - **What:** every lookup and data request needs an event and a target. The target value goes to HubSpot with each contact of a request (added, never replaced). Lookup leads are tagged in EventPilot only; sending them to HubSpot is Release D.
 - **Rules in one place:** `app/lib/smart-data/target-rules.ts` (pure, used by pages and server). `targets.ts` checks every choice again on the server and gives the tags. Free and Paid: one or both must be chosen, nothing pre-selected. Only confirmed values are ever used.
@@ -25,7 +25,7 @@
 - **Requests:** eight purposes plus "Other" (needs a target); "No event" is gone; phones need a reason; undoing a send also takes back its tags.
 - **Speakers:** "Send approved speakers to DRT" in Speaker Proposals (`speakers.ts`, table `ld_proposal_speakers`, route `batches/[id]/drt`). Contact details come only from that route, for the drop's owners, the sender and DRT. Never add them to `card` or the batch route. An assigned producer of the event (Producer role on the event or its umbrella, or listed as producer from Staff Portal) can send without the Requester role, and gets no other request right (Madhu, 30 Dec): they cannot open, change or approve the request, so the backup manager approves for them.
 - **Differs from the plan:** a speaker's country is not sent, because Speaker Proposals only holds nationality.
-- **SQL:** `supabase/smart_data_2a_targets_migration.sql`, tested on a throwaway database, NOT applied in production. Apply before the push.
+- **SQL:** `supabase/smart_data_2a_targets_migration.sql`, tested on a throwaway database, applied in production 30 Dec, before the push.
 - **HubSpot field list** gained the 8 target fields, so Madhu approves it again after go-live.
 - **Before staff use it:** the first real HubSpot send with up to 5 contacts from Madhu.
 
