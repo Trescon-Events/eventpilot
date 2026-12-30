@@ -41,8 +41,8 @@ function runsOut(t: View): string {
 
 export default function CreditsPage() {
   const [d, setD] = useState<Data | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState<string | null>(null), [done, setDone] = useState(''), [version, setVersion] = useState(0)
-  const load = useCallback(async () => { const j = await api<Data>('/api/admin/credits'); if (j.error) setErr(j.error); else { setD(j); setVersion(v => v + 1) } }, [])
-  useEffect(() => { void load() }, [load])
+  const load = useCallback(() => api<Data>('/api/admin/credits').then(j => { if (j.error) setErr(j.error); else { setD(j); setVersion(v => v + 1) } }), [])
+  useEffect(() => { load() }, [load])
   async function post(body: Record<string, unknown>, said: string) {
     setErr(''); setBusy(true)
     const j = await api('/api/admin/credits', body)
