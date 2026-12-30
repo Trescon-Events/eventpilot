@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { hubspotCall } from '@/app/lib/hubspot/crm-client'
 import { ok } from './db'
+import { TARGETS } from './target-rules'
 import { COMPANY_FIELDS, CONTACT_FIELDS, NEVER, propertyFor, type Mapping } from './hubspot-fields'
 
 /* The HubSpot field list, and a module admin's approval of exactly that list. Any change takes the approval away. */
@@ -30,8 +31,8 @@ export async function setMapping(key: string, property: string | null, staffId: 
   ok(await supabaseAdmin.from('ld_settings').upsert({ key: 'hubspotMapping', value: { ...mapping, [key]: property }, updated_by: staffId, updated_at: new Date().toISOString() }))
   return null
 }
-/* Without these, contacts would arrive unlabelled, or a do-not-call number would arrive looking like any other. */
-const REQUIRED = ['tags', 'emailStatus', 'emailCheckedOn', 'enrichedOn', 'doNotCall']
+/* Without these, contacts would arrive unlabelled or in no marketing list, or a do-not-call number would arrive looking like any other. */
+const REQUIRED = ['tags', 'emailStatus', 'emailCheckedOn', 'enrichedOn', 'doNotCall', ...TARGETS.map(f => `target_${f}`)]
 export async function approveMapping(staffId: string): Promise<string | null> {
   const { mapping } = await getMapping(), now = effective(mapping), none = CONTACT_FIELDS.filter(f => REQUIRED.includes(f.key) && !now[`contact.${f.key}`]).map(f => f.label)
   if (none.length) return `Choose a HubSpot field first for: ${none.join(', ')}.`

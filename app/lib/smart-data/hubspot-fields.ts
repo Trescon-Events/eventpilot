@@ -1,5 +1,7 @@
 // Which HubSpot field each detail goes to, and what may happen to a value that is already there (PRD 5.2). Pure.
 // The table is shown in Settings and nothing is sent until a module admin has approved it.
+import { TARGETS, TARGET_LABEL } from './target-rules'
+
 export type Rule = 'fill' | 'update' | 'add' | 'set'
 export const RULE_LABEL: Record<Rule, string> = { fill: 'Only when empty in HubSpot', update: 'When empty, or when ours was checked more recently', add: 'Added to what is there', set: 'Always our latest' }
 export interface FieldDef { key: string; label: string; property: string | null; rule: Rule; note?: string }
@@ -21,6 +23,8 @@ export const CONTACT_FIELDS: FieldDef[] = [
   { key: 'seniority', label: 'Seniority', property: 'hs_seniority', rule: 'fill' },
   { key: 'mobile', label: 'Mobile phone', property: 'mobilephone', rule: 'fill' },
   { key: 'phone', label: 'Other phone', property: 'phone', rule: 'fill' },
+  // The marketing lists are built on these. Values are added to what is there, never replaced.
+  ...TARGETS.map((f): FieldDef => ({ key: `target_${f}`, label: TARGET_LABEL[f], property: f === 'partner' ? 'partnership_target' : `${f}_target`, rule: 'add', note: 'The target value of the event.' })),
   { key: 'source', label: 'Source', property: 'lead_source', rule: 'add', note: 'Sends "DRT Bulk Upload", an option HubSpot already has.' },
   { key: 'tags', label: 'Event, purpose and request tags', property: null, rule: 'add', note: 'Needs a new HubSpot field: "Smart Data tags" (multi-line text).' },
   { key: 'emailStatus', label: 'Email status', property: null, rule: 'set', note: 'Needs a new HubSpot field: "Email check result" (dropdown: Good, Risky).' },
@@ -53,6 +57,8 @@ const SAME_OPTION: Record<string, string> = { csuite: 'executive', founder: 'own
 
 /** HubSpot's own value for a dropdown choice. Null when it has no such choice: a made-up option would be refused. */
 export function optionFor(def: PropertyDef, value: string): string | null {
+  const exact = def.options.find(o => o.value === value)   // two values may differ only in a dash
+  if (exact) return exact.value
   const v = norm(value), hit = (x: string) => def.options.find(o => norm(o.value) === x || norm(o.label) === x)?.value
   return hit(v) ?? (SAME_OPTION[v] ? hit(SAME_OPTION[v]) : undefined) ?? null
 }

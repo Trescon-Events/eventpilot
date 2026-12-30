@@ -6,7 +6,10 @@ import { allRows, howMany, ok, parts } from './db'
 import { apolloNearlyUsed } from '@/app/lib/credits/service'
 import { getSettings } from './settings'
 import { getMapping } from './mapping'
-import { tell } from './request-tell'
+import { tell, tellAbout } from './request-tell'
+import { findPlace, heldEvents } from './event-targets'
+import { requestField, TARGET_LABEL, TARGET_WAITS } from './target-rules'
+import { checkChoice, confirmedFor, firstToAsk, requestTarget, type Tag } from './targets'
 import { categories } from './tools'
 import { createTask, mirrorTask } from './request-task'
 import { queryFrom, type EnrichInput } from './engine'
@@ -16,10 +19,9 @@ import { capOf, decide, estimateCredits, type Action, type Actor, type Approvals
 export interface PersonInput extends EnrichInput { jobTitle?: string; country?: string; /** typed by DRT; wins over what was found */ fix?: Record<string, string>; /** the company's categories, chosen by DRT */ fixL2?: string[] }
 export interface Brief { has: string[]; directory?: string; description?: string; l1: string[]; l2: string[]; titles: string[]; seniorities: string[]; countries: string[]; sizes: string[] }
 export interface RequestRow {
-  id: string; number: number; name: string; event_id: string | null; umbrella_id: string | null; no_event_reason: string | null; purpose: string; brief: Brief; wanted: number | null; needed_by: string | null; wants_phone: boolean; notes: string | null
+  id: string; number: number; name: string; event_id: string | null; umbrella_id: string | null; no_event_reason: string | null; purpose: string; target_field: string | null; target_values: string[]; phone_reason: string | null; brief: Brief; wanted: number | null; needed_by: string | null; wants_phone: boolean; notes: string | null
   stage: Stage; side: Side | null; side_note: string | null; approvals: Approvals; estimate: number; requester_id: string; assignee_id: string | null; task_id: string | null; lists: Record<string, string>; /** the filters last used */ search?: Record<string, unknown>; delivered_at: string | null; created_at: string; updated_at: string
 }
-export const PURPOSES = ['delegate', 'speaker', 'sponsor', 'partner', 'other'] as const
 const requests = () => supabaseAdmin.from('ld_requests'), people = () => supabaseAdmin.from('ld_request_people')
 export const LIVE_JOB = ['queued', 'running', 'paused']
 
@@ -51,18 +53,18 @@ async function phonesNeedAdmin(): Promise<boolean> {
 }
 
 export async function contextOf(r: RequestRow): Promise<Context & { counts: Counts; jobs: { id: string; kind: string; status: string; paused_why: string | null }[] }> {
-  const [counts, jobs, settings, map, others, used, logged, low] = await Promise.all([
+  const [counts, jobs, settings, map, others, used, logged, low, target] = await Promise.all([
     countsOf([r.id]),
     supabaseAdmin.from('ld_jobs').select('id, kind, status, paused_why').eq('request_id', r.id).in('status', LIVE_JOB).order('created_at'),
     getSettings(), getMapping(),
     howMany(people().select('id', { count: 'exact' }).eq('request_id', r.id).neq('added_by', r.requester_id).limit(1)),
     creditsUsed(r.id), howMany(supabaseAdmin.from('ld_hubspot_log').select('id', { count: 'exact' }).eq('request_id', r.id).is('undone_at', null).limit(1)),
-    r.wants_phone ? phonesNeedAdmin() : false,
+    r.wants_phone ? phonesNeedAdmin() : false, requestTarget(r),
   ])
   const c = counts.get(r.id) ?? { total: 0, sent: 0, failed: 0 }, live = ok(jobs) ?? []
   return {
     counts: c, jobs: live, people: c.listed ?? 0, ready: c.ready ?? 0, unsent: (c.ready ?? 0) - c.sent, failed: c.failed, running: live.length > 0,
-    creditLimit: settings.requestCreditLimit, used, written: logged > 0 || c.sent > 0, phonesNeedAdmin: low, exactList: c.total > 0 && others === 0, mappingApproved: !!map.approved,
+    creditLimit: settings.requestCreditLimit, used, written: logged > 0 || c.sent > 0, phonesNeedAdmin: low, exactList: c.total > 0 && others === 0, mappingApproved: !!map.approved, targetWaits: target.state === 'ready' ? null : TARGET_WAITS[target.state],
   }
 }
 
@@ -223,13 +225,18 @@ export async function refreshEstimate(r: RequestRow): Promise<number> {
   return estimate
 }
 
-export async function createRequest(staffId: string, b: Record<string, unknown>): Promise<{ id: string } | { error: string }> {
-  const name = text(b.name, 120), purpose = text(b.purpose), eventId = text(b.eventId) || null, umbrellaId = text(b.umbrellaId) || null, reason = text(b.noEventReason, 300) || null
+/** `made` runs as soon as the request exists, before anybody is told. */
+export async function createRequest(staffId: string, b: Record<string, unknown>, made?: (id: string) => Promise<void>): Promise<{ id: string } | { error: string }> {
+  const name = text(b.name, 120), purpose = text(b.purpose), eventId = text(b.eventId) || null, umbrellaId = text(b.umbrellaId) || null, phoneReason = text(b.phoneReason, 300) || null
   if (!name) return { error: 'Give the request a name.' }
-  if (!(PURPOSES as readonly string[]).includes(purpose)) return { error: 'Choose what the data is for.' }
-  if ([eventId, umbrellaId, reason].filter(Boolean).length !== 1) return { error: 'Choose one event or umbrella, or say why there is no event.' }
-  if (eventId && !ok(await supabaseAdmin.from('events').select('id').eq('id', eventId).maybeSingle())) return { error: 'That event was not found.' }
-  if (umbrellaId && !ok(await supabaseAdmin.from('event_umbrellas').select('id').eq('id', umbrellaId).maybeSingle())) return { error: 'That umbrella event was not found.' }
+  if (!!eventId === !!umbrellaId) return { error: 'Choose one event or umbrella event.' }
+  const place = await findPlace(eventId ? 'event' : 'umbrella', eventId ?? umbrellaId)
+  if (!place) return { error: 'That event was not found.' }
+  const p = requestField(purpose, text(b.targetField) || null, place.type)
+  if ('error' in p) return p
+  const target = await checkChoice(place, p.field, b.targetValues, b.askTarget)
+  if ('error' in target) return target
+  if (b.wantsPhone === true && !phoneReason) return { error: 'Say why phone numbers are needed.' }
   const neededBy = text(b.neededBy) || null, wanted = b.wanted ? Number(b.wanted) : null
   if (neededBy && !/^\d{4}-\d{2}-\d{2}$/.test(neededBy)) return { error: 'The date is not valid.' }
   if (wanted !== null && (!Number.isInteger(wanted) || wanted < 1 || wanted > 100_000)) return { error: 'Give the number of contacts as a whole number.' }
@@ -240,7 +247,8 @@ export async function createRequest(staffId: string, b: Record<string, unknown>)
   const cats = await categories(), asked = list(f.l1)
   brief.l2 = brief.l2.filter(x => cats.some(c => c.l2 === x))
   brief.l1 = [...new Set([...asked.filter(x => cats.some(c => c.l1 === x)), ...cats.filter(c => brief.l2.includes(c.l2)).map(c => c.l1)])]
-  const row = ok(await requests().insert({ name, purpose, event_id: eventId, umbrella_id: umbrellaId, no_event_reason: reason, needed_by: neededBy, wanted, wants_phone: b.wantsPhone === true, notes: text(b.notes, 3000) || null, brief, requester_id: staffId }).select('*').single()) as RequestRow
+  const row = ok(await requests().insert({ name, purpose: p.purpose, event_id: eventId, umbrella_id: umbrellaId, target_field: p.field, target_values: target.values, phone_reason: b.wantsPhone === true ? phoneReason : null, needed_by: neededBy, wanted, wants_phone: b.wantsPhone === true, notes: text(b.notes, 3000) || null, brief, requester_id: staffId }).select('*').single()) as RequestRow
+  await made?.(row.id)
   const people = Array.isArray(b.people) ? b.people as PersonInput[] : [], companies = Array.isArray(b.companies) ? b.companies as { use: string; rows: { name?: string }[] }[] : []
   for (const c of companies) await addCompanies(row, c.use, c.rows, staffId)
   if (people.length) await addPeople(row, people, staffId)
@@ -248,7 +256,14 @@ export async function createRequest(staffId: string, b: Record<string, unknown>)
   const lead = await leadId()
   await createTask(row, lead)
   await tell([lead], row, 'New data request', `${name} is waiting to be assigned.`)
+  if (!(await confirmedFor(place.kind, place.id, p.field)).length) await askForTarget(target, place.name, { requestId: row.id })
   return { id: row.id }
+}
+
+/** Tells the DRT lead that an event needs a target. Once, not for every person looked up. */
+export async function askForTarget(t: Tag, event: string, from: { lookupId?: string; requestId?: string }): Promise<void> {
+  if ((await heldEvents())[t.id]) return   // on hold until Madhu decides: DRT cannot set it yet
+  if (await firstToAsk(t, from)) await tellAbout([await leadId()], { title: `${event} needs its ${TARGET_LABEL[t.field]}`, body: `Someone needs contacts for ${event}, and it has no confirmed ${TARGET_LABEL[t.field]} yet. The contacts wait until it is set.`, link: `/smart-data/event-targets?event=${t.id}`, button: 'Set the target', eventId: t.kind === 'event' ? t.id : null, umbrellaId: t.kind === 'umbrella' ? t.id : null })
 }
 
 const MESSAGE: Partial<Record<Action, [string, string]>> = {

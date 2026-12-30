@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Card } from '@/app/components/ui'
 import PageHeader from '@/app/components/PageHeader'
+import { TARGET_LABEL, TARGETS } from '@/app/lib/smart-data/target-rules'
 
 type Staff = { id: string; name: string; department: string | null }
-type Data = { settings: { backupManagerId: string | null; leadAway: boolean; lookupsPerDay: number; phonesPerDay: number; requestCreditLimit: number }; roles: { staff_id: string; role: string }[]; staff: Staff[]; autoRequesterDepartment: string; admin: boolean }
+type Data = { settings: { backupManagerId: string | null; leadAway: boolean; lookupsPerDay: number; phonesPerDay: number; requestCreditLimit: number; departmentTargets: Record<string, string> }; roles: { staff_id: string; role: string }[]; staff: Staff[]; autoRequesterDepartment: string; admin: boolean }
 const ROLE_LABEL: Record<string, string> = { lookup: 'Lookup user', requester: 'Requester', drt_member: 'DRT member', drt_lead: 'DRT lead', admin: 'Module admin' }
 const field = { padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border-light)', background: 'var(--card)', color: 'var(--ink)', fontSize: 13 } as const
 
@@ -23,11 +24,12 @@ export default function SmartDataSettingsPage() {
   }
   const name = (id: string) => d?.staff.find(s => s.id === id)?.name ?? 'No longer active'
   const people = d?.staff.map(s => <option key={s.id} value={s.id}>{s.name}{s.department ? ` (${s.department})` : ''}</option>)
-  const limit = (key: Exclude<keyof Data['settings'], 'backupManagerId' | 'leadAway'>, label: string) => (
+  const limit = (key: Exclude<keyof Data['settings'], 'backupManagerId' | 'leadAway' | 'departmentTargets'>, label: string) => (
     <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13 }}><span style={{ width: 300 }}>{label}</span>
       <input style={{ ...field, width: 100 }} type="number" min={0} disabled={!d!.admin} key={d!.settings[key]} defaultValue={d!.settings[key]} onBlur={e => { const v = Number(e.target.value); if (v !== d!.settings[key]) void send({ action: 'setting', key, value: v }) }} />
     </label>
   )
+  const table = d?.settings.departmentTargets ?? {}, departments = [...new Set([...(d?.staff.map(s => s.department?.trim() ?? '') ?? []), ...Object.keys(table)])].filter(Boolean).sort()
   return (
     <div>
       <PageHeader eyebrow="Smart Data" title="Settings" description="Roles, backup manager and limits. Changes take effect at once." />
@@ -46,6 +48,13 @@ export default function SmartDataSettingsPage() {
             <b style={{ fontSize: 13 }}>Limits</b>
             {limit('lookupsPerDay', 'Lookups per person per day')}{limit('phonesPerDay', 'Phone lookups per person per day')}{limit('requestCreditLimit', 'Credits per request before the DRT lead approves')}
             <a href="/admin/credits" style={{ fontSize: 13 }}>Warnings about credits are set on the Credits page</a>
+          </div></Card>
+          <Card padded><div style={{ display: 'grid', gap: 8 }}>
+            <b style={{ fontSize: 13 }}>What each department looks people up for</b>
+            <div style={{ fontSize: 12.5, color: 'var(--ink3)' }}>With one target it is filled in for them. Delegate means Bespoke Delegate for bespoke events. The Data Research Team and module admins always choose.</div>
+            {departments.map(x => <label key={x} style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13 }}><span style={{ width: 200 }}>{x}</span>
+              <select style={field} disabled={!d.admin} value={table[x] ?? ''} onChange={e => { const n = { ...table }; if (e.target.value) n[x] = e.target.value; else delete n[x]; void send({ action: 'setting', key: 'departmentTargets', value: n }) }}><option value="">They choose</option>{TARGETS.filter(t => t !== 'bespoke_delegate').map(t => <option key={t} value={t}>{TARGET_LABEL[t]}</option>)}</select>
+            </label>)}
           </div></Card>
           <Card padded><div style={{ display: 'grid', gap: 8 }}>
             <b style={{ fontSize: 13 }}>Roles</b>

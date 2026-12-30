@@ -7,11 +7,12 @@ import PageHeader from '@/app/components/PageHeader'
 import { useBreadcrumbLabel } from '@/app/lib/nav/breadcrumb-labels'
 import { api, Err, field, Label, ListInput, Many, small, StageBadge, td, th } from '@/app/components/smart-data/kit'
 import { STAGES, STAGE_LABEL, type Action } from '@/app/lib/smart-data/request-flow'
+import { TARGET_LABEL } from '@/app/lib/smart-data/target-rules'
 import { summary, USE_LABEL } from '@/app/lib/smart-data/summary'
 import type { RequestRow } from '@/app/lib/smart-data/requests'
 
 type Data = {
-  request: RequestRow; event: string; names: Record<string, string>; counts: Record<string, number>; jobs: { id: string; kind: string; status: string; paused_why: string | null }[]; running: boolean
+  request: RequestRow; event: string; targetWaits: string | null; target: { field: string | null; state: string; values: string[]; options: { id: string; label: string }[]; choose: boolean }; names: Record<string, string>; counts: Record<string, number>; jobs: { id: string; kind: string; status: string; paused_why: string | null }[]; running: boolean
   companies: { id: string; use: string; name: string; domain: string | null; country: string | null }[]; companyCounts: { at: number; exclude: number; similar: number }; history: { action: string; detail: Record<string, unknown>; created_at: string; staff_id: string | null }[]; files: { id: string; name: string; size: number }[]
   credits: { provider: string; credits: number }[]; plan: { create: number; update: number; same: number }; blockers: string[]; creditLimit: number; mappingApproved: boolean; actions: Action[]; mayWork: boolean; requesterLeft: boolean; drt: boolean; lead: boolean; links: Record<string, string>
 }
@@ -28,7 +29,7 @@ const ASKS: Partial<Record<Action, string>> = { send_back: 'What needs to change
 const SURE: Partial<Record<Action, string>> = {
   undo: 'This takes everyone in this request off both HubSpot lists, and puts back the values that were replaced. The contacts themselves stay in HubSpot.', approve_final: 'The contacts are written to HubSpot now, and added to the lists for this request.', finish_without: 'The request closes as delivered. The contacts that failed are not sent.',
 }
-const HISTORY: Record<string, string> = { submitted: 'Request sent', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', found_people: 'People found and added', found_companies: 'Companies looked for in Apollo', read_list: 'List read', exclude_people: 'People to leave out added', let_back: 'People no longer left out', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
+const HISTORY: Record<string, string> = { submitted: 'Request sent', set_target: 'HubSpot target chosen', speaker_rejected: 'The client rejected a speaker', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', found_people: 'People found and added', found_companies: 'Companies looked for in Apollo', read_list: 'List read', exclude_people: 'People to leave out added', let_back: 'People no longer left out', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export default function RequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,7 +53,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
   }
   if (!d) return <div><PageHeader eyebrow="Smart Data" title="Data request" /><div style={{ padding: 24 }}><Err>{err}</Err>{!err && <Card padded>Loading…</Card>}</div></div>
   const r = d.request, name = (x?: string | null) => x ? d.names[x] ?? 'Someone who has left' : 'Nobody yet', c = d.counts, paused = d.jobs.find(j => j.status === 'paused'), listOpen = d.mayWork && ['submitted', 'assigned', 'building'].includes(r.stage) && !r.side?.match(/hold|cancel/)
-  const lines = summary({ event: r.event_id || r.umbrella_id ? d.event : `no particular event (${r.no_event_reason})`, purpose: r.purpose, brief: r.brief, wanted: r.wanted, neededBy: r.needed_by, wantsPhone: r.wants_phone, people: 0, companies: d.companyCounts })
+  const lines = summary({ event: r.event_id || r.umbrella_id ? d.event : `no particular event (${r.no_event_reason})`, purpose: r.purpose, target: d.target.values.length ? `${TARGET_LABEL[d.target.field!]}: ${d.target.values.join(' and ')}` : undefined, phoneReason: r.phone_reason, brief: r.brief, wanted: r.wanted, neededBy: r.needed_by, wantsPhone: r.wants_phone, people: 0, companies: d.companyCounts })
   const main: Action[] = ['start', 'submit_list', 'approve_list', 'approve_cost', 'approve_phones', 'finish_review', 'approve_final', 'retry_send', 'send_more', 'resume_job', 'resume'], paid = d.credits.filter(x => x.provider === 'apollo' || x.provider === 'lusha'), used = paid.reduce((a, x) => a + Number(x.credits), 0), checks = d.credits.filter(x => !paid.includes(x)).reduce((a, x) => a + Number(x.credits), 0)
   const press = (a: Action) => ASKS[a] || SURE[a] ? (setAsk(a), setNote('')) : void send({ action: a, version: r.updated_at })
   const at = r.approvals, signed = ([['list', 'List approved'], ['cost', 'Cost approved'], ['phones', 'Phone numbers approved'], ['review', 'Checked by DRT'], ['final', 'Final approval']] as const).filter(([k]) => at[k])
@@ -70,6 +71,8 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
           {live && <div style={small}>Working in the background. You can close this page.</div>}
           {d.blockers.includes('cost') && <div style={{ fontSize: 13 }}>The estimate is over {d.creditLimit.toLocaleString('en-GB')} credits, so the DRT lead must approve the cost.</div>}
           {d.blockers.includes('phones') && <div style={{ fontSize: 13 }}>Apollo credits are nearly used up, so a module admin must approve phone numbers.</div>}
+          {d.targetWaits && !['delivered'].includes(r.stage) && r.side !== 'cancelled' && <div style={{ fontSize: 13 }}>{d.targetWaits} Work can go on; nothing is sent to HubSpot before that.{d.drt && d.target.state === 'none' && <> <Link href="/smart-data/event-targets">Open Events and targets</Link></>}</div>}
+          {d.target.choose && d.target.options.length > 1 && <div role="group" aria-label="HubSpot target" style={{ display: 'flex', gap: '6px 14px', flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}><b>{TARGET_LABEL[d.target.field!]}</b>{d.target.options.map(o => { const now = d.target.options.filter(x => r.target_values.includes(x.id)).map(x => x.id), on = now.includes(o.id); return <label key={o.id}><input type="checkbox" disabled={busy || (on && now.length === 1)} checked={on} onChange={() => void send({ action: 'set_target', values: on ? now.filter(x => x !== o.id) : [...now, o.id] })} /> {o.label}</label> })}</div>}
           {r.stage === 'final_approval' && !d.mappingApproved && <div style={{ fontSize: 13 }}>The HubSpot field list has to be approved in Settings before anything can be sent.</div>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {d.actions.filter(a => main.includes(a)).map(a => <Button key={a} disabled={busy} onClick={() => press(a)}>{a === 'submit_list' || a === 'approve_list' ? `${LABEL[a]} (about ${r.estimate.toLocaleString('en-GB')} credits)` : LABEL[a]}</Button>)}

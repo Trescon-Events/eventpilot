@@ -4,13 +4,11 @@ import { eventDays } from '@/app/lib/events/event-days'
 import { allRows, ok, parts } from './db'
 import { readName, suggest } from './event-match'
 import { VALUE } from './fields'
+import { TARGETS, targetsFor } from './target-rules'
 import type { ValueRow } from './value-sync'
 
 export type Kind = 'event' | 'umbrella'
 export interface Link { id: string; event_id: string | null; umbrella_id: string | null; field: string; value_id: string | null; variant: 'free' | 'paid' | null; status: 'suggested' | 'confirmed' | 'rejected' | 'none'; why: string | null; decided_at: string | null; decided_by: string | null }
-export const TARGETS = ['delegate', 'bespoke_delegate', 'vendor', 'speaker', 'media', 'partner', 'investor', 'startup'] as const
-/** A bespoke event uses the bespoke delegate field in place of the normal one. */
-export const targetsFor = (type: string | null) => TARGETS.filter(f => f !== (type === 'bespoke' ? 'delegate' : 'bespoke_delegate'))
 const links = () => supabaseAdmin.from('ld_event_targets')
 const LINK = 'id, event_id, umbrella_id, field, value_id, variant, status, why, decided_at, decided_by'
 
@@ -70,7 +68,7 @@ export async function confirmLink(t: Target & { type: string | null }, valueId: 
   const v = typeof valueId === 'string' && /^[0-9a-f-]{36}$/i.test(valueId) ? ok(await supabaseAdmin.from('ld_field_values').select('id, field, active, variant').eq('id', valueId).maybeSingle()) : null
   if (!v || !(TARGETS as readonly string[]).includes(v.field)) return 'Choose a target value.'
   if (!v.active) return 'That value is retired. Bring it back first, or choose another.'
-  if (!(targetsFor(t.type) as string[]).includes(v.field)) return t.type === 'bespoke' ? 'A bespoke event uses the Bespoke Delegate Target.' : 'Only bespoke events use the Bespoke Delegate Target.'
+  if (!targetsFor(t.type).includes(v.field)) return t.type === 'bespoke' ? 'A bespoke event uses the Bespoke Delegate Target.' : 'Only bespoke events use the Bespoke Delegate Target.'
   const { col, id } = of(t), decided = { decided_by: staffId, decided_at: new Date().toISOString() }
   ok(await links().delete().eq(col, id).eq('field', v.field).eq('status', 'none'))
   const others = links().update({ status: 'rejected', ...decided }).eq(col, id).eq('field', v.field).in('status', ['confirmed', 'suggested']).neq('value_id', v.id)

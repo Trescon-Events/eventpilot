@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireSmartData } from '@/app/lib/smart-data/access'
 import { getSettings } from '@/app/lib/smart-data/settings'
 import { ROLES, AUTO_REQUESTER_DEPARTMENT, type Role } from '@/app/lib/smart-data/roles'
+import { TARGETS } from '@/app/lib/smart-data/target-rules'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
 /* Settings and roles. Module admins only; the DRT lead may flip their own "away" switch. */
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ settings, roles: roles.data, staff: staff.data, autoRequesterDepartment: AUTO_REQUESTER_DEPARTMENT, admin: who.can.admin })
 }
 
+const targetTable = (v: unknown): v is Record<string, string> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length <= 100 && Object.entries(v).every(([k, f]) => !!k.trim() && k.length <= 80 && f !== 'bespoke_delegate' && (TARGETS as readonly unknown[]).includes(f))
 const NUMBERS = ['lookupsPerDay', 'phonesPerDay', 'requestCreditLimit'] as const
 
 export async function POST(req: NextRequest) {
@@ -35,6 +37,7 @@ export async function POST(req: NextRequest) {
       if (!who.can.admin) return deny()
       if (key === 'backupManagerId') { if (value !== null && !(await isStaff(value))) return bad('Choose an active staff member.') }
       else if (NUMBERS.includes(key)) { if (!Number.isInteger(value) || value < 0 || value > 100_000) return bad('Give a whole number.') }
+      else if (key === 'departmentTargets') { if (!targetTable(value)) return bad('Choose a target from the list.') }
       else return bad('Unknown setting')
     }
     // ld_settings.value is not null, so "no backup manager" removes the row.

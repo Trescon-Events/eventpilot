@@ -9,7 +9,7 @@ import { abilitiesOf } from './roles'
 
 const who = (staffId: string, over: Partial<Actor> = {}): Actor => ({ staffId, drt: false, lead: false, admin: false, cover: false, ...over })
 const REQ = who('req'), MEMBER = who('mem', { drt: true }), OTHER = who('oth', { drt: true }), LEAD = who('lead', { drt: true, lead: true }), BACKUP = who('bak', { drt: true, lead: true, cover: true }), ADMIN = who('adm', { drt: true, lead: true, cover: true, admin: true })
-const ctx: Context = { people: 10, ready: 10, unsent: 10, failed: 0, running: false, used: 0, written: true, creditLimit: 5000, phonesNeedAdmin: false, exactList: false, mappingApproved: true }
+const ctx: Context = { people: 10, ready: 10, unsent: 10, failed: 0, running: false, used: 0, written: true, creditLimit: 5000, phonesNeedAdmin: false, exactList: false, mappingApproved: true, targetWaits: null }
 const start: RequestState = { stage: 'submitted', side: null, approvals: {}, requesterId: 'req', assigneeId: 'mem', estimate: 100, wantsPhone: false }
 const ok = (r: RequestState, a: Action, w: Actor, c: Partial<Context> = {}, note?: string) => { const d = decide(r, a, w, { ...ctx, ...c }, { note }); assert.ok(!('error' in d), 'error' in d ? `${a}: ${d.error}` : ''); return { ...r, stage: d.stage, side: d.side, approvals: d.approvals, effects: d.effects } as RequestState & { effects: Decision['effects'] } }
 const no = (r: RequestState, a: Action, w: Actor, c: Partial<Context> = {}, note?: string) => assert.ok('error' in decide(r, a, w, { ...ctx, ...c }, { note }), `${a} should be refused`)
@@ -25,6 +25,12 @@ test('the whole path, each step by the right person only', () => {
   r = { ...r, stage: 'final_approval' } as typeof r; no(r, 'approve_final', REQ, { mappingApproved: false }); no(r, 'approve_final', MEMBER)
   const again = ok(r, 'send_back', REQ, {}, 'check titles'); assert.equal(again.stage, 'drt_review'); ok(again, 'finish_review', MEMBER)
   r = ok(r, 'approve_final', REQ); assert.equal(r.stage, 'delivering'); no(r, 'finish_without', MEMBER, { running: true }); assert.equal(ok(r, 'finish_without', MEMBER).stage, 'delivered')
+})
+
+test('without a HubSpot target nothing goes to HubSpot, but the work before it can go on', () => {
+  const w = { targetWaits: 'No target' }, base = { ...start, assigneeId: 'mem' }
+  ok({ ...base, stage: 'building' }, 'submit_list', MEMBER, w); no({ ...base, stage: 'drt_review' }, 'finish_review', MEMBER, w); no({ ...base, stage: 'final_approval' }, 'approve_final', REQ, w)
+  no({ ...base, stage: 'delivering' }, 'retry_send', MEMBER, w); no({ ...base, stage: 'delivered' }, 'send_more', MEMBER, w); ok({ ...base, stage: 'delivered' }, 'undo', LEAD, w)
 })
 
 test('the backup manager approves for an absent requester, and the record says for whom', () => {
@@ -84,7 +90,7 @@ test('categories come only from the list, and a guess is marked as one', async (
 
 test('once the approved credits are used, only the lead can let it go on, and cancelling still leaves a way to undo', () => {
   const r = { stage: 'enriching', side: null, approvals: {}, requesterId: 'req', assigneeId: 'drt', estimate: 100, wantsPhone: false } as const
-  const c = { people: 0, ready: 1, unsent: 1, failed: 0, running: true, creditLimit: 5000, used: 5000, written: true, phonesNeedAdmin: false, exactList: false, mappingApproved: true }
+  const c = { people: 0, ready: 1, unsent: 1, failed: 0, running: true, creditLimit: 5000, used: 5000, written: true, phonesNeedAdmin: false, exactList: false, mappingApproved: true, targetWaits: null }
   const drt = { staffId: 'drt', drt: true, lead: false, admin: false, cover: false }, lead = { ...drt, staffId: 'lead', lead: true }
   assert.match((decide(r, 'resume_job', drt, c) as { error: string }).error, /Only the DRT lead/)
   const go = decide(r, 'resume_job', lead, c); assert.ok(!('error' in go)); assert.equal(go.approvals.cost?.upTo, 10_000)

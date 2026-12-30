@@ -16,16 +16,29 @@
 - **Separate fix, own PR:** `middleware.ts` sent everyone but platform admins away from `/admin/websites`, so the site approvers (Lohith, Fouzan) could not open the pages they approve. Fixed; the real check stays in the page's own layout and API routes.
 - **Next session:** the same website setup for Trescon's own 2027 event sites (starting text: `~/dfws-migration/NEXT-SESSION-PROMPT.md`). Hostname + path matching comes first. Not decided: a weekly run of this check with alerts.
 
-## Smart Data phase 2A, Release B: Fields and values, Events and targets (30 Dec 2026) — Claude Code with Madhu. BUILT, NOT LIVE: waits for Madhu's yes
+## Smart Data phase 2A, Release C: tags everywhere, speakers to DRT (30 Dec 2026) — Claude Code with Madhu. BUILT, NOT LIVE: waits for Madhu's yes
+
+- **What:** every lookup and data request needs an event and a target. The target value goes to HubSpot with each contact of a request (added, never replaced). Lookup leads are tagged in EventPilot only; sending them to HubSpot is Release D.
+- **Rules in one place:** `app/lib/smart-data/target-rules.ts` (pure, used by pages and server). `targets.ts` checks every choice again on the server and gives the tags. Free and Paid: one or both must be chosen, nothing pre-selected. Only confirmed values are ever used.
+- **Department table:** Smart Data, Settings (`ld_settings` key `departmentTargets`). Departments not in it, DRT and module admins choose for themselves.
+- **Event without a target:** choose a suggestion or "Ask DRT to set this up". The lookup runs and the tag waits (`ld_lookup_targets.applied_at` is empty). Confirming the value on Events and targets gives it to everyone waiting, except Free or Paid, or while suggestions are open: then DRT presses "Give them". A request goes on, but cannot be sent for final approval without a target.
+- **Requests:** eight purposes plus "Other" (needs a target); "No event" is gone; phones need a reason; undoing a send also takes back its tags.
+- **Speakers:** "Send approved speakers to DRT" in Speaker Proposals (`speakers.ts`, table `ld_proposal_speakers`, route `batches/[id]/drt`). Contact details come only from that route, for the drop's owners, the sender and DRT. Never add them to `card` or the batch route. The sender needs the Requester role.
+- **Differs from the plan:** a speaker's country is not sent, because Speaker Proposals only holds nationality.
+- **SQL:** `supabase/smart_data_2a_targets_migration.sql`, tested on a throwaway database, NOT applied in production. Apply before the push.
+- **HubSpot field list** gained the 8 target fields, so Madhu approves it again after go-live.
+- **Before staff use it:** the first real HubSpot send with up to 5 contacts from Madhu.
+
+## Smart Data phase 2A, Release B: Fields and values, Events and targets (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026
 
 - **What:** `/smart-data/fields` (replaces Categories): 13 HubSpot dropdowns kept in EventPilot, followed by HubSpot. `/smart-data/event-targets`: which target value belongs to each event; suggestions only, a person confirms (DRT, Marketing, module admins).
 - **Never PATCH a HubSpot property's options anywhere else.** HubSpot replaces the whole list. `app/lib/smart-data/value-list.ts` is the only writer: read, back up, learn, change, check nothing is lost, read again, send, read back, put back what was lost. `value-sync.ts` compares, `fields.ts` is the service (one change per field at a time).
 - **First write per field:** Super Admin only, after "See before and after"; it is refused when HubSpot's list changed since. Later changes send themselves.
 - **Nightly** (`data-worker`, after 02:00 India): compares every field, mails the DRT lead only when a decision is needed. The first import is silent and writes nothing to HubSpot. Then suggestions for upcoming events are prepared.
 - **Rules from Madhu (30 Dec):** Free and Paid may both be linked, staff choose, nothing pre-selected; no new values with a year; company target fields (`delegate_target` etc. on companies) are left alone; contacts are never deleted automatically after they reach HubSpot.
-- **SQL:** `supabase/smart_data_2a_fields_migration.sql`, tested on a throwaway database, NOT applied in production.
+- **SQL:** `supabase/smart_data_2a_fields_migration.sql`, applied in production 30 Dec. First import checked: every count matches HubSpot, 165 suggestions for 30 events, nothing written to HubSpot.
 - **Blocked on:** the stored HubSpot key still lacks `crm.schemas.contacts.write` and `crm.schemas.companies.write` (checked 30 Dec). Reading works; every write fails with a plain message until then.
-- **After go-live:** Madhu approves the HubSpot field list again (it gained the country dropdown; no request can be sent before that). Three L2 values wait for the first write: Translation & Localization, Publishing, Wellness & Health Retreats. The 74 suggested L1s are in `app/lib/smart-data/l1-suggestions.ts` and shown on the L2 tab with a Confirm button.
+- **Next:** Madhu approves the HubSpot field list again (it gained the country dropdown; no request can be sent before that). Three L2 values wait for the first write: Translation & Localization, Publishing, Wellness & Health Retreats. The 74 suggested L1s are in `app/lib/smart-data/l1-suggestions.ts` and shown on the L2 tab with a Confirm button.
 - **On hold (Madhu, 30 Dec):** WAIS Manufacturing Mumbai 2027, World AI Show Cyber Security Delhi 2027 and both World AI Show Healthcare Dubai 2027 get no suggestion and cannot be linked until he releases them on the page (`ld_settings` key `targetHolds`).
 - **HubSpot's own workflows set L1 from L2** (4 on companies: 1703098982, 1703087685, 1705008565, 1705015392; 2 on contacts: 1707815287, 1706145816). An L2 they do not know is skipped and L1 stays as it was. Their contact rules disagree with our L1 for 30 categories and are partly wrong (Robotics → Narcotics), and they run after our send. Not changed; for Madhu and the DRT lead.
 - The DRT lead confirms events the week of 4 Jan and places 74 L2 values under an L1.

@@ -3,7 +3,9 @@
 Open EventPilot and choose **Smart Data**. It replaces the Lovable app and Lead Finder. What you see depends on your role.
 
 ## Look up one person
-**Lookup** → paste a LinkedIn link, or type a name and company. You get the email first. The phone number is a separate button, because it costs more. The page says where each detail came from and how many lookups you have left today.
+**Lookup** → choose the event the person is for. It is remembered for next time. Your team's target is filled in; Marketing, DRT and Inside Sales choose it. If an event has a Free and a Paid target, choose one or both. If it has none yet, choose a suggestion or tick **Ask DRT to set this up**: the lookup still works.
+
+Then paste a LinkedIn link, or type a name and company. You get the email first. The phone number is a separate button, because it costs more. The page says where each detail came from and how many lookups you have left today. It also says who looked this person up before, and for which event.
 
 ## What the email results mean
 | Result | Meaning | What happens |
@@ -16,7 +18,7 @@ Open EventPilot and choose **Smart Data**. It replaces the Lovable app and Lead 
 If no provider has an email, the app may work one out from colleagues' confirmed addresses. It is used only when the check says Good. If the company writes addresses with an initial (mkhan@), a colleague could own it: the person's note says so, so look before sending.
 
 ## Work on a data request
-1. A colleague fills in **New request**. The DRT lead gets a task and assigns it.
+1. A colleague fills in **New request**: always for an event, with the HubSpot target the contacts will get. Phone numbers need a reason. Producers send client-approved speakers with one button in Speaker Proposals. The DRT lead gets a task and assigns it.
 2. Open the request and press **Start work**.
 3. Build the list with **Find companies and people**, by uploading Excel or CSV, or both. Search HubSpot first: those people cost nothing to find. Then search Apollo. Searching is free; the page shows what the details will cost.
    - A search at one company does not show people at its sister companies. Use **Find sister companies** on the same page: choose the companies, 1 credit each at most, then look through the result. It goes by name only, so companies of the group with another name are not found, and those without a website in Apollo are only listed by name.
@@ -25,7 +27,7 @@ If no provider has an email, the app may work one out from colleagues' confirmed
 5. **Exhibitor, sponsor or member pages:** paste the link, look through the companies, then say what the list is for. PDF, Word and picture files work the same way.
 6. Press **Send the list for approval**. The requester approves it. Nothing is bought before that.
 7. The details are then filled in on their own. You can close the page.
-8. Under **DRT review**, correct whoever needs it, then press **Send for final approval**. The requester approves, and the contacts go to HubSpot.
+8. Under **DRT review**, correct whoever needs it, then press **Send for final approval**. If the event has no confirmed target, the page says so: set it on **Events and targets** first. The requester approves, and the contacts go to HubSpot.
 
 People and companies you leave out are left out of **every request for that event**. **Put them back** undoes this for people. Cancelling a request also ends the exclusions that were added on it.
 

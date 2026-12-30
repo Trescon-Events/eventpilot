@@ -9,7 +9,7 @@ export interface Approval { by: string; for?: string; at: string; /** credits th
 export type Approvals = Partial<Record<'list' | 'cost' | 'phones' | 'review' | 'final', Approval>>
 export interface RequestState { stage: Stage; side: Side | null; approvals: Approvals; requesterId: string; assigneeId: string | null; estimate: number; wantsPhone: boolean }
 export interface Actor { staffId: string; drt: boolean; lead: boolean; admin: boolean; /** backup manager or admin: may approve for a requester who is away */ cover: boolean }
-export interface Context { people: number; ready: number; unsent: number; failed: number; running: boolean; creditLimit: number; /** Apollo and Lusha credits used so far */ used: number; /** something from this request is in HubSpot */ written: boolean; phonesNeedAdmin: boolean; exactList: boolean; mappingApproved: boolean }
+export interface Context { people: number; ready: number; unsent: number; failed: number; running: boolean; creditLimit: number; /** Apollo and Lusha credits used so far */ used: number; /** something from this request is in HubSpot */ written: boolean; phonesNeedAdmin: boolean; exactList: boolean; mappingApproved: boolean; /** why the HubSpot target cannot be written yet, or null */ targetWaits: string | null }
 export type Action = 'assign' | 'start' | 'submit_list' | 'approve_list' | 'approve_cost' | 'approve_phones' | 'send_back' | 'finish_review' | 'approve_final' | 'retry_send' | 'finish_without' | 'send_more' | 'undo' | 'resume_job' | 'hold' | 'resume' | 'cancel'
 export type Effect = 'enrich' | 'check_hubspot' | 'send' | 'undo' | 'resume_job' | 'pause_jobs' | 'cancel_jobs' | 'tell_requester' | 'tell_worker' | 'tell_lead' | 'tell_admin'
 export interface Decision { stage: Stage; side: Side | null; note: string | null; approvals: Approvals; effects: Effect[] }
@@ -86,16 +86,19 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
       if (!worker) return drtOnly
       if (r.stage !== 'drt_review' || c.running || r.approvals.review) return c.running || r.approvals.review ? busy : wrong
       if (!c.ready) return no('Nobody is ready to send yet.')
+      if (c.targetWaits) return no(c.targetWaits)
       return go('drt_review', ['check_hubspot'], { approvals: { ...r.approvals, review: { by: who.staffId, at } } })
     case 'approve_final':
       if (!requester && !who.cover) return ownerOnly
       if (r.stage !== 'final_approval') return wrong
       if (!c.mappingApproved) return no('Nothing can be sent yet: the HubSpot field list has not been approved in Settings.')
+      if (c.targetWaits) return no(c.targetWaits)
       return go('delivering', ['send'], { approvals: { ...r.approvals, final: sign() } })
     case 'retry_send':
       if (!worker) return drtOnly
       if (r.stage !== 'delivering') return wrong
       if (c.running) return busy
+      if (c.targetWaits) return no(c.targetWaits)
       return go('delivering', ['send'])
     case 'finish_without':
       if (!worker) return drtOnly
@@ -107,6 +110,7 @@ export function decide(r: RequestState, action: Action, who: Actor, c: Context, 
       if (r.stage !== 'delivered') return wrong
       if (c.running) return busy
       if (!c.unsent) return no('There is nobody new to send.')
+      if (c.targetWaits) return no(c.targetWaits)
       return go('delivered', ['send'])
     case 'undo':
       if (!who.lead) return no('Only the DRT lead can undo a HubSpot send.')

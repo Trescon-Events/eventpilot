@@ -7,7 +7,7 @@ import type { Link, Place } from '@/app/lib/smart-data/event-targets'
 import type { Sent } from '@/app/lib/smart-data/fields'
 
 type E = Place & { fields: string[]; hold: string | null }
-type D = { superAdmin: boolean; events: E[]; links: Link[]; values: V[] }
+type D = { superAdmin: boolean; waiting: Record<string, number>; events: E[]; links: Link[]; values: V[] }
 type V = { id: string; field: string; label: string; active: boolean; variant: string | null }
 const NAME: Record<string, string> = { delegate: 'Delegate', bespoke_delegate: 'Bespoke delegate', vendor: 'Vendor (sponsor)', speaker: 'Speaker', media: 'Media', partner: 'Partnership', investor: 'Investor', startup: 'Startup' }
 const date = (d: string | null) => d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'No date'
@@ -18,9 +18,10 @@ export default function EventTargetsPage() {
   useEffect(() => { void load() }, [load])
   async function send(e: E | null, b: Record<string, unknown>) {
     setErr(''); setMsg(''); setBusy(true)
-    const r = await api<{ hubspot?: Sent; n?: number }>('/api/smart-data/event-targets', { ...b, ...(e ? { kind: e.kind, id: e.id } : {}) })
+    const r = await api<{ hubspot?: Sent; n?: number; given?: number }>('/api/smart-data/event-targets', { ...b, ...(e ? { kind: e.kind, id: e.id } : {}) })
     setBusy(false)
     if (r.error) return setErr(r.error)
+    if (r.given) setMsg(`Saved. ${r.given} ${r.given === 1 ? 'person who was waiting has' : 'people who were waiting have'} this target now.`)
     if (r.hubspot && 'why' in r.hubspot) setMsg(`Saved. ${r.hubspot.why}`)
     if (r.n !== undefined) setMsg(r.n ? `${r.n} new suggestions.` : 'No new suggestions.')
     setAdd(null); await load()
@@ -48,6 +49,7 @@ export default function EventTargetsPage() {
                 {none && <span style={small}>Not needed</span>}{!l.length && <span style={small}>Nothing similar was found</span>}
                 {l.filter(x => x.value_id).map(x => <div key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><span>{label.get(x.value_id!)?.label ?? 'Unknown'}</span>{x.status === 'confirmed' ? <Badge>Confirmed</Badge> : <><Badge color="amber">Suggested</Badge><span style={small}>{x.why}</span></>}
                   {x.status === 'suggested' && <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'confirm', values: [x.value_id] })}>Confirm</Button>}<Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'drop', link: x.id })}>{x.status === 'confirmed' ? 'Remove' : 'Wrong'}</Button></div>)}
+                {!!d?.waiting[`${e.id} ${f}`] && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}><Badge color="amber">{d.waiting[`${e.id} ${f}`]} waiting</Badge>{(() => { const c = l.filter(x => x.status === 'confirmed' && x.value_id); return c.length ? <>Give them: {c.map(x => <Button key={x.id} variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'give', field: f, values: [x.value_id] })}>{label.get(x.value_id!)?.label}</Button>)}{c.length > 1 && <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'give', field: f, values: c.map(x => x.value_id) })}>Both</Button>}</> : <span style={small}>people were looked up for this target</span> })()}</div>}
                 {adding && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}><input autoFocus aria-label={`${NAME[f]} value`} style={{ ...field, minWidth: 320 }} list={`v-${f}`} placeholder="Type to search HubSpot's values" value={adding.text} onChange={ev => setAdd({ ...adding, text: ev.target.value })} /><datalist id={`v-${f}`}>{options.map(v => <option key={v.id} value={v.label} />)}</datalist>
                   <Button disabled={busy || !adding.text.trim()} onClick={() => void send(e, exact ? { action: 'confirm', values: [exact.id] } : { action: 'create', field: f, label: adding.text.trim() })}>{exact || !adding.text.trim() ? 'Use this value' : 'Create this new value'}</Button><Button variant="ghost" onClick={() => setAdd(null)}>Close</Button></div>}
               </div></td><td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>{!adding && !none && <Button variant="ghost" onClick={() => setAdd({ event: e.id, field: f, text: '' })}>Choose</Button>} <Button variant="ghost" disabled={busy} onClick={() => void send(e, { action: 'none', field: f, none: !none })}>{none ? 'Needed after all' : 'Not needed'}</Button></td></tr>

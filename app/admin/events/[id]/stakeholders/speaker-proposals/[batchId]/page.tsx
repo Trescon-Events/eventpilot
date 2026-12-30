@@ -5,6 +5,8 @@ import PageHeader from '@/app/components/PageHeader'
 import CountryPicker, { countryNameOf } from '@/app/components/proposals/CountryPicker'
 import { ClientGallery, type GalleryData, type GalleryItem } from '@/app/components/proposals/ClientGallery'
 import OwnerBar from '@/app/components/proposals/OwnerBar'
+import { SendSpeakersBar, SpeakerDrtLine, useDrt } from '@/app/components/proposals/SpeakersToDrt'
+import type { SpeakerRow } from '@/app/lib/smart-data/speakers'
 import { OPEN_LINK_EMAIL } from '@/app/lib/proposals/open-link'
 import { cleanProfilePaste, richPaste } from '@/app/lib/proposals/paste'
 import { Badge, Button, Input, Textarea } from '@/app/components/ui'
@@ -103,6 +105,7 @@ export default function ProposalBatchPage({ params }: { params: Promise<{ id: st
     return () => { cancelled = true }
   }, [fetchBatch, apply, eventId])
 
+  const drt = useDrt(batchId, candidates.filter(c => c.client_decision?.decision === 'approved').length)
   const working = candidates.some(c => c.status === 'queued' || c.status === 'researching')
   // Refresh every 3 s while research is running, and every 12 s otherwise (while the tab is visible) — so a job started from another tab,
   // by a colleague, or in the background shows up here without a reload.
@@ -198,6 +201,7 @@ export default function ProposalBatchPage({ params }: { params: Promise<{ id: st
       <OwnerBar batchId={batchId} canEdit={canEdit} onChanged={() => void load()} batchName={batch.name} backHref={`/admin/events/${eventId}/stakeholders/speaker-proposals`} />
 
       <div style={{ padding: '20px 32px 60px' }}>
+        {step !== 2 && <SendSpeakersBar batchId={batchId} view={drt.view} canEdit={canEdit} onSent={() => void drt.load()} />}
         {step === 1 && (<>
           {canEdit && <AddSpeakers batchId={batchId} tracks={tracks} empty={candidates.length === 0} onChanged={load} />}
           {candidates.length > 0 && (<>
@@ -220,7 +224,7 @@ export default function ProposalBatchPage({ params }: { params: Promise<{ id: st
               {shared && <>{chip('awaiting', 'Awaiting client', counts.awaiting)}{chip('approved', 'Client approved', counts.approved)}{chip('rejected', 'Client rejected', counts.rejected)}</>}
             </div>
             <div style={{ display: 'grid', gap: '18px' }}>
-              {shown.map(c => <CandidateRow key={`${c.id}-${c.researched_at ?? ''}`} cand={c} track={tracks.find(t => t.id === c.track_id)} tracks={tracks} canEdit={canEdit} ahead={candidates.filter(x => x.status === 'queued' && x.position < c.position).length} onChanged={load} />)}
+              {shown.map(c => <CandidateRow key={`${c.id}-${c.researched_at ?? ''}`} cand={c} drt={drt.view?.speakers.find(x => x.id === c.id)} track={tracks.find(t => t.id === c.track_id)} tracks={tracks} canEdit={canEdit} ahead={candidates.filter(x => x.status === 'queued' && x.position < c.position).length} onChanged={load} />)}
               {shown.length === 0 && <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--ink3)' }}>Nothing here.</div>}
             </div>
           </>)}
@@ -413,7 +417,7 @@ function AddSpeakers({ batchId, tracks, empty, onChanged }: { batchId: string; t
 }
 
 /* ── one speaker row ─────────────────────────────────────────────────────── */
-function CandidateRow({ cand, track, tracks, canEdit, ahead, onChanged }: { cand: Candidate; track: Track | undefined; tracks: Track[]; canEdit: boolean; ahead: number; onChanged: () => Promise<void> }) {
+function CandidateRow({ cand, drt, track, tracks, canEdit, ahead, onChanged }: { cand: Candidate; drt: SpeakerRow | undefined; track: Track | undefined; tracks: Track[]; canEdit: boolean; ahead: number; onChanged: () => Promise<void> }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Card>(cand.card)
   const [notes, setNotes] = useState(cand.producer_notes ?? '')
@@ -669,6 +673,7 @@ function CandidateRow({ cand, track, tracks, canEdit, ahead, onChanged }: { cand
             {cand.client_comments.map(m => <div key={m.id} style={{ color: 'var(--ink2)', marginTop: '3px' }}>“{m.body}” <span style={{ color: 'var(--ink4)' }}>— {m.reviewer_name}</span></div>)}
           </div>
         )}
+        <SpeakerDrtLine row={drt} />
         {inProgress && <ResearchProgress cand={cand} ahead={ahead} />}
         {canEdit && !inProgress && asks.length > 0 && (
           <div style={{ marginBottom: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--amber)', background: 'var(--card)' }}>

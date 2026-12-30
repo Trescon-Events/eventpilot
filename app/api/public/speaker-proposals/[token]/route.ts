@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { OPEN_LINK_EMAIL } from '@/app/lib/proposals/open-link'
 import { isUuid, loadReviewContext, notifyProducer, publicCard, trackLabel } from '@/app/lib/proposals/review'
+import { speakerRejected } from '@/app/lib/smart-data/speakers'
 import type { Card } from '@/app/lib/proposals/server'
 
 /* The client's side of Speaker Proposals — public (the /api/public prefix), reachable only with a reviewer's private link token.
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     }
     const text = (b.comment ?? '').trim().slice(0, 1000)
     if (text) await addComment(text)
-    if (b.decision === 'rejected' && cur?.decision !== 'rejected') await notifyProducer(notifyCtx, { type: 'rejected', reviewer: reviewer.name as string, speaker, text })
+    if (b.decision === 'rejected' && cur?.decision !== 'rejected') { await notifyProducer(notifyCtx, { type: 'rejected', reviewer: reviewer.name as string, speaker, text }); await speakerRejected(cand.id as string, speaker) }
     // Everything decided? One summary for the producer.
     const { data: ready } = await supabaseAdmin.from('speaker_proposal_candidates').select('id').eq('batch_id', batch.id).eq('review_state', 'ready')
     const readyIds = (ready ?? []).map(r => r.id as string)
