@@ -272,6 +272,8 @@ export async function middleware(req: NextRequest) {
     // 2026-12-18: Marketing (Email Senders) — auth-only here; app/admin/marketing/email-senders/layout.tsx and every /api/marketing/email-senders route check the module_access tier (user/admin) or platform admin.
     pathname.startsWith('/admin/marketing') ||
     pathname.startsWith('/admin/email-templates') ||
+    // 2026-12-30: Websites — auth-only here; app/admin/websites/[id]/layout.tsx and every website-admin route check admin, this site's approver, or module_access 'website-admin'. The list shows only sites the person may open.
+    /^\/admin\/websites(\/|$)/.test(pathname) ||
     /^\/admin\/umbrellas\/[^/]+\/operations(\/|$)/.test(pathname) ||
     // The umbrella's own URL is reachable by any signed-in person too, so an Operations user can enter its workspace: app/admin/umbrellas/[id]/page.tsx sends non-admins on to /operations, and the layout refuses anyone with neither admin nor ops.view.
     /^\/admin\/umbrellas\/[^/]+\/?$/.test(pathname) ||
