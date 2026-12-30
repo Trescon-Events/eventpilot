@@ -18,7 +18,7 @@ export interface Person {
   /** Held or offered addresses that turned out to bounce, so the record can say so. */
   badEmails?: string[]
 }
-export interface HubSpotHit { hubspotId: string; person: FoundPerson; phones: string[]; doNotContact: string | null; /** sub-sectors already on the contact */ l2?: string[] }
+export interface HubSpotHit { hubspotId: string; person: FoundPerson; phones: string[]; doNotContact: string | null; /** addresses whose most recent marketing email bounced */ bounced?: string[]; /** sub-sectors already on the contact */ l2?: string[] }
 export interface EngineDeps {
   providers: Providers
   ledger: LedgerStore
@@ -140,11 +140,12 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
 
   // HubSpot (free). Someone who unsubscribed, bounced or is do-not-contact is not shown or enriched.
   let checked = '', hubDown = false
+  const bounced = new Set<string>()
   async function hubCheck(): Promise<HubSpotHit | null> {
     const email = person.email?.address ?? query.email, ids = `${person.linkedinUrl ?? ''}|${email ?? ''}`
     if (ids === checked) return null
     checked = ids
-    try { return await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email }) }
+    try { const h = await deps.hubspot({ ...query, linkedinUrl: person.linkedinUrl, email }); h?.bounced?.forEach(e => bounced.add(e)); return h }
     catch (e) {
       if (opts.jobId) throw e   // in bulk, nobody is paid for before HubSpot has said whether they may be contacted
       hubDown = true; note('HubSpot could not be checked.'); return null
@@ -152,10 +153,13 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
   }
   const blocked = (why: string): EnrichResult => ({ outcome: 'not_found', person: { phones: [] }, credits, fromRecords: false, notes, blocked: why })
 
+  /** A checker may call an address good while the most recent email to it bounced. */
+  const markBounced = () => { if (person.email?.status === 'good' && bounced.has(person.email.address)) { person.email = { ...person.email, status: 'risky' }; note('The most recent email to this person bounced (HubSpot), so the address is marked risky.') } }
+
   const hub = await hubCheck()
   if (hub?.doNotContact) return blocked(hub.doNotContact)
   if (person.email?.former) note('This address is from an earlier employer.')
-  if (complete() && phoneDone() && (!held || jobOk(person))) return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes, hubspotL2: hub?.l2 }
+  if (complete() && phoneDone() && (!held || jobOk(person))) { markBounced(); return { outcome: outcomeOf(person, opts.wantsPhone), person, credits: 0, fromRecords: true, notes, hubspotL2: hub?.l2 } }
   // Found by a shared mailbox, the HubSpot record can be a colleague's.
   const sameHub = hub && samePersonName(nameOf(person), nameOf(hub.person)) ? hub : null
   if (sameHub) {
@@ -293,6 +297,7 @@ export async function enrich(input: EnrichInput, opts: EnrichOptions, deps: Engi
     }
   }
 
+  markBounced()
   // What was typed fills the gaps only when the person was really found; it is never proof by itself.
   const found = !!(person.email || person.jobTitle || person.company?.name || person.phones.length)
   person.firstName ||= query.firstName; person.lastName ||= query.lastName

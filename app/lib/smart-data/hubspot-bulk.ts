@@ -2,27 +2,36 @@
 // Every step can be repeated: a second run finds what the first one made. Storage and the HubSpot call are passed in, so the rules are tested without HubSpot.
 import type { HubSpotCall } from '@/app/lib/hubspot/crm-client'
 import { RateLimited } from './ledger'
-import { linkedinKey } from './normalize'
+import { clearlyDifferent, linkedinKey, sameCompany } from './normalize'
 import { changesFor, COMPANY_FIELDS, CONTACT_FIELDS, propertyFor, type Changes, type Existing, type Mapping, type PropertyDef, type Values } from './hubspot-fields'
 
 export const CHUNK = 50   // the most HubSpot reads at once when the dates of earlier changes are asked for
-export interface Outgoing { id: string; email: string; linkedinUrl: string; list: 'ready' | 'risky'; checkedAt: string | null; values: Values; company: { domain: string; /** our record, and its HubSpot id when we know it */ id?: string; hubspotId?: string | null; checkedAt: string | null; values: Values }; keepHubspotEmail: boolean }
+export interface Outgoing { id: string; email: string; linkedinUrl: string; list: 'ready' | 'risky'; checkedAt: string | null; values: Values; company: { domain: string; /** our record, and its HubSpot id when we know it */ id?: string; hubspotId?: string | null; /** DRT said HubSpot has no company for this one yet */ asNew?: boolean; checkedAt: string | null; values: Values }; keepHubspotEmail: boolean }
 export type Plan =
   | { action: 'create'; changes: Changes }
-  | { action: 'update' | 'same'; hubspotId: string; hasCompany: boolean; changes: Changes; /** HubSpot keeps another address than the one we checked */ otherEmail?: boolean }
+  | { action: 'update' | 'same'; hubspotId: string; hasCompany: boolean; changes: Changes; /** HubSpot keeps another address than the one we checked */ otherEmail?: boolean; /** the most recent email to this address bounced */ bounced?: boolean }
   | { action: 'review'; hubspotId: string; why: string }
+  | { action: 'company'; hubspotId?: string; why: string }
   | { action: 'skip'; hubspotId?: string; why: string }
-export interface SendResult { id: string; hubspotId?: string; companyId?: string; action: 'create' | 'update' | 'same' | 'review' | 'skip' | 'failed'; why?: string }
+export interface SendResult { id: string; hubspotId?: string; companyId?: string; action: 'create' | 'update' | 'same' | 'review' | 'company' | 'skip' | 'failed'; why?: string; /** put in the risky list because the most recent email bounced */ bounced?: boolean }
 export interface SendStore {
   /** Remembers the HubSpot id at once: HubSpot's search does not show a new company for some seconds. */
   company?(id: string, hubspotId: string): Promise<void>
   /** Written before HubSpot is changed, so an old value can never be lost. Returns a way to take the note back if the change is refused. */
   log(entries: { personId: string | null; object: 'contact' | 'company'; hubspotId: string; action: 'create' | 'update'; changes: Changes }[]): Promise<() => Promise<void>>
 }
-type Rec = { id: string; properties: Record<string, string | null>; propertiesWithHistory?: Record<string, { timestamp: string }[]> }
+type Rec = { id: string; properties: Record<string, string | null>; propertiesWithHistory?: Record<string, { value?: string | null; timestamp: string }[]> }
 
-const CHECKS = ['email', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum', 'associatedcompanyid', 'linkedin', 'hs_linkedin_url']
-export const blockedWhy = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'Unsubscribed in HubSpot' : p.hs_email_hard_bounce_reason_enum || Number(p.hs_email_bounce) > 0 ? 'Email has bounced in HubSpot' : null
+const CHECKS = ['email', 'hs_email_optout', 'hs_email_hard_bounce_reason_enum', 'associatedcompanyid', 'linkedin', 'hs_linkedin_url']
+export const blockedWhy = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'Unsubscribed in HubSpot' : p.hs_email_hard_bounce_reason_enum ? 'Email has hard bounced in HubSpot' : null
+/* HubSpot counts bounces and deliveries, and dates each change of the count. A soft bounce (a full mailbox, a server that was down) stops nobody by itself. */
+export const BOUNCE_DATES = ['hs_email_bounce', 'hs_email_delivered']
+/** Did the most recent marketing email to this address bounce? */
+export function lastBounced(history: Record<string, { value?: string | null; timestamp: string }[]> | undefined): boolean {
+  const [bounce, delivered] = BOUNCE_DATES.map(p => { const h = history?.[p]?.[0]; return h && Number(h.value) > 0 ? Date.parse(h.timestamp) || 0 : 0 })
+  return bounce > delivered
+}
+export const BOUNCED = 'The most recent email to this person bounced, so they are marked risky'
 const plain = (c: Changes) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.new]))
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n))
 
@@ -37,19 +46,50 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
   const dated = CONTACT_FIELDS.filter(f => f.rule === 'update').map(f => propertyFor('contact', f, mapping)).filter((p): p is string => !!p)
   const companyProps = [...new Set(['domain', ...COMPANY_FIELDS.map(f => propertyFor('company', f, mapping)).filter((p): p is string => !!p)])]
   const existing = (r: Rec): Existing => ({ id: r.id, properties: r.properties, changedAt: Object.fromEntries(dated.map(p => [p, r.propertiesWithHistory?.[p]?.[0]?.timestamp])) })
-  const readContacts = async (ids: string[], by?: 'email'): Promise<Rec[]> => ids.length ? (await must('POST', '/crm/v3/objects/contacts/batch/read', { properties: contactProps, propertiesWithHistory: dated, ...(by ? { idProperty: by } : {}), inputs: ids.map(id => ({ id })) })).results ?? [] : []
+  const readContacts = async (ids: string[], by?: 'email'): Promise<Rec[]> => ids.length ? (await must('POST', '/crm/v3/objects/contacts/batch/read', { properties: contactProps, propertiesWithHistory: [...new Set([...dated, ...BOUNCE_DATES])], ...(by ? { idProperty: by } : {}), inputs: ids.map(id => ({ id })) })).results ?? [] : []
 
   /** Our check says nothing about an address we did not check, so its result is not written and the contact is not listed as safe. */
   const checkedOnly = ['emailStatus', 'emailCheckedOn'].map(k => propertyFor('contact', CONTACT_FIELDS.find(f => f.key === k)!, mapping))
   function against(p: Outgoing, r: Rec): Extract<Plan, { changes: Changes; hubspotId: string }> {
-    const changes = changesFor('contact', p.values, p.checkedAt, existing(r), mapping, defs.contact), has = r.properties.email?.toLowerCase(), otherEmail = !!has && has !== p.email
+    const has = r.properties.email?.toLowerCase(), otherEmail = !!has && has !== p.email, bounced = has === p.email && lastBounced(r.propertiesWithHistory)
+    const changes = changesFor('contact', bounced ? { ...p.values, emailStatus: 'Risky' } : p.values, p.checkedAt, existing(r), mapping, defs.contact)
     if (!has) changes.email = { old: null, new: p.email }
     if (otherEmail) for (const k of checkedOnly) if (k) delete changes[k]
-    return { action: Object.keys(changes).length ? 'update' : 'same', hubspotId: r.id, hasCompany: !!r.properties.associatedcompanyid, changes, otherEmail }
+    return { action: Object.keys(changes).length ? 'update' : 'same', hubspotId: r.id, hasCompany: !!r.properties.associatedcompanyid, changes, otherEmail, bounced }
+  }
+
+  /** The HubSpot company of each person's website. `other` holds the websites where HubSpot only has companies with a clearly different name: nothing is written to those. */
+  const madeHere = new Map<string, string>()
+  async function findCompanies(people: Outgoing[]): Promise<{ recs: Map<string, Rec>; other: Map<string, string[]> }> {
+    const want = new Map(people.map(p => [p.company.domain, p.company])), recs = new Map<string, Rec>(), other = new Map<string, string[]>(), named = new Map<string, Rec[]>()
+    // One we made, or that was chosen for this company before, needs no comparing.
+    const known = new Map<string, string[]>()
+    for (const [d, c] of want) { const id = c.hubspotId ?? madeHere.get(d); if (id) known.set(id, [...known.get(id) ?? [], d]) }
+    if (known.size) for (const r of (await must('POST', '/crm/v3/objects/companies/batch/read', { properties: companyProps, inputs: [...known.keys()].map(id => ({ id })) })).results as Rec[] ?? []) for (const d of known.get(r.id) ?? []) recs.set(d, r)
+    const unknown = [...want.keys()].filter(d => !recs.has(d))
+    let after: string | undefined
+    if (unknown.length) do {   // a website such as linkedin.com can be on many companies
+      const page = await must('POST', '/crm/v3/objects/companies/search', { limit: 200, properties: [...new Set(['name', ...companyProps])], filterGroups: [{ filters: [{ propertyName: 'domain', operator: 'IN', values: unknown }] }], ...(after ? { after } : {}) })
+      for (const r of page.results as Rec[] ?? []) { const d = String(r.properties.domain ?? '').toLowerCase(); if (want.has(d)) named.set(d, [...named.get(d) ?? [], r]) }
+      after = page.paging?.next?.after
+    } while (after && Number(after) < 2000)
+    for (const [d, list] of named) {
+      const c = want.get(d)!, ours = typeof c.values.name === 'string' ? c.values.name : null, equal = list.find(r => sameCompany({ name: ours }, { name: r.properties.name })), hit = equal ?? (c.asNew ? undefined : list.find(r => !clearlyDifferent(ours, r.properties.name)))
+      if (hit) recs.set(d, hit); else if (!c.asNew) other.set(d, [...new Set(list.map(r => r.properties.name ?? 'no name'))])
+    }
+    return { recs, other }
   }
 
   /** What sending would do for each person. Reads only. */
-  async function plan(people: Outgoing[]): Promise<Map<string, Plan>> {
+  const plan = async (people: Outgoing[]): Promise<Map<string, Plan>> => (await inspect(people)).plans
+  async function inspect(people: Outgoing[]): Promise<{ plans: Map<string, Plan>; recs: Map<string, Rec> }> {
+    const plans = await contactPlans(people), going = people.filter(p => !['skip', 'review'].includes(plans.get(p.id)!.action))
+    if (!going.length) return { plans, recs: new Map() }
+    const { recs, other } = await findCompanies(going)
+    for (const p of going) { const names = other.get(p.company.domain), a = plans.get(p.id)!; if (names) plans.set(p.id, { action: 'company', ...('hubspotId' in a ? { hubspotId: a.hubspotId } : {}), why: `HubSpot has ${names.slice(0, 3).map(n => `"${n}"`).join(', ')} at ${p.company.domain}, not "${p.company.values.name}". Choose the right company` }) }
+    return { plans, recs }
+  }
+  async function contactPlans(people: Outgoing[]): Promise<Map<string, Plan>> {
     const out = new Map<string, Plan>(), byEmail = new Map((await readContacts([...new Set(people.map(p => p.email))], 'email')).map(r => [String(r.properties.email).toLowerCase(), r]))
     const seen = new Set<string>()
     const rest: Outgoing[] = []
@@ -83,9 +123,8 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
     return out
   }
 
-  /** The HubSpot company of each website, created when there is none. One that HubSpot refuses stops only its own people. */
-  const madeHere = new Map<string, string>()
-  async function companies(people: Outgoing[], store: SendStore): Promise<{ ids: Map<string, string>; bad: Map<string, string> }> {
+  /** Fills in the company of each website, created when there is none. One that HubSpot refuses stops only its own people. */
+  async function companies(people: Outgoing[], recs: Map<string, Rec>, store: SendStore): Promise<{ ids: Map<string, string>; bad: Map<string, string> }> {
     const want = new Map(people.map(p => [p.company.domain, p.company])), ids = new Map<string, string>(), bad = new Map<string, string>()
     async function write(method: 'POST' | 'PATCH', path: string, d: string, changes: Changes): Promise<Rec | null> {
       const r = await call(method, path, { properties: plain(changes) })
@@ -103,13 +142,7 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
       const takeBack = await store.log([{ personId: null, object: 'company', hubspotId: r.id, action: 'update', changes }])
       if (!await write('PATCH', `/crm/v3/objects/companies/${r.id}`, d, changes)) await takeBack()
     }
-    const known = new Map([...want].flatMap(([d, c]) => { const id = c.hubspotId ?? madeHere.get(d); return id ? [[id, d] as const] : [] }))
-    if (known.size) for (const r of (await must('POST', '/crm/v3/objects/companies/batch/read', { properties: companyProps, inputs: [...known.keys()].map(id => ({ id })) })).results as Rec[] ?? []) { const d = known.get(r.id); if (d) await adopt(d, r) }
-    const unknown = [...want.keys()].filter(d => !ids.has(d))
-    if (unknown.length) for (const r of (await must('POST', '/crm/v3/objects/companies/search', { limit: 200, properties: companyProps, filterGroups: [{ filters: [{ propertyName: 'domain', operator: 'IN', values: unknown }] }] })).results as Rec[] ?? []) {
-      const d = String(r.properties.domain ?? '').toLowerCase()
-      if (want.has(d) && !ids.has(d)) await adopt(d, r)
-    }
+    for (const [d, r] of recs) if (want.has(d)) await adopt(d, r)
     for (const [d, c] of want) if (!ids.has(d)) {
       const changes: Changes = { ...changesFor('company', c.values, c.checkedAt, null, mapping, defs.company), domain: { old: null, new: d } }, r = await write('POST', '/crm/v3/objects/companies', d, changes)
       if (!r) continue
@@ -122,18 +155,18 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
   }
 
   async function send(people: Outgoing[], lists: { ready: string; risky: string }, store: SendStore): Promise<SendResult[]> {
-    const plans = await plan(people), results: SendResult[] = [], done: { p: Outgoing; hubspotId: string; action: 'create' | 'update' | 'same'; link: boolean; otherEmail?: boolean }[] = []
+    const { plans, recs } = await inspect(people), results: SendResult[] = [], done: { p: Outgoing; hubspotId: string; action: 'create' | 'update' | 'same'; link: boolean; otherEmail?: boolean; bounced?: boolean }[] = []
     const fail = (p: Outgoing, why: string) => results.push({ id: p.id, action: 'failed', why: why.slice(0, 300) })
-    let going = people.filter(p => { const a = plans.get(p.id)!; if (a.action !== 'review' && a.action !== 'skip') return true; results.push({ id: p.id, hubspotId: a.hubspotId, action: a.action, why: a.why }); return false })
+    let going = people.filter(p => { const a = plans.get(p.id)!; if (a.action !== 'review' && a.action !== 'skip' && a.action !== 'company') return true; results.push({ id: p.id, hubspotId: a.hubspotId, action: a.action, why: a.why }); return false })
     if (!going.length) return results
-    const { ids: company, bad } = await companies(going, store)
+    const { ids: company, bad } = await companies(going, recs, store)
     going = going.filter(p => { const why = bad.get(p.company.domain); if (why) fail(p, why); return !why })
     if (!going.length) return results
 
     async function update(items: { p: Outgoing; plan: Extract<Plan, { hubspotId: string; changes: Changes }> }[]) {
       const real = items.filter(x => Object.keys(x.plan.changes).length)
       const entry = (x: typeof items[number]) => ({ personId: x.p.id, object: 'contact' as const, hubspotId: x.plan.hubspotId, action: 'update' as const, changes: x.plan.changes })
-      const ok = (x: typeof items[number]) => done.push({ p: x.p, hubspotId: x.plan.hubspotId, action: x.plan.action as 'update' | 'same', link: !x.plan.hasCompany, otherEmail: x.plan.otherEmail })
+      const ok = (x: typeof items[number]) => done.push({ p: x.p, hubspotId: x.plan.hubspotId, action: x.plan.action as 'update' | 'same', link: !x.plan.hasCompany, otherEmail: x.plan.otherEmail, bounced: x.plan.bounced })
       items.filter(x => !real.includes(x)).forEach(ok)
       if (!real.length) return
       const takeBack = await store.log(real.map(entry))
@@ -191,10 +224,10 @@ export function makeHubSpot(call: HubSpotCall, mapping: Mapping, defs: { contact
       if (all.status >= 300) for (const d of links) { const one = await call('POST', path, body([d])); if (one.status === 429) throw new RateLimited('HubSpot'); if (one.status >= 300) { done.splice(done.indexOf(d), 1); fail(d.p, `HubSpot did not link the company: ${one.body?.message ?? one.status}`) } }
     }
     for (const list of ['ready', 'risky'] as const) {
-      const ids = [...new Set(done.filter(d => (d.otherEmail ? 'risky' : d.p.list) === list).map(d => d.hubspotId))]
+      const ids = [...new Set(done.filter(d => (d.otherEmail || d.bounced ? 'risky' : d.p.list) === list).map(d => d.hubspotId))]
       if (ids.length) await must('PUT', `/crm/v3/lists/${lists[list]}/memberships/add`, ids)
     }
-    results.push(...done.map(d => ({ id: d.p.id, hubspotId: d.hubspotId, companyId: company.get(d.p.company.domain), action: d.action })))
+    results.push(...done.map(d => ({ id: d.p.id, hubspotId: d.hubspotId, companyId: company.get(d.p.company.domain), action: d.action, ...(d.bounced ? { bounced: true, why: BOUNCED } : {}) })))
     return results
   }
 

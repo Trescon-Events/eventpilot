@@ -98,12 +98,12 @@ export function apolloEngine(s: Pick<Scope, 'at' | 'not'>, post: typeof apolloPo
 }
 
 /* ---------- HubSpot ---------- */
-const PROPS = ['firstname', 'lastname', 'email', 'jobtitle', 'company', 'country', 'linkedin', 'hs_linkedin_url', 'hs_email_optout', 'hs_email_bounce', 'hs_email_hard_bounce_reason_enum']
+const PROPS = ['firstname', 'lastname', 'email', 'jobtitle', 'company', 'country', 'linkedin', 'hs_linkedin_url', 'hs_email_optout', 'hs_email_hard_bounce_reason_enum']
 /* The same rule as `reachable`, as search conditions: people who can be emailed meet all of CLEAR, the others at least one of STOPPED. Checked with HubSpot
-   on 29 Dec 2026: NEQ includes people whose field is empty. A stored bounce count of 0 meets neither, but that was 1 person in 2,049. */
-const CLEAR = [{ propertyName: 'hs_email_optout', operator: 'NEQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'NOT_HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'NOT_HAS_PROPERTY' }]
-const STOPPED = [{ propertyName: 'hs_email_optout', operator: 'EQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'HAS_PROPERTY' }, { propertyName: 'hs_email_bounce', operator: 'GT', value: '0' }]
-const reachable = (p: Json) => p.hs_email_optout !== 'true' && !p.hs_email_hard_bounce_reason_enum && !(Number(p.hs_email_bounce) > 0)
+   on 29 Dec 2026: NEQ includes people whose field is empty. Only a hard bounce stops someone; whether the most recent email bounced is checked when they are looked up. */
+const CLEAR = [{ propertyName: 'hs_email_optout', operator: 'NEQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'NOT_HAS_PROPERTY' }]
+const STOPPED = [{ propertyName: 'hs_email_optout', operator: 'EQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'HAS_PROPERTY' }]
+const reachable = (p: Json) => p.hs_email_optout !== 'true' && !p.hs_email_hard_bounce_reason_enum
 /** `l2` maps our categories to HubSpot's own values. Companies are matched by the contact's email domain, which finds more people than HubSpot's own company links. */
 export function hubspotEngine(s: Pick<Scope, 'at' | 'not'>, l2: (names: string[]) => string[], call: typeof hubspotCall = hubspotCall): Engine {
   const search = async (body: Json) => {

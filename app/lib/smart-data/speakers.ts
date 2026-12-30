@@ -3,9 +3,10 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { ownersOf, recipientSids } from '@/app/lib/proposals/owners'
 import { ok, parts } from './db'
-import { audit, createRequest, leadId, loadRequest, personKey, refreshEstimate, type PersonInput } from './requests'
+import { act, audit, createRequest, leadId, loadRequest, personKey, refreshEstimate, type PersonInput, type RequestRow } from './requests'
+import { abilitiesOf, type Abilities } from './roles'
 import { tell } from './request-tell'
-import { confirmedFor } from './targets'
+import { confirmedFor, requestTarget } from './targets'
 import type { TargetValue } from './target-rules'
 import { speakerPerson, speakerState, type ProposalCard, type SpeakerState } from './speaker-names'
 
@@ -63,6 +64,30 @@ export async function sendSpeakers(batch: { id: string; event_id: string; name: 
     if ('error' in r) { await release(); return r }
     return { id: r.id, sent: people.length, already }
   } catch (e) { await release(); throw e }
+}
+
+/** The speaker requests of this drop that this person sent. Nobody else's, whoever they are. */
+async function ownRequests(batchId: string, staffId: string): Promise<RequestRow[]> {
+  const mine = [...(await claims((await approved(batchId)).map(c => c.id))).values()].filter(c => c.request?.requester_id === staffId).map(c => c.request_id!)
+  return (await Promise.all([...new Set(mine)].map(loadRequest))).filter((r): r is RequestRow => !!r && r.purpose === 'speaker' && r.requester_id === staffId)
+}
+const waitsFor = (r: RequestRow): 'approve_list' | 'approve_final' | null => r.side === 'on_hold' || r.side === 'cancelled' ? null : r.stage === 'final_approval' ? 'approve_final' : r.stage === 'list_approval' && !r.approvals.list ? 'approve_list' : null
+export interface OwnApproval { id: string; number: number; version: string; what: 'list' | 'final'; people: number; estimate: number; plan: { create: number; update: number }; targets: string[] }
+/** What the sender of these speakers has to approve now. */
+export async function ownApprovals(batchId: string, staffId: string): Promise<OwnApproval[]> {
+  return Promise.all((await ownRequests(batchId, staffId)).filter(waitsFor).map(async r => {
+    const final = waitsFor(r) === 'approve_final', [rows, target] = await Promise.all([supabaseAdmin.from('ld_request_people').select('plan').eq('request_id', r.id).eq('status', final ? 'ready' : 'listed').limit(1000), requestTarget(r)]), plans = (ok(rows) ?? []) as { plan: { action?: string } | null }[]
+    const n = (a: string) => plans.filter(p => p.plan?.action === a).length
+    return { id: r.id, number: r.number, version: r.updated_at, what: final ? 'final' as const : 'list' as const, people: plans.length, estimate: r.estimate, plan: { create: n('create'), update: n('update') }, targets: target.values.map(v => v.label) }
+  }))
+}
+/** The sender approves, or sends back, their own speaker request. The rules and the record are the same as on the request itself. */
+export async function answerOwn(batch: { id: string }, staffId: string, can: Abilities | null, b: { requestId?: unknown; approve?: unknown; version?: unknown; note?: unknown }): Promise<{ ok: true } | { error: string }> {
+  const r = (await ownRequests(batch.id, staffId)).find(x => x.id === b.requestId), what = r && waitsFor(r)
+  if (!r) return { error: 'Only the person who sent these speakers can approve them here.' }
+  if (!what) return { error: 'This request is not waiting for your approval.' }
+  const none = abilitiesOf({ staffId, active: false, internal: false, department: null, superAdmin: false, roles: [], isBackup: false })
+  return act(r, b.approve === true ? what : 'send_back', staffId, can ?? none, { version: typeof b.version === 'string' ? b.version : undefined, note: typeof b.note === 'string' ? b.note.slice(0, 1000) : undefined })
 }
 
 /** The client changed their mind. Before work on the speaker has started they are taken out; after that DRT is told. Never throws: the client's decision stands whatever happens here. */

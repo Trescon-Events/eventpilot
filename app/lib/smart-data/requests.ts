@@ -12,6 +12,7 @@ import { requestField, TARGET_LABEL, TARGET_WAITS } from './target-rules'
 import { checkChoice, confirmedFor, firstToAsk, requestTarget, type Tag } from './targets'
 import { categories } from './tools'
 import { createTask, mirrorTask } from './request-task'
+import { isEventProducer } from '@/app/lib/proposals/owners'
 import { queryFrom, type EnrichInput } from './engine'
 import { companyKey, companyTokens, domainOf, emailOf, linkedinKey, sameCompany } from './normalize'
 import { capOf, decide, estimateCredits, type Action, type Actor, type Approvals, type Context, type RequestState, type Side, type Stage } from './request-flow'
@@ -266,14 +267,14 @@ export async function askForTarget(t: Tag, event: string, from: { lookupId?: str
   if (await firstToAsk(t, from)) await tellAbout([await leadId()], { title: `${event} needs its ${TARGET_LABEL[t.field]}`, body: `Someone needs contacts for ${event}, and it has no confirmed ${TARGET_LABEL[t.field]} yet. The contacts wait until it is set.`, link: `/smart-data/event-targets?event=${t.id}`, button: 'Set the target', eventId: t.kind === 'event' ? t.id : null, umbrellaId: t.kind === 'umbrella' ? t.id : null })
 }
 
-/** The requester, or for a producer who may only send speakers: approvals go to the backup manager (or the module admins), and news points to their drop, because they cannot open the request. */
+/** The requester. A producer without a Smart Data role cannot open the request, so everything points to their drop, where they approve. Once they are no longer a producer of the event, the backup manager (or the module admins) approves. */
 async function tellRequester(r: RequestRow, title: string, body: string, o: { approve?: boolean; not?: string } = {}): Promise<void> {
   if (r.purpose !== 'speaker' || (await getAbilities({ sid: r.requester_id }))?.request) return tell([r.requester_id].filter(x => x !== o.not), r, title, body)
-  if (o.approve) {
-    const backup = (await getSettings()).backupManagerId, admins = backup ? [backup] : (ok(await supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin')) ?? []).map(x => x.staff_id as string)
-    return tell(admins, r, title, `${body} The producer who sent these speakers cannot approve data requests, so you approve for them.`)
-  }
   const c = ok(await supabaseAdmin.from('ld_proposal_speakers').select('candidate:speaker_proposal_candidates(batch_id, event_id)').eq('request_id', r.id).limit(1))?.[0]?.candidate as unknown as { batch_id: string; event_id: string } | undefined
+  if (o.approve && !(c && await isEventProducer(c.event_id, r.requester_id))) {
+    const backup = (await getSettings()).backupManagerId, admins = backup ? [backup] : (ok(await supabaseAdmin.from('ld_roles').select('staff_id').eq('role', 'admin')) ?? []).map(x => x.staff_id as string)
+    return tell(admins, r, title, `${body} The person who sent these speakers is no longer a producer of the event, so you approve for them.`)
+  }
   if (c) await tellAbout([r.requester_id].filter(x => x !== o.not), { title, body: title === 'Data delivered' ? 'The contact details of your approved speakers are complete. They are shown on the drop.' : body, link: `/admin/events/${c.event_id}/stakeholders/speaker-proposals/${c.batch_id}`, subject: `${title}: ${r.name}`, button: 'Open the drop', eventId: r.event_id })
 }
 

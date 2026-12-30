@@ -64,6 +64,24 @@ export function sameCompany(asked: { name?: string | null; domain?: string | nul
   return !!label && [a.join(''), all.join(''), distinctive, ...short].includes(label)
 }
 
+/* More words that prove nothing when two companies share them. Only for clearlyDifferent. */
+const COMMON = set('industry software system systems business marketing event events network networks research engineering agency studio summit conference security center centre club academy online care smart world first one best team limited public')
+/** Two names for one website that cannot be the same company, such as "Trescon" and "Brics Chamber of Commerce". The website already points to one company, so
+ *  any telling word, short form or beginning in common is enough to let it pass: "Aon" and "Aon Insurance" are not clearly different. */
+export function clearlyDifferent(ours: string | null | undefined, theirs: string | null | undefined): boolean {
+  if (!nameKey(ours) || !nameKey(theirs)) return false
+  if (sameCompany({ name: ours }, { name: theirs }) || sameCompany({ name: theirs }, { name: ours })) return false
+  const x = wordsOf(ours, LEGAL), y = wordsOf(theirs, LEGAL), telling = (w: string) => w.length > 2 && !COMMON.has(w) && !WEAK.has(w) && !PLACE.has(w) && !FILLER.has(w), begins = (a: string, b: string) => Math.min(a.length, b.length) > 3 && (a.startsWith(b) || b.startsWith(a))
+  const tx = x.filter(telling), ty = y.filter(telling), jx = x.join(''), jy = y.join('')
+  if (tx.some(a => ty.some(b => a === b || begins(a, b))) || (x[0] === y[0] && !COMMON.has(x[0]) && !WEAK.has(x[0]) && !PLACE.has(x[0]) && !FILLER.has(x[0]) && x[0] !== 'ai')) return false
+  if ([...tx, jx].some(a => telling(a) && a.length > 4 && jy.includes(a)) || [...ty, jy].some(b => telling(b) && b.length > 4 && jx.includes(b))) return false
+  const initials = (s: string | null | undefined) => [wordsOf(s, LEGAL), wordsOf(s, LEGAL, set('and of for the')), nameKey(s).split(' ')].filter(w => w.length > 1).map(w => w.map(c => c[0]).join('')).filter(i => i.length > 1)
+  if (initials(ours).some(i => y.includes(i)) || initials(theirs).some(i => x.includes(i))) return false
+  // Neither has a telling word ("Dubai Chamber", "Dubai Chamber of Commerce"): the shorter must be inside the longer.
+  if (!tx.length && !ty.length) { const plain = (w: string[]) => w.filter(k => !FILLER.has(k)), [few, many] = [plain(x), plain(y)].sort((a, b) => a.length - b.length); return !(few.length > 0 && few.every(w => many.includes(w))) }
+  return true
+}
+
 /** Could these two names be one person? The words that differ must be short forms of each other, so "Mohammed Ali" is not "Mohammed Khan". */
 export function samePersonName(x: string, y: string): boolean {
   const a = nameKey(x).split(' ').filter(Boolean), b = nameKey(y).split(' ').filter(Boolean)

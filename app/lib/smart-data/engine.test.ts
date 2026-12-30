@@ -346,3 +346,9 @@ test('in a job, a checker without credits costs only the suggestion, not the per
   const r = await enrich({ linkedinUrl: 'https://www.linkedin.com/in/asha-rao' }, { jobId: 'j' }, deps({ providers: fake({ ...bare, millionVerifier: out, zeroBounce: out }), colleagues: async () => team })) as EnrichResult
   assert.equal(r.person.jobTitle, 'CTO'); assert.equal(r.person.email ?? null, null); assert.ok(r.asked!.some(k => k.startsWith('apollo:email:')))
 })
+
+test('the most recent email to a good address bounced: it is shown as risky, and nobody is blocked', async () => {
+  const hit = (bounced?: string[]) => async () => ({ hubspotId: '1', person: { emails: [] }, phones: [], doNotContact: null, bounced }), held = async () => heldPerson({ email: { address: 'a@acme.com', status: 'good', source: 'x', checkedAt: ago(1) } })
+  const r = await run(deps({ hubspot: hit(['a@acme.com']), records: held })); assert.equal(r.blocked ?? null, null); assert.equal(r.person.email?.status, 'risky'); assert.match(r.notes.join(), /most recent email .* bounced/)
+  assert.equal((await run(deps({ hubspot: hit(['old@acme.com']), records: held }))).person.email?.status, 'good')
+})

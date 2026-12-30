@@ -29,7 +29,7 @@ const ASKS: Partial<Record<Action, string>> = { send_back: 'What needs to change
 const SURE: Partial<Record<Action, string>> = {
   undo: 'This takes everyone in this request off both HubSpot lists, and puts back the values that were replaced. The contacts themselves stay in HubSpot.', approve_final: 'The contacts are written to HubSpot now, and added to the lists for this request.', finish_without: 'The request closes as delivered. The contacts that failed are not sent.',
 }
-const HISTORY: Record<string, string> = { submitted: 'Request sent', set_target: 'HubSpot target chosen', speaker_rejected: 'The client rejected a speaker', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', found_people: 'People found and added', found_companies: 'Companies looked for in Apollo', read_list: 'List read', exclude_people: 'People to leave out added', let_back: 'People no longer left out', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
+const HISTORY: Record<string, string> = { submitted: 'Request sent', set_target: 'HubSpot target chosen', speaker_rejected: 'The client rejected a speaker', enriched: 'Enrichment finished', checked: 'HubSpot check finished', delivered: 'Delivered to HubSpot', add_people: 'People added', found_people: 'People found and added', found_companies: 'Companies looked for in Apollo', read_list: 'List read', exclude_people: 'People to leave out added', let_back: 'People no longer left out', add_companies: 'Companies added', remove_company: 'Company removed', fix: 'Details corrected', retry: 'Tried again', drop: 'People removed', restore: 'People put back', keep_email: 'Kept the email in HubSpot', company: 'HubSpot company chosen', download: 'Contacts downloaded', file: 'File added', recreate_task: 'Task made again', new_requester: 'New requester' }
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export default function RequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -111,7 +111,7 @@ export default function RequestPage({ params }: { params: Promise<{ id: string }
           <Card padded><div style={{ display: 'grid', gap: 8, fontSize: 13 }}><b>Files</b>{!d.files.length && <span style={small}>None.</span>}{d.files.map(f => <a key={f.id} href={`${url}/files?file=${f.id}`}>{f.name}</a>)}
             <input aria-label="Add a file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg" disabled={busy} onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setBusy(true); setErr(''); const form = new FormData(); form.set('file', f); const x = await fetch(`${url}/files`, { method: 'POST', body: form }).then(y => y.json()).catch(() => ({ error: 'No connection. Try again.' })); setBusy(false); if (x.error) setErr(x.error); await load() }} />
           </div></Card>
-          <Card padded><div style={{ display: 'grid', gap: 6, fontSize: 13 }}><b>History</b>{d.history.map((h, i) => <div key={i}>{HISTORY[h.action] ?? LABEL[h.action as Action] ?? h.action}{typeof h.detail.to === 'string' ? ` to ${name(h.detail.to)}` : ''}{typeof h.detail.for === 'string' ? `, for ${name(h.detail.for)}` : ''}{typeof h.detail.people === 'number' ? ` (${h.detail.people})` : ''}{typeof h.detail.note === 'string' ? `: "${h.detail.note}"` : ''} <span style={small}>{h.staff_id ? name(h.staff_id) : 'Automatic'}, {when(h.created_at)}</span></div>)}</div></Card>
+          <Card padded><div style={{ display: 'grid', gap: 6, fontSize: 13 }}><b>History</b>{d.history.map((h, i) => <div key={i}>{HISTORY[h.action] ?? LABEL[h.action as Action] ?? h.action}{typeof h.detail.to === 'string' ? ` to ${name(h.detail.to)}` : ''}{typeof h.detail.for === 'string' ? `, for ${name(h.detail.for)}` : ''}{typeof h.detail.people === 'number' ? ` (${h.detail.people})` : ''}{typeof h.detail.chosen === 'string' ? `: ${h.detail.chosen}` : ''}{typeof h.detail.note === 'string' ? `: "${h.detail.note}"` : ''} <span style={small}>{h.staff_id ? name(h.staff_id) : 'Automatic'}, {when(h.created_at)}</span></div>)}</div></Card>
         </div>
       </div>
     </div>
@@ -126,10 +126,10 @@ function AddList({ onAdd, busy }: { onAdd: (body: Record<string, unknown>, what:
 }
 
 function People({ url, d, cats, version, busy, send, canList }: { url: string; d: Data; cats: string[]; version: number; busy: boolean; send: (b: Record<string, unknown>, path?: string) => Promise<Record<string, unknown> | null>; canList: boolean }) {
-  const [status, setStatus] = useState(''), [page, setPage] = useState(0), [rows, setRows] = useState<{ people: Person[]; more: boolean } | null>(null), [picked, setPicked] = useState<string[]>([]), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState('')
+  const [status, setStatus] = useState(''), [page, setPage] = useState(0), [rows, setRows] = useState<{ people: Person[]; more: boolean } | null>(null), [picked, setPicked] = useState<string[]>([]), [open, setOpen] = useState<string | null>(null), [choose, setChoose] = useState<string | null>(null), [err, setErr] = useState('')
   useEffect(() => { let on = true; void api<{ people: Person[]; more: boolean }>(`${url}/people?page=${page}&status=${status}`).then(r => { if (!on) return; if (r.error) setErr(r.error); else { setErr(''); setRows(r) } }); return () => { on = false } }, [url, page, status, version])
   const c = d.counts, review = d.mayWork && ['drt_review', 'delivered'].includes(d.request.stage) && !d.request.side?.match(/hold|cancel/) && !(d.request.stage === 'drt_review' && d.request.approvals.review)
-  const op = async (body: Record<string, unknown>) => { if (await send(body, '/people')) { setPicked([]); setOpen(null) } }
+  const op = async (body: Record<string, unknown>) => { if (await send(body, '/people')) { setPicked([]); setOpen(null); setChoose(null) } }
   if (!c.total) return <Card padded><b style={{ fontSize: 13 }}>People</b><div style={small}>Nobody on the list yet.</div></Card>
   return (
     <Card padded><div style={{ display: 'grid', gap: 10 }}>
@@ -152,14 +152,27 @@ function People({ url, d, cats, version, busy, send, canList }: { url: string; d
             {d.request.wants_phone && <td style={td}>{p.phones ? p.phones.map(x => <div key={x.phone}>{x.phone}{x.do_not_call && <Badge color="red">do not call</Badge>}</div>) : p.hasPhone ? 'Found' : '—'}</td>}
             <td style={td}>{(p.l2.length ? p.l2 : p.company?.l2 ?? []).join('; ') || (p.company?.guess ? <span style={small}>Maybe {p.company.guess.join('; ')}</span> : '—')}</td>
             <td style={td}><Badge color={p.send_error ? 'red' : STATUS[p.status]?.[1] ?? 'grey'}>{p.sent_at ? 'In HubSpot' : p.send_error ? 'Not sent' : STATUS[p.status]?.[0] ?? p.status}</Badge>{[...p.why, ...p.notes, ...(p.send_error ? [p.send_error] : [])].map(x => <div key={x} style={small}>{x}</div>)}
-              {canFix && <div style={{ display: 'flex', gap: 6, paddingTop: 4 }}><Button variant="ghost" onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? 'Close' : 'Correct'}</Button>{p.reasons.includes('job_change') && <Button variant="ghost" disabled={busy} onClick={() => void op({ op: 'keep_email', ids: [p.id] })}>Keep the email in HubSpot</Button>}</div>}</td>
-          </tr>, open === p.id && <tr key={`${p.id}-fix`}><td colSpan={cols} style={td}><Fix p={p} cats={cats} busy={busy} onSave={(fix, l2) => void op({ op: 'fix', ids: [p.id], fix, ...(l2.length ? { l2 } : {}) })} /></td></tr>]
+              {canFix && <div style={{ display: 'flex', gap: 6, paddingTop: 4 }}><Button variant="ghost" onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? 'Close' : 'Correct'}</Button>{p.reasons.includes('job_change') && <Button variant="ghost" disabled={busy} onClick={() => void op({ op: 'keep_email', ids: [p.id] })}>Keep the email in HubSpot</Button>}{p.reasons.includes('company_match') && <Button variant="ghost" onClick={() => setChoose(choose === p.id ? null : p.id)}>{choose === p.id ? 'Close' : 'Choose the company'}</Button>}</div>}</td>
+          </tr>, choose === p.id && <tr key={`${p.id}-company`}><td colSpan={cols} style={td}><ChooseCompany url={url} personId={p.id} name={p.company?.name ?? ''} busy={busy} onPick={hubspotId => void op({ op: 'company', ids: [p.id], hubspotId })} /></td></tr>, open === p.id && <tr key={`${p.id}-fix`}><td colSpan={cols} style={td}><Fix p={p} cats={cats} busy={busy} onSave={(fix, l2) => void op({ op: 'fix', ids: [p.id], fix, ...(l2.length ? { l2 } : {}) })} /></td></tr>]
         })}</tbody>
       </table></div>
       {rows && !rows.people.length && <div style={small}>Nobody here.</div>}
       {d.drt && (page > 0 || rows?.more) && <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Button variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button><span style={{ fontSize: 13 }}>Page {page + 1}</span><Button variant="ghost" disabled={!rows?.more} onClick={() => setPage(page + 1)}>Next</Button></div>}
     </div></Card>
   )
+}
+
+type Choice = { id: string; name: string; domain: string | null; country: string | null; contacts: number; sameWebsite: boolean; url: string }
+function ChooseCompany({ url, personId, name, busy, onPick }: { url: string; personId: string; name: string; busy: boolean; onPick: (id: string) => void }) {
+  const [q, setQ] = useState(''), [asked, setAsked] = useState(''), [list, setList] = useState<Choice[] | null>(null), [err, setErr] = useState('')
+  useEffect(() => { let on = true; void api<{ choices: Choice[] }>(`${url}/people?companyOf=${personId}&q=${encodeURIComponent(asked)}`).then(r => { if (!on) return; if (r.error) setErr(r.error); else { setErr(''); setList(r.choices) } }); return () => { on = false } }, [url, personId, asked])
+  return <div style={{ display: 'grid', gap: 10 }}>
+    <span style={{ fontSize: 13 }}>Which HubSpot company is <b>{name}</b>? The answer is kept for everyone at this company.</span>
+    <form style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} onSubmit={e => { e.preventDefault(); setAsked(q) }}><input aria-label="Search HubSpot companies" style={field} placeholder={name} value={q} onChange={e => setQ(e.target.value)} /><Button variant="ghost" type="submit">Search HubSpot</Button></form>
+    {err && <span role="alert" style={{ color: 'var(--red)', fontSize: 13 }}>{err}</span>}{!list && !err && <span style={small}>Searching…</span>}
+    {list?.map(c => <div key={c.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}><div style={{ flex: 1, minWidth: 220 }}><a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> <span style={small}>{[c.domain, c.country, `${c.contacts.toLocaleString('en-GB')} contacts`].filter(Boolean).join(', ')}</span>{c.sameWebsite && <> <Badge color="amber">same website</Badge></>}</div><Button variant="ghost" disabled={busy} onClick={() => onPick(c.id)}>Use this one</Button></div>)}
+    {list && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><Button variant="ghost" disabled={busy} onClick={() => onPick('new')}>None of these: make a new company</Button></div>}
+  </div>
 }
 
 function Fix({ p, cats, busy, onSave }: { p: Person; cats: string[]; busy: boolean; onSave: (fix: Record<string, string>, l2: string[]) => void }) {

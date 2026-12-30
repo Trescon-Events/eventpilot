@@ -16,6 +16,7 @@ export const REASONS: Record<string, string> = {
   category: 'Company category (L2) is missing',
   category_check: 'The category is a guess. Check it',
   job_change: 'HubSpot has this LinkedIn profile with another email. Possible job change',
+  company_match: 'HubSpot has another company at this website',
   error: 'Something went wrong. Try again',
 }
 

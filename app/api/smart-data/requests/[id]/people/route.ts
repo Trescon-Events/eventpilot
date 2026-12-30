@@ -5,14 +5,29 @@ import { ok, parts } from '@/app/lib/smart-data/db'
 import { audit, refreshEstimate } from '@/app/lib/smart-data/requests'
 import { REASONS } from '@/app/lib/smart-data/requirements'
 import { categories } from '@/app/lib/smart-data/tools'
+import { hubspotCall } from '@/app/lib/hubspot/crm-client'
+import { companyChoices, hubspotCompany } from '@/app/lib/smart-data/company-choice'
 import { domainOf, emailOf, isEncodedLinkedin, linkedinKey } from '@/app/lib/smart-data/normalize'
 
 type Ctx = { params: Promise<{ id: string }> }
 const COLS = 'id, status, reasons, notes, input, l2, plan, choice, sent_at, send_error, hubspot_id, contact:ld_contacts(first_name, last_name, job_title, country, linkedin_url, company:ld_companies(id, name, domain, l2, extra), emails:ld_emails(email, status, former), phones:ld_phones(phone, kind, do_not_call))'
 type C = { first_name: string; last_name: string; job_title: string; country: string; linkedin_url: string; company: { id: string; name: string; domain: string | null; l2: string[]; extra: { l2Guess?: string[]; l2Why?: string } } | null; emails: { email: string; status: string; former: boolean }[]; phones: { phone: string; kind: string; do_not_call: boolean }[] }
 
+/** Our company of a person who waits for DRT to say which HubSpot company it is. */
+async function heldAt(requestId: string, personId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(personId)) return null
+  const x = ok(await supabaseAdmin.from('ld_request_people').select('contact:ld_contacts(company:ld_companies(id, name, domain, extra))').eq('request_id', requestId).eq('id', personId).eq('status', 'needs_completion').contains('reasons', ['company_match']).maybeSingle()) as unknown as { contact: { company: { id: string; name: string; domain: string | null; extra: Record<string, unknown> } | null } | null } | null
+  return x?.contact?.company ?? null
+}
+
 /* DRT sees everyone, a page at a time. The requester sees a sample of 10 without addresses or numbers: the data itself arrives in HubSpot. */
 export const GET = (req: NextRequest, { params }: Ctx) => withRequest(req, params, async (who, r) => {
+  const companyOf = req.nextUrl.searchParams.get('companyOf')
+  if (companyOf) {   // the HubSpot companies DRT can choose from
+    if (!mayWork(who, r)) return bad('Only the DRT member on this request, or the DRT lead, can do this.', 403)
+    const x = await heldAt(r.id, companyOf)
+    return x ? NextResponse.json({ choices: await companyChoices(hubspotCall, x, req.nextUrl.searchParams.get('q') ?? '') }) : bad('This person is not waiting for a company.', 409)
+  }
   const p = req.nextUrl.searchParams, status = p.get('status'), size = who.can.drt ? 50 : 10, page = who.can.drt ? Math.max(0, Number(p.get('page')) || 0) : 0
   let q = supabaseAdmin.from('ld_request_people').select(COLS).eq('request_id', r.id).order('seq').range(page * size, page * size + size)
   if (status === 'failed') q = q.not('send_error', 'is', null); else if (status) q = q.eq('status', status)
@@ -54,6 +69,18 @@ export const POST = (req: NextRequest, { params }: Ctx) => withRequest(req, para
   if (!review || r.approvals.review && r.stage === 'drt_review') return bad('People can be corrected during DRT review.', 409)
   if (b.op === 'retry') { const n = await queue(b.all ? null : ids, ['needs_completion']); await audit(r.id, who.staffId, 'retry', { people: n }, r.event_id); return NextResponse.json({ ok: true, n }) }
   if (b.op === 'keep_email') { ok(await people().update({ choice: 'keep_hubspot_email', status: 'ready', reasons: [], notes: [] }).eq('request_id', r.id).in('id', ids).contains('reasons', ['job_change'])); await audit(r.id, who.staffId, 'keep_email', { people: ids.length }, r.event_id); return NextResponse.json({ ok: true }) }
+  if (b.op === 'company') {
+    const c = await heldAt(r.id, ids[0]), pick = String((b as { hubspotId?: unknown }).hubspotId ?? '')
+    if (!c) return bad('This person is not waiting for a company.', 409)
+    const chosen = pick === 'new' ? null : await hubspotCompany(hubspotCall, pick)
+    if (pick !== 'new' && !chosen) return bad('That company was not found in HubSpot.')
+    ok(await supabaseAdmin.from('ld_companies').update({ hubspot_id: chosen?.id ?? null, extra: { ...c.extra, hubspotNew: chosen ? undefined : true }, updated_at: new Date().toISOString() }).eq('id', c.id))
+    // Everyone in this request at the same company was waiting for the same answer. HubSpot is checked again before the final approval.
+    const same = ok(await people().select('id, contact:ld_contacts!inner(company_id)').eq('request_id', r.id).eq('status', 'needs_completion').eq('contact.company_id', c.id).contains('reasons', ['company_match']).limit(1000)) as { id: string }[]
+    for (const part of parts(same.map(x => x.id), 100)) ok(await people().update({ status: 'ready', reasons: [], notes: [] }).in('id', part))
+    await audit(r.id, who.staffId, 'company', { people: same.length, company: c.name, chosen: chosen ? `${chosen.name} (${chosen.id})` : 'a new company' }, r.event_id)
+    return NextResponse.json({ ok: true, n: same.length })
+  }
   if (b.op === 'fix') {
     const row = ok(await people().select('id, input, status, sent_at, contact:ld_contacts(company:ld_companies(id, extra))').eq('request_id', r.id).eq('id', ids[0]).maybeSingle()) as unknown as { id: string; input: { fix?: Record<string, string> }; status: string; sent_at: string | null; contact: { company: { id: string; extra: Record<string, unknown> } | null } | null } | null
     if (!row || row.sent_at || !['ready', 'needs_completion'].includes(row.status)) return bad('This person cannot be corrected now.', 409)
