@@ -5,7 +5,7 @@
 
 ---
 
-## Event website check (30 Dec 2026) — Claude Code with Madhu. NOT LIVE YET: waiting for Madhu's "deploy"
+## Event website check (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PRs #38 and #39)
 
 - **What:** Websites > a site > SEO now opens with "Event website check", our own SEO audit for event sites. It replaces the old "Page-by-page check". It only reads the site. About 27 checks in four groups: can Google and AI search read the site; old addresses and links; this edition (old year in titles, invitations to something that is over, Event data against the event days in EventPilot, archives); how each page looks in search. Plus "Searches worth going after" from Search Console.
 - **Results:** pass / fail / could not check / not relevant now. "Could not check" is never shown as fine or as a fault. "Fine as it is" drops a finding (undo at the bottom). The result, the previous one and 20 past tallies are kept, so each run says what is new and what is fixed.
@@ -13,7 +13,8 @@
 - **No SQL, no new key.** Saved in `website_content_state` under `__seo_audit__`; accepted findings in `website_content_accepted` with rule keys `seo:<check>`. The run stops at 70 seconds because the proxy gives up at 100.
 - **Limits:** a site registered under a path (worldaishow.com/...) needs the hostname + path work first, as for the rest of Website Admin. Redirects are read from `public/_redirects` in the site's repo, so a site without a profile in `profiles.ts` shows "could not check". Runs on demand only; no schedule and no emails.
 - **Tested** on `eventpilot-test` against the live DFS and DFWS sites. DFS findings are known and parked: Madhu will look at the fixes later. Do not start them unasked.
-- **Separate fix, own PR:** `middleware.ts` sent everyone but platform admins away from `/admin/websites`, so the site approvers (Lohith, Fouzan) could not open the pages they approve.
+- **Separate fix, own PR:** `middleware.ts` sent everyone but platform admins away from `/admin/websites`, so the site approvers (Lohith, Fouzan) could not open the pages they approve. Fixed; the real check stays in the page's own layout and API routes.
+- **Next session:** the same website setup for Trescon's own 2027 event sites (starting text: `~/dfws-migration/NEXT-SESSION-PROMPT.md`). Hostname + path matching comes first. Not decided: a weekly run of this check with alerts.
 
 ## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Went live 30 Dec 2026
 
