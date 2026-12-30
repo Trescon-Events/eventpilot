@@ -5,7 +5,7 @@
 
 ---
 
-## Smart Data: Field mapping page (30 Dec 2026) — Claude Code with Madhu. Built and tested, NOT LIVE. Needs `supabase/smart_data_2a_mapping_migration.sql` on production BEFORE the push
+## Smart Data: Field mapping page (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (SQL applied first)
 
 - **What:** `/smart-data/hubspot-fields` (was "HubSpot fields") is now one table: Apollo, Lusha, Smart Data, HubSpot, a Send switch, and when it is written. HubSpot default fields are matched automatically and locked. The others can point to another field, or a new one can be made from inside the searchable box, in Smart Data (`my_...` fields, stored in `extra`) or in HubSpot.
 - **Confirmations:** every change is confirmed twice (`Confirm.tsx`). Creating or renaming a field in HubSpot takes three steps with a red warning, a tick box and typing the name. The server checks the typed name too. A change made on an outdated view is refused (409, `markOf`).
