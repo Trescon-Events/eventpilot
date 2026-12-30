@@ -5,7 +5,7 @@
 
 ---
 
-## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Built, NOT live
+## Smart Data phase 2A, Release A: Credits (30 Dec 2026) — Claude Code with Madhu. Went live 30 Dec 2026
 
 - Plan: `docs/build_suggestions/smart-data-phase-2a.md` (releases A, B, C, D; Madhu says yes to each before SQL or push). Branch `feat/smart-data-2a`, worktree `~/EventPilot-smart-data-2a`.
 - **What:** Admin > Credits (`/admin/credits`): balance, pace, run-out date, renewal, owner and backup, and warning levels for 12 paid tools. Open to super admin, module admins, DRT lead and backup manager. Code: `app/lib/credits/` (`tools.ts` how each balance is read, `forecast.ts` when to warn, `service.ts`, `metered.ts`).
@@ -13,7 +13,9 @@
 - The hourly check runs in the website (`instrumentation-node.ts`, production only), not the data worker: only the website holds every tool's key. The Apollo and Lusha warnings moved here from Smart Data Settings.
 - By hand: OpenAI (our key may not see billing), Gemini (billed afterwards), Audo (no balance call). fal's balance call is not in its documentation, so it may stop working; the page then says so.
 - Also fixed: Speaker Proposals told producers "Dubai Police have decided" whatever the client. It now uses the event's client name, then its umbrella's, then "The client".
-- **SQL to apply before the push:** `supabase/smart_data_2a_credits_migration.sql` (new tables only).
+- **SQL:** `supabase/smart_data_2a_credits_migration.sql` applied in production 30 Dec 2026.
+- **Next, Madhu:** who tops up each tool, and the backup (until then warnings go to the Super Admin); Apollo's renewal date.
+- **Release B is not started and waits for Madhu:** HubSpot key needs `crm.schemas.contacts.write` and `crm.schemas.companies.write`; one event often has a Free and a Paid delegate target but the plan links one; some target values carry a year; most events have no series or city, so matches need confirming; companies have their own target fields the plan does not mention.
 
 ## Booth Artwork (30 Dec 2026) — Claude Code with Madhu. Live 30 Dec 2026 (PR #37)
 
