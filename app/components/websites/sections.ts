@@ -4,6 +4,7 @@ export const SITE_SECTIONS = [
   { slug: 'daily-summary', label: 'Daily summary', group: 'Monitor', help: 'One email a day with contacts and website visits.' },
   { slug: 'content-check', label: 'Content check', group: 'Monitor', help: 'Compares the words on the website with the event’s approved wording and figures.' },
   { slug: 'seo', label: 'SEO', group: 'Website', help: 'How Google sees this website, and the titles and descriptions it shows.' },
+  { slug: 'forms', label: 'Forms', group: 'Website', help: 'The HubSpot forms on this website, compared with the approved setup. EventPilot only reads them.' },
   { slug: 'banners', label: 'Banners & pop-ups', group: 'Website', help: 'Announcements on the website, and when they appear.' },
   { slug: 'tracking', label: 'Tracking', group: 'Website', help: 'Which tracking tags may run on the website.' },
   { slug: 'ads', label: 'Ads & campaigns', group: 'Website', help: 'Campaign links and what the ads brought in.' },

@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Activity, Archive, BarChart3, Bell, ClipboardCheck, Code2, Globe, History, LayoutDashboard, List, Mail, Megaphone, PanelTop, Rocket, Search, ShieldCheck } from 'lucide-react'
+import { Activity, Archive, BarChart3, Bell, ClipboardCheck, Code2, Globe, History, LayoutDashboard, List, Mail, Megaphone, PanelTop, Rocket, Search, ShieldCheck, TextCursorInput } from 'lucide-react'
 import ModuleSidebar, { type SidebarGroup } from '@/app/components/ModuleSidebar'
 import { Select } from '@/app/components/ui'
 import { WEBSITES_COLOR } from '@/app/lib/registry/modules'
@@ -14,7 +14,7 @@ import { useSites } from './useSites'
    Counts show what waits for a person. Every page and API still enforces access on the server. */
 const ROOT = '/admin/websites'
 const ic = (I: React.ComponentType<{ size?: number }>) => <I size={16} />
-const ICON: Record<SectionSlug, React.ReactNode> = { 'traffic-alerts': ic(Bell), 'daily-summary': ic(Mail), 'content-check': ic(ClipboardCheck), seo: ic(Search), banners: ic(PanelTop), tracking: ic(BarChart3), ads: ic(Megaphone), access: ic(ShieldCheck), 'code-access': ic(Code2), activity: ic(Activity), history: ic(History) }
+const ICON: Record<SectionSlug, React.ReactNode> = { 'traffic-alerts': ic(Bell), 'daily-summary': ic(Mail), 'content-check': ic(ClipboardCheck), seo: ic(Search), forms: ic(TextCursorInput), banners: ic(PanelTop), tracking: ic(BarChart3), ads: ic(Megaphone), access: ic(ShieldCheck), 'code-access': ic(Code2), activity: ic(Activity), history: ic(History) }
 
 function useNarrow() {
   return useSyncExternalStore(
@@ -34,7 +34,7 @@ export default function WebsitesShell({ children }: { children: React.ReactNode 
 
   const groups: SidebarGroup[] = at ? (['Monitor', 'Website', 'Governance'] as const).map(g => ({ label: g, items: [
     ...(g === 'Monitor' ? [{ label: 'Overview', href: `${ROOT}/${at.id}`, icon: ic(LayoutDashboard), count: count((site?.waiting ?? 0) + (site?.failing.length ?? 0)) }] : []),
-    ...SITE_SECTIONS.filter(s => s.group === g).map(s => ({ label: s.label, href: `${ROOT}/${at.id}/${s.slug}`, icon: ICON[s.slug] })),
+    ...SITE_SECTIONS.filter(s => s.group === g && (s.slug !== 'forms' || !site || site.series)).map(s => ({ label: s.label, href: `${ROOT}/${at.id}/${s.slug}`, icon: ICON[s.slug] })),
   ] })) : [
     { label: 'Portfolio', items: [{ label: 'Overview', href: ROOT, icon: ic(LayoutDashboard) }, { label: 'All websites', href: `${ROOT}/all`, icon: ic(List), count: count(data?.sites.filter(s => !s.archived).length) }] },
     { label: 'Editions', items: [{ label: 'Set up a website', href: `${ROOT}/new`, icon: ic(Rocket), count: count(data?.setupWaiting) }, { label: 'Post-event', href: `${ROOT}/post-event`, icon: ic(Archive), count: count(data?.sites.filter(s => s.toArchive).length) }] },

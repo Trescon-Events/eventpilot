@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole } from '@/app/lib/website-admin/access'
 import { siteProfile } from '@/app/lib/website-admin/profiles'
+import { formsState } from '@/app/lib/website-admin/site-forms-store'
 
 /* GET /api/events/website-admin/overview?event_id=X — the registered site, its Google connections (status only, never credentials) and the latest result of each
    health check, plus what waits for approval, the number of approvers and the last change. Read-only; anyone with Website Admin access for this event. */
@@ -24,7 +25,8 @@ export async function GET(req: NextRequest) {
     siteProfile(eventId).catch(() => null),
     supabaseAdmin.from('events').select('name').eq('id', eventId).maybeSingle(),
   ])
+  const forms = profile?.series ? await formsState(eventId) : null
   const latest = new Map<string, { check_key: string; status: string; detail: string; checked_at: string }>()
   for (const c of (checks ?? [])) if (!latest.has(c.check_key as string)) latest.set(c.check_key as string, c as never)
-  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, lastChange: last?.[0] ?? null })
+  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, lastChange: last?.[0] ?? null, forms })
 }

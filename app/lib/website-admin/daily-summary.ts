@@ -42,10 +42,11 @@ export function validateSummary(input: unknown): { ok: true; value: SummarySetti
 /* ------------------------------------------------------------------ HubSpot */
 const HS = 'https://api.hubapi.com'
 const INDUSTRY_PROPS = ['industry_sector_l1', 'industry_field', 'industry_sector_sf']   // enriched L1 first, then the older form fields
-type Filter = { propertyName: string; operator: string; value?: string }
+type Filter = { propertyName: string; operator: string; value?: string; values?: string[] }
 /* A contact belongs to a website when any of these is true. An edition of a series counts only contacts whose latest form was for its brand AND country: the consent marker names the brand alone. */
 export function groupsFor(site: SiteProfile): { filters: Filter[] }[] {
-  if (site.country) return [{ filters: [{ propertyName: 'form_event_brand', operator: 'EQ', value: site.brand }, { propertyName: 'form_event_country', operator: 'EQ', value: site.country }] }]
+  if (site.country) return [{ filters: [{ propertyName: 'form_event_brand', operator: 'EQ', value: site.brand }, { propertyName: 'form_event_country', operator: 'EQ', value: site.country },
+    ...(site.sourceForms?.length ? [{ propertyName: 'consent_source_form', operator: 'IN', values: site.sourceForms.map(n => n.toLowerCase()) }] : [])] }]   // HubSpot compares lists in lower case
   const g: { filters: Filter[] }[] = [
     { filters: [{ propertyName: 'form_event_brand', operator: 'EQ', value: site.brand }] },
     { filters: [{ propertyName: 'events_consented', operator: 'CONTAINS_TOKEN', value: site.brand }] },

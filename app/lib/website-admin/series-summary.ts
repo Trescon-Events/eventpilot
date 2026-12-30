@@ -6,6 +6,7 @@ import { dubaiYesterday } from './daily-summary-time'
 import { profileForUrl, siteProfile, type SiteProfile } from './profiles'
 import { editionProfile } from './site-details'
 import { liveDetails } from './site-details-store'
+import { sourceForms } from './site-forms-store'
 import { liveBanner } from './site-setup-store'
 import { allSites } from './sites'
 
@@ -48,14 +49,17 @@ async function collect(anchorId: string, home: SiteProfile, s: SummarySettings):
     return g
   }
   const members = await seriesMembers(home.series!)
+  // Two editions in one country: counted by their own forms, once the forms of ALL editions in that country are known (Websites > Forms). Until then both show the figures of the country, and the email says so.
+  const twins = (m: Member) => members.filter(o => o.id !== m.id && !!m.site.country && o.site.country === m.site.country), own = await sourceForms(members.filter(m => twins(m).length).map(m => m.id))
+  const known = (m: Member) => { const lists = [m, ...twins(m)].map(x => own.get(x.id) ?? []), all = lists.flat(); return lists.every(l => l.length) && new Set(all).size === all.length }   // a form used by both editions cannot tell them apart
   const [allGa, allHs] = await Promise.all([visits(anchorId, home.name, true), contacts(home, home.name)])
   const parts: SeriesPart[] = []
   // One website after the other: HubSpot allows only a few searches a second.
   for (const m of members) {
     const label = m.site.seriesHome ? 'Series page' : m.site.name
     // The series page has no contact marker of its own: its contacts are the series total above.
-    const [ga4, hubspot, banner] = await Promise.all([visits(m.id, label), m.site.seriesHome ? null : contacts(m.site, label), liveBanner(m.id)])
-    const sharedWith = m.site.country ? members.filter(o => o.id !== m.id && o.site.country === m.site.country).map(o => o.site.name) : []
+    const [ga4, hubspot, banner] = await Promise.all([visits(m.id, label), m.site.seriesHome ? null : contacts(twins(m).length && known(m) ? { ...m.site, sourceForms: own.get(m.id) } : m.site, label), liveBanner(m.id)])
+    const sharedWith = known(m) ? [] : twins(m).map(o => o.site.name)
     parts.push({ site: m.site, tracked: banner.on, sharedWith, ga4: ga4 && !ga4.sessions && !banner.on ? null : ga4, hubspot })
   }
   return { name: home.name, parts, all: { hubspot: allHs, ga4: allGa }, problems }
@@ -84,7 +88,7 @@ ${row('Whole series', d.all, true)}</table>` : ''
     if (p.hubspot && f.forms) top.push(line('Contacts who submitted a form', p.hubspot.formSubmitters))
     if (p.hubspot && f.totals) top.push(line('Contacts in HubSpot (total)', p.hubspot.total))
     if (top.length) out.push(`<table style="font-size:15px">${top.join('')}</table>`)
-    if (p.hubspot && p.sharedWith?.length) out.push(`<p style="margin:6px 0 0;color:#6b7280;font-size:14px">These contacts are for ${esc(p.site.country)} as a whole. They are the same people as under ${esc(p.sharedWith.join(' and '))}, because the forms do not yet say which of these editions someone asked about.</p>`)
+    if (p.hubspot && p.sharedWith?.length) out.push(`<p style="margin:6px 0 0;color:#6b7280;font-size:14px">These contacts are for ${esc(p.site.country)} as a whole. They are the same people as under ${esc(p.sharedWith.join(' and '))}, because EventPilot does not know yet which forms belong to which website. Open Websites, then Forms, and run the check for each of them.</p>`)
     if (p.hubspot?.newContacts) {
       if (f.industry && given(p.hubspot.byIndustry)) out.push(table('New contacts by industry', p.hubspot.byIndustry))
       if (f.country && given(p.hubspot.byCountry)) out.push(table('New contacts by country', p.hubspot.byCountry))

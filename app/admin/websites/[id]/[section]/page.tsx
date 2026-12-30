@@ -9,6 +9,7 @@ import BannersPanel from '../BannersPanel'
 import CodeAccessPanel from '../CodeAccessPanel'
 import ContentCheck from '../ContentCheck'
 import DailySummaryPanel from '../DailySummaryPanel'
+import FormsPanel from '../FormsPanel'
 import Governance from '../Governance'
 import SeoPanel from '../SeoPanel'
 import TrackingPanel from '../TrackingPanel'
@@ -22,6 +23,7 @@ export default function SiteSection({ params }: { params: Promise<{ id: string; 
   const body = () => {
     switch (s.slug) {
       case 'seo': return <SeoPanel eventId={id} />
+      case 'forms': return <FormsPanel eventId={id} />
       case 'banners': return <BannersPanel eventId={id} />
       case 'ads': return <AdsPanel eventId={id} siteUrl={ov?.site?.live_url ?? 'https://example.com'} />
       case 'tracking': return <TrackingPanel eventId={id} />

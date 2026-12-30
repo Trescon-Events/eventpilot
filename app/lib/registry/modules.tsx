@@ -1348,7 +1348,7 @@ export function getModuleRegistry(): ModuleDef[] {
     },
     {
       key: 'website-tool', label: 'Website tool',
-      description: 'One tool of one website: SEO, banners, tracking, ads, alerts, daily summary, content check, access, code access, activity or history.',
+      description: 'One tool of one website: SEO, forms, banners, tracking, ads, alerts, daily summary, content check, access, code access, activity or history.',
       icon: I.browser, color: '#009C89',
       href: ctx => `/admin/websites/${ctx.siteId}/${ctx.section}`,
       breadcrumbPattern: '/admin/websites/:siteId/:section', breadcrumbParent: 'website-workspace',

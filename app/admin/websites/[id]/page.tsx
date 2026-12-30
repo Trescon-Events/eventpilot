@@ -20,6 +20,8 @@ export default function SiteOverview({ params }: { params: Promise<{ id: string 
   const failed = ov.health.filter(h => h.status === 'fail'), warn = ov.health.filter(h => h.status === 'warn')
   const items: AttentionItem[] = failed.map(h => ({ key: h.check_key, tone: 'red', title: `${label(h.check_key)}: check failed`, detail: h.detail, href: '#checks', cta: 'See checks' }))
   for (const k of [...new Set(ov.waiting.map(w => w.kind))]) { const [name, page] = PAGE[k] ?? [k.replace(/_/g, ' '), 'history'], n = ov.waiting.filter(w => w.kind === k).length; items.push({ key: `w-${k}`, tone: 'amber', title: `${n} ${name} change${n > 1 ? 's wait' : ' waits'} for approval`, detail: 'Nothing changes on the website until it is approved.', href: page.startsWith('..') ? '/admin/websites/new' : `${R}/${page}`, cta: 'Review' }) }
+  if (ov.forms && !ov.forms.checked) items.push({ key: 'forms', tone: 'amber', title: 'The forms have not been checked yet', detail: 'EventPilot compares the forms on the website with the approved setup. It takes up to a minute.', href: `${R}/forms`, cta: 'Open Forms' })
+  else if (ov.forms?.fix) items.push({ key: 'forms', tone: 'red', title: `Forms: ${ov.forms.fix} ${ov.forms.fix > 1 ? 'things' : 'thing'} to fix`, detail: 'Contacts may be missing or counted for another edition.', href: `${R}/forms`, cta: 'Open Forms' })
   if (!ov.approvers) items.push({ key: 'ap', tone: 'amber', title: 'Nobody can approve changes yet', detail: 'Only administrators can publish until an approver is chosen.', href: `${R}/access`, cta: 'Open Access' })
   for (const h of warn) items.push({ key: h.check_key, tone: 'teal', title: label(h.check_key), detail: h.detail, href: '#checks', cta: 'See checks' })
   return (

@@ -519,7 +519,7 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'hubspot-forms', platform: 'HubSpot — Forms service key', group: 'CRM, social & marketing',
-    what: 'Forms integration (service key "EventPilot-Forms").',
+    what: 'Forms integration (service key "EventPilot-Forms"). Also read by Websites > a website > Forms (names of all forms and who is notified; reading only).',
     vars: ['HUBSPOT_API_KEY', 'HUBSPOT_PORTAL_ID'], stores: ['railway'],
     consoleUrl: 'https://app.hubspot.com/service-keys/2953901',
     login: 'confirm',

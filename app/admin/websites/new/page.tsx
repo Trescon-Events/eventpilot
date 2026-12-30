@@ -108,7 +108,7 @@ export default function SetUpWebsitePage() {
           <Step n={first + 2} title="Name of the edition" help={`Shown after "${d.series.name}" in EventPilot and in the daily email.`} done={!!found && place.trim().length > 1} waiting={!found}><Input aria-label="Name of the edition" value={place} onChange={e => setPlace(e.target.value)} /></Step>
           <Step n={first + 3} title="Country" help="Contacts are counted by this country, as written on the website's forms." done={!!found && !!country} waiting={!found}>
             <SearchableSelect options={d.countries.map(c => ({ id: c, label: c }))} value={country} onChange={setCountry} placeholder="Choose the country…" />
-            {same.length > 0 && <div style={{ ...dim, marginTop: 8 }}><Badge color="amber">same country</Badge> {d.series.name} {same.map(e => e.place).join(', ')} is also in {country}. Until the forms name the edition, both will show the same contacts. You can still continue.</div>}
+            {same.length > 0 && <div style={{ ...dim, marginTop: 8 }}><Badge color="amber">same country</Badge> {d.series.name} {same.map(e => e.place).join(', ')} is also in {country}. Both show the same contacts until the forms of each website have been checked (Forms, after approval). You can still continue.</div>}
           </Step>
         </>}
 
