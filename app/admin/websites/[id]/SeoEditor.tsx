@@ -7,14 +7,29 @@ import FeaturedLinks, { type Item } from './FeaturedLinks'
 /* SEO settings editor: page titles/descriptions, redirects, Organization data. Saves through /api/events/website-admin/seo-editor
    (text-only changes by an editor publish straight away; redirects, Organization data and menu/footer links wait for an approver). */
 
-type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }; featured: Record<string, Item[]>; banners: unknown[] }   // banners are edited in the Banners tab; this editor only carries them through unchanged
+type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: 301 | 302 }[]; organization: null | { name: string; url: string; logo?: string; sameAs?: string[] }; featured: Record<string, Item[]>; banners: unknown[]; event?: true }   // banners are edited in the Banners tab; this editor only carries them through unchanged
 type Ver = { id: string; status: string; note: string | null; created_at: string; published_at: string | null; restored_from: string | null }
-type State = { canApprove: boolean; publishReady: boolean; live: Settings; pending: null | { id: string; note: string | null; created_at: string; settings: Settings }; versions: Ver[] }
+type Shared = { event: null | { name: string; place: string; start: string; end: string }; seriesHome: boolean }   // set for a website on a shared domain such as worldaishow.com
+type State = { canApprove: boolean; publishReady: boolean; shared: Shared | null; live: Settings; pending: null | { id: string; note: string | null; created_at: string; settings: Settings }; versions: Ver[] }
 type SitePage = { path: string; title: string; description: string }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
 const EMPTY: Settings = { pages: {}, redirects: [], organization: null, featured: {}, banners: [] }
+
+/** The event as Google is told about it. The values come from the event itself and follow it when they change there; here they are only switched on or off. */
+function EventDetails({ facts, on, change }: { facts: Shared['event']; on: boolean; change: (on: boolean) => void }) {
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  return (
+    <Card padded>
+      <div style={{ fontWeight: 700, marginBottom: '4px' }}>Event details for Google</div>
+      <div style={{ fontSize: '12px', color: 'var(--ink3)', marginBottom: '8px' }}>Lets Google list this edition as an event. The name, days and place come from the event in EventPilot and follow it when they change. Check that they match the website before you switch this on. Needs an approver.</div>
+      {facts
+        ? <div style={{ fontSize: '13px', lineHeight: 1.7 }}><strong>{facts.name}</strong><br />{day(facts.start)}{facts.end !== facts.start ? ` to ${day(facts.end)}` : ''}<br />{facts.place}</div>
+        : <div style={{ fontSize: '13px' }}><Badge color="amber">not ready</Badge> Google needs the exact event days and the place. Fill in the event dates (Staff Portal) and the public venue of this event first. Finished events are not announced.</div>}
+      {(facts || on) && <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px', marginTop: '10px' }}><input type="checkbox" checked={on} onChange={e => change(e.target.checked)} /> Tell Google about this event</label>}
+    </Card>)
+}
 
 export default function SeoEditor({ eventId }: { eventId: string }) {
   const [st, setSt] = useState<State | null>(null)
@@ -68,7 +83,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
       <Card padded>
         <div style={{ fontWeight: 700 }}>SEO settings</div>
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
-          Change how pages appear in Google. Titles and descriptions go live straight away for editors; redirects and Organization data wait for an approver. Every change is saved as a version you can restore.
+          Change how pages appear in Google. Titles and descriptions go live straight away for editors; redirects{st.shared && !st.shared.seriesHome ? ', event details' : ''} and Organization data wait for an approver. Every change is saved as a version you can restore.
           {!st.publishReady && <div style={{ marginTop: '6px' }}><Badge color="amber">publishing off</Badge> The website connection is not switched on on the server yet, so changes are saved but can&apos;t go live.</div>}
           {guide && (guide.noDocs
             ? <div style={{ marginTop: '6px' }}><Badge color="amber">no guidelines</Badge> No reference docs found for this event, so suggestions are written plainly and only checked against general rules.</div>
@@ -87,7 +102,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
               <Button variant="ghost" disabled={busy} onClick={() => post({ action: 'reject', version_id: st.pending!.id }, 'Rejected.')}>Reject</Button>
             </> : <span style={{ fontSize: '13px', color: 'var(--ink3)' }}>An approver for this site needs to publish it.</span>}
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>Contains: {Object.keys(st.pending.settings.pages).length} page edit(s), {st.pending.settings.redirects.length} redirect(s){st.pending.settings.organization ? ', Organization data' : ''}{Object.keys(st.pending.settings.featured ?? {}).length ? `, ${Object.keys(st.pending.settings.featured).length} menu/footer link list(s)` : ''}.</div>
+          <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>Contains: {Object.keys(st.pending.settings.pages).length} page edit(s), {st.pending.settings.redirects.length} redirect(s){st.pending.settings.organization ? ', Organization data' : ''}{st.pending.settings.event ? ', event details' : ''}{Object.keys(st.pending.settings.featured ?? {}).length ? `, ${Object.keys(st.pending.settings.featured).length} menu/footer link list(s)` : ''}.</div>
         </Card>)}
 
       <Card padded>
@@ -105,7 +120,8 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
         {pages && pages.length > shown.length && <div style={{ fontSize: '12px', color: 'var(--ink3)' }}>Showing {shown.length} of {pages.length} pages: type above to find another.</div>}
       </Card>
 
-      <FeaturedLinks eventId={eventId} value={draft.featured ?? {}} onChange={setFeatured} pages={pages} />
+      {!st.shared && <FeaturedLinks eventId={eventId} value={draft.featured ?? {}} onChange={setFeatured} pages={pages} />}
+      {st.shared && !st.shared.seriesHome && <EventDetails facts={st.shared.event} on={!!draft.event} change={on => setDraft(d => { const n = { ...d }; if (on) n.event = true; else delete n.event; return n })} />}
 
       <Card padded>
         <div style={{ fontWeight: 700, marginBottom: '4px' }}>Redirects</div>

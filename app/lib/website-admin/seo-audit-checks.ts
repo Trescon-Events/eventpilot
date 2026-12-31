@@ -12,7 +12,7 @@ export type Check = { key: string; group: string; label: string; severity: 'high
 
 export type AuditPage = { path: string; status: number; movedTo: string | null; inSitemap: boolean; facts: PageFacts | null }
 export type Probe = { path: string; status: number; finalPath: string | null; external: boolean }
-export type Edition = { name: string; year: number | null; start: string | null; end: string | null; publicDates: string | null; ended: boolean }
+export type Edition = { name: string; year: number | null; start: string | null; end: string | null; publicDates: string | null; ended: boolean; series?: boolean }     // series = the page of a whole series, not of one event
 export type AuditInput = {
   origin: string; base: string                                    // base = the website's home: '/' or, for an edition in a folder, '/philippines/'
   today: string; edition: Edition; pages: AuditPage[]
@@ -142,7 +142,8 @@ export function runChecks(i: AuditInput): Check[] {
   const evs = current.flatMap(p => p.facts.ldEvents.map(e => ({ path: p.path, ...e })))
   const daysOnSite = !!ed.start && !!home && datesIn(home.facts.text).some(d => d.iso === ed.end || d.iso === ed.start)
   const soon = !!ed.start && Date.parse(ed.start) - Date.parse(i.today) < 120 * 86_400_000
-  if (ed.ended) set(mEvent, 'na', 'This edition is over.')
+  if (ed.series) set(mEvent, 'na', 'This is the page of the series. Each edition gives its own event details.')
+  else if (ed.ended) set(mEvent, 'na', 'This edition is over.')
   else if (!home) set(mEvent, 'unknown', 'The home page could not be read.')
   else if (evs.length && !ed.start) set(mEvent, 'unknown', 'The site has event data, but EventPilot has no event days to compare it with.')
   else if (evs.length) {

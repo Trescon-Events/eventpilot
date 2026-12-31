@@ -1,4 +1,4 @@
-import { inScope, type SiteScope } from './scope'
+import { ownPage, type SiteScope } from './scope'
 
 /* Reading a registered website: its sitemap, and each page's title / description / visible text. Its own pages only (scope.ts), capped, polite (8 at a time). Read-only. */
 
@@ -24,7 +24,7 @@ export async function sitemapUrls(scope: SiteScope): Promise<string[]> {
         let at: URL; try { at = new URL(loc) } catch { continue }
         if (at.hostname.replace(/^www\./, '') !== scope.host) continue
         if (/\.xml(\?|$)/i.test(loc)) queue.push(loc)
-        else if (out.length < MAX_PAGES && inScope(scope, at.pathname) && !had.has(loc)) { had.add(loc); out.push(loc) }
+        else if (out.length < MAX_PAGES && ownPage(scope, at.pathname) && !had.has(loc)) { had.add(loc); out.push(loc) }
       }
     } catch { /* skip unreachable sitemap */ }
   }
