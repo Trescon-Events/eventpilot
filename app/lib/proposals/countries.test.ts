@@ -11,3 +11,8 @@ test('unreadable or empty values give no flag instead of a guess', () => {
 test('flagPath only points at flags we actually store', () => {
   assert.equal(flagPath('AE'), '/flags/ae.svg'); assert.equal(flagPath('zz'), null)
 })
+
+test('Peruvian is Peru, Venezuelan is Venezuela', () => {
+  assert.equal(countryCode('Peruvian'), 'pe')
+  assert.equal(countryCode('Venezuelan'), 've')
+})

@@ -11,7 +11,7 @@ const ALIASES: Record<string, string> = {
   'sri lankan': 'lk', nepali: 'np', afghan: 'af', chinese: 'cn', japanese: 'jp', korean: 'kr', 'south korean': 'kr', singaporean: 'sg', malaysian: 'my', indonesian: 'id', thai: 'th', vietnamese: 'vn', filipino: 'ph', philippine: 'ph',
   russian: 'ru', ukrainian: 'ua', polish: 'pl', czech: 'cz', slovak: 'sk', hungarian: 'hu', romanian: 'ro', bulgarian: 'bg', greek: 'gr', italian: 'it', spanish: 'es', portuguese: 'pt', dutch: 'nl', netherlands: 'nl', holland: 'nl',
   swiss: 'ch', austrian: 'at', swedish: 'se', norwegian: 'no', danish: 'dk', finnish: 'fi', icelandic: 'is', irish: 'ie', luxembourgish: 'lu', maltese: 'mt', cypriot: 'cy', croatian: 'hr', serbian: 'rs', slovenian: 'si', latvian: 'lv', lithuanian: 'lt', estonian: 'ee',
-  canadian: 'ca', mexican: 'mx', brazilian: 'br', argentine: 'ar', argentinian: 'ar', chilean: 'cl', colombian: 'co', peruvian: 've', venezuelan: 've', 'south african': 'za', nigerian: 'ng', kenyan: 'ke', ghanaian: 'gh', ethiopian: 'et', rwandan: 'rw', ugandan: 'ug', tanzanian: 'tz',
+  canadian: 'ca', mexican: 'mx', brazilian: 'br', argentine: 'ar', argentinian: 'ar', chilean: 'cl', colombian: 'co', peruvian: 'pe', venezuelan: 've', 'south african': 'za', nigerian: 'ng', kenyan: 'ke', ghanaian: 'gh', ethiopian: 'et', rwandan: 'rw', ugandan: 'ug', tanzanian: 'tz',
   'new zealander': 'nz', kiwi: 'nz', israeli: 'il', palestinian: 'ps', kazakh: 'kz', uzbek: 'uz', azerbaijani: 'az', georgian: 'ge', armenian: 'am', 'czech republic': 'cz', russia: 'ru', turkey: 'tr', 'south korea': 'kr', 'north korea': 'kp', vietnam: 'vn', 'ivory coast': 'ci',
 }
 
