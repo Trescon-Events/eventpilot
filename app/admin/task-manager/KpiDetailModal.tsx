@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
+import { FollowupButton } from './TaskTable'
 import { Avatar, CUSTOM_SCROLLBAR_STYLE, PillSelect } from './ui'
 import { PRIORITIES, PRIORITY_COLOR, STATUSES, STATUS_COLOR, Task, TaskPriority, TaskStatus } from './types'
 
@@ -734,6 +735,7 @@ export default function KpiDetailModal({
                                 {t.assigned_contact.name}
                               </span>
                             )}
+                            <FollowupButton task={t} target="assignee" />
                           </div>
                         ) : (
                           <span style={{ color: 'var(--ink4)' }}>—</span>
@@ -746,6 +748,7 @@ export default function KpiDetailModal({
                             <span style={{ color: 'var(--ink3)', fontSize: '12px' }}>
                               {t.assigned_by_staff.name}
                             </span>
+                            <FollowupButton task={t} target="assigner" />
                           </div>
                         ) : (
                           <span style={{ color: 'var(--ink4)' }}>—</span>

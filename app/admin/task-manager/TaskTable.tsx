@@ -1,7 +1,114 @@
 'use client'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Avatar, CUSTOM_SCROLLBAR_STYLE, PillSelect } from './ui'
 import { PRIORITIES, PRIORITY_COLOR, STATUSES, STATUS_COLOR, Task, TaskPriority, TaskStatus } from './types'
+
+type SortKey = 'event' | 'task' | 'created' | 'assigned_by' | 'assigned_to' | 'deadline' | 'priority' | 'status'
+type SortDir = 'asc' | 'desc'
+type SortState = { key: SortKey; dir: SortDir } | null
+
+const PRIORITY_RANK: Record<TaskPriority, number> = { High: 0, Medium: 1, Low: 2 }
+const STATUS_RANK: Record<TaskStatus, number> = { 'In-Progress': 0, 'Not-Started': 1, Completed: 2 }
+
+function defaultSortDir(key: SortKey): SortDir {
+  return key === 'created' ? 'desc' : 'asc'
+}
+
+function compareStringsEmptyLast(a: string, b: string, dir: SortDir): number {
+  const aEmpty = !a
+  const bEmpty = !b
+  if (aEmpty && bEmpty) return 0
+  if (aEmpty) return 1
+  if (bEmpty) return -1
+  const cmp = a.localeCompare(b, undefined, { sensitivity: 'base' })
+  return dir === 'asc' ? cmp : -cmp
+}
+
+function sortTasks(list: Task[], sort: SortState): Task[] {
+  if (!sort) return list
+  const { key, dir } = sort
+  const mult = dir === 'asc' ? 1 : -1
+
+  return [...list].sort((a, b) => {
+    switch (key) {
+      case 'event':
+        return compareStringsEmptyLast(a.event?.name ?? '', b.event?.name ?? '', dir)
+      case 'task':
+        return compareStringsEmptyLast(a.description, b.description, dir)
+      case 'created':
+        return (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) * mult
+      case 'assigned_by':
+        return compareStringsEmptyLast(a.assigned_by_staff?.name ?? '', b.assigned_by_staff?.name ?? '', dir)
+      case 'assigned_to':
+        return compareStringsEmptyLast(a.assigned_to_staff?.name ?? '', b.assigned_to_staff?.name ?? '', dir)
+      case 'deadline': {
+        if (!a.deadline && !b.deadline) return 0
+        if (!a.deadline) return 1
+        if (!b.deadline) return -1
+        return (new Date(a.deadline).getTime() - new Date(b.deadline).getTime()) * mult
+      }
+      case 'priority':
+        return ((PRIORITY_RANK[a.priority] ?? 1) - (PRIORITY_RANK[b.priority] ?? 1)) * mult
+      case 'status':
+        return ((STATUS_RANK[a.status] ?? 1) - (STATUS_RANK[b.status] ?? 1)) * mult
+    }
+  })
+}
+
+function SortableTh({
+  label,
+  sortKey,
+  sort,
+  onToggle,
+}: {
+  label: string
+  sortKey: SortKey
+  sort: SortState
+  onToggle: (key: SortKey) => void
+}) {
+  const active = sort?.key === sortKey
+  const arrow = active ? (sort.dir === 'asc' ? '↑' : '↓') : '↕'
+
+  return (
+    <th
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      style={{
+        padding: '10px 12px',
+        fontSize: '11px',
+        fontWeight: 700,
+        color: active ? 'var(--teal-mid)' : 'var(--ink4)',
+        textTransform: 'uppercase',
+        letterSpacing: '0.4px',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => onToggle(sortKey)}
+        title={`Sort by ${label}`}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '4px',
+          background: 'none',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+          color: 'inherit',
+          fontSize: 'inherit',
+          fontWeight: 'inherit',
+          textTransform: 'inherit',
+          letterSpacing: 'inherit',
+        }}
+      >
+        <span>{label}</span>
+        <span aria-hidden="true" style={{ fontSize: '10px', opacity: active ? 1 : 0.4 }}>
+          {arrow}
+        </span>
+      </button>
+    </th>
+  )
+}
 
 function DeadlineBadge({ deadline, status }: { deadline: string | null; status: TaskStatus }) {
   if (!deadline) return <span style={{ color: 'var(--ink4)' }}>—</span>
@@ -112,7 +219,7 @@ function DeadlineBadge({ deadline, status }: { deadline: string | null; status: 
   )
 }
 
-function FollowupButton({ task, target = 'assigner' }: { task: Task; target?: 'assigner' | 'assignee' }) {
+export function FollowupButton({ task, target = 'assigner' }: { task: Task; target?: 'assigner' | 'assignee' }) {
   const [open, setOpen] = useState(false)
   const person = target === 'assignee' ? task.assigned_to_staff : task.assigned_by_staff
   if (!person) return null
@@ -433,6 +540,18 @@ export default function TaskTable({
   onArchive,
 }: Props) {
   const [collapsedEvents, setCollapsedEvents] = useState<Record<string, boolean>>({})
+  const [sort, setSort] = useState<SortState>(null)
+
+  function handleToggleSort(key: SortKey) {
+    setSort(prev => {
+      const def = defaultSortDir(key)
+      if (!prev || prev.key !== key) return { key, dir: def }
+      if (prev.dir === def) return { key, dir: def === 'asc' ? 'desc' : 'asc' }
+      return null
+    })
+  }
+
+  const sortedTasks = useMemo(() => sortTasks(tasks, sort), [tasks, sort])
 
   if (tasks.length === 0) {
     return (
@@ -449,7 +568,7 @@ export default function TaskTable({
   // ── Event-Centric Grouping ──────────────────────────────────
   if (groupByEvent) {
     const groups: Record<string, Task[]> = {}
-    for (const t of tasks) {
+    for (const t of sortedTasks) {
       const key = t.event?.name ?? 'General / Non-Event Tasks'
       if (!groups[key]) groups[key] = []
       groups[key].push(t)
@@ -542,9 +661,14 @@ export default function TaskTable({
                             />
                           </th>
                         )}
-                        {['Task', 'Created', 'Assigned By', 'Assigned To', 'Deadline', 'Priority', 'Status', ''].map(h => (
-                          <th key={h} style={{ padding: '10px 12px', fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
+                        <SortableTh label="Task" sortKey="task" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Created" sortKey="created" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Assigned By" sortKey="assigned_by" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Assigned To" sortKey="assigned_to" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Deadline" sortKey="deadline" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Priority" sortKey="priority" sort={sort} onToggle={handleToggleSort} />
+                        <SortableTh label="Status" sortKey="status" sort={sort} onToggle={handleToggleSort} />
+                        <th style={{ padding: '10px 12px', fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }} />
                       </tr>
                     </thead>
                     <tbody>
@@ -591,13 +715,19 @@ export default function TaskTable({
                 />
               </th>
             )}
-            {['Event', 'Task', 'Created', 'Assigned By', 'Assigned To', 'Deadline', 'Priority', 'Status', ''].map(h => (
-              <th key={h} style={{ padding: '10px 12px', fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }}>{h}</th>
-            ))}
+            <SortableTh label="Event" sortKey="event" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Task" sortKey="task" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Created" sortKey="created" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Assigned By" sortKey="assigned_by" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Assigned To" sortKey="assigned_to" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Deadline" sortKey="deadline" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Priority" sortKey="priority" sort={sort} onToggle={handleToggleSort} />
+            <SortableTh label="Status" sortKey="status" sort={sort} onToggle={handleToggleSort} />
+            <th style={{ padding: '10px 12px', fontSize: '11px', fontWeight: 700, color: 'var(--ink4)', textTransform: 'uppercase', letterSpacing: '0.4px', whiteSpace: 'nowrap' }} />
           </tr>
         </thead>
         <tbody>
-          {tasks.map(t => (
+          {sortedTasks.map(t => (
             <TaskRow
               key={t.id}
               task={t}
