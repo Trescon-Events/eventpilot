@@ -7,6 +7,7 @@ export type Overview = {
   connections: { provider: string; status: string; property_ref: string | null; last_verified_at: string | null; last_error: string | null }[]
   health: { check_key: string; status: string; detail: string; checked_at: string }[]
   waiting: { kind: string; created_at: string }[]; approvers: number; lastChange: { action: string; actor_name: string | null; created_at: string } | null
+  seriesHome?: boolean; cookieBanner?: boolean | null   // the page of a series; the shared cookie banner (null = this website has none)
   forms?: { checked: boolean; fix: number } | null   // websites of a series only
 }
 export function useOverview(eventId: string): { ov: Overview | null; err: string } {
