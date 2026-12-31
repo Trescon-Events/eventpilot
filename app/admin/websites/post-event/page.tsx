@@ -128,7 +128,16 @@ export default function PostEventPage() {
         {!d && !err && <Card padded>Loading…</Card>}
         {d && !d.key.configured && <Card padded color="amber"><div style={{ fontWeight: 800, fontSize: 15 }}>One setup step is left</div>
           <div style={{ ...dim, margin: '4px 0 8px' }}>EventPilot needs a Cloudflare key that can only read which website version is live. It is added once and works for every website.</div>
-          {d.isAdmin ? <><ol style={{ ...dim, margin: '0 0 10px', paddingLeft: 18 }}><li>Open <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>Cloudflare API tokens</a> and choose Create Custom Token.</li><li>Permission: Account, Cloudflare Pages, Read. Account: the Trescon account.</li><li>Paste the key here.</li></ol>
+          {d.isAdmin ? <><ol style={{ ...dim, margin: '0 0 10px', paddingLeft: 18, listStyle: 'decimal' }}>
+            <li>Open <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)' }}>Cloudflare API tokens</a> and click <b>Create token</b>.</li>
+            <li>Token name: <b>EventPilot websites (read Pages)</b>.</li>
+            <li>Under Policies, click <b>Start from scratch</b> and choose <b>Start with an Account policy</b> (not Zone, not User).</li>
+            <li>Change <b>All accounts</b> to the <b>Trescon</b> account only.</li>
+            <li>Search the permissions for <b>Pages</b>. At Cloudflare Pages tick <b>Read</b> only, not Edit.</li>
+            <li>Token expiration: <b>No expiration</b>. Leave the IP address filter empty.</li>
+            <li>Click <b>Continue to summary</b>, create the token and copy it. Cloudflare shows it only once.</li>
+            <li>Paste it here and click <b>Test and save</b>.</li>
+          </ol>
             <div style={{ display: 'flex', gap: 8, maxWidth: 480 }}><Input type="password" autoComplete="off" aria-label="Cloudflare key" value={key} onChange={e => setKey(e.target.value)} /><Button variant="teal" disabled={busy || !key.trim()} onClick={() => act({ action: 'save_key', value: key })}>{busy ? 'Testing…' : 'Test and save'}</Button></div></> : <div style={dim}>Ask an administrator to add it on this page.</div>}</Card>}
         {d && sites.length === 0 && <Card padded><b>No editions here yet.</b><div style={{ ...dim, marginTop: 4 }}>Editions appear here once they are added under Set up a website.</div></Card>}
         {job && <div ref={jobBox}><StepProgress title={job.online ? 'The archive is online' : job.title} steps={job.steps} seconds={Math.max(0, Math.round(((job.ended ?? now) - job.started) / 1000))} footer={
