@@ -19,6 +19,8 @@ export type SeoOverrides = {
   featured: Record<string, FeaturedItem[]>
   /** Announcement bars and pop-ups. Marketing publishes these directly (no approver). Shown by managed-banners.js on the DFS site; dates are Dubai time. */
   banners: Banner[]
+  /** Tell Google the event's name, days and place. The values always come from the event itself (Staff Portal), so they cannot be mistyped here. Only for websites on a shared domain. */
+  event?: true
 }
 export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null, featured: {}, banners: [] }
 export const OVERRIDES_FILE = 'website-admin-overrides.json'
@@ -27,12 +29,14 @@ const PATH_RE = /^\/[A-Za-z0-9\-_./]*$/
 const isHttps = (u: unknown) => { try { return typeof u === 'string' && new URL(u).protocol === 'https:' && u.length < 300 } catch { return false } }
 const clean = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
-export function validateOverrides(input: unknown): { ok: true; value: SeoOverrides } | { ok: false; error: string } {
+/** mine = set for a website on a shared domain (its router applies the settings, see site-setup.ts): which pages are this website's own. Its pages may be written without the last "/", and it has no menu lists or announcement bars here. */
+export function validateOverrides(input: unknown, mine?: (path: string) => boolean): { ok: true; value: SeoOverrides } | { ok: false; error: string } {
   if (!input || typeof input !== 'object') return { ok: false, error: 'Settings missing.' }
   const i = input as Record<string, unknown>
   const pages: SeoOverrides['pages'] = {}
   for (const [path, v] of Object.entries((i.pages ?? {}) as Record<string, { title?: unknown; description?: unknown }>)) {
-    if (!PATH_RE.test(path) || path.includes('..') || !path.endsWith('/')) return { ok: false, error: `Bad page path: ${path.slice(0, 80)}` }
+    if (!PATH_RE.test(path) || path.includes('..') || (!mine && !path.endsWith('/'))) return { ok: false, error: `Bad page path: ${path.slice(0, 80)}` }
+    if (mine && !mine(path)) return { ok: false, error: `${path.slice(0, 80)} belongs to another website.` }
     const title = clean(v?.title, 120), description = clean(v?.description, 320)
     if (/[<>]/.test(title + description)) return { ok: false, error: `Page ${path}: "<" and ">" are not allowed in titles or descriptions.` }
     if (title || description) pages[path] = { ...(title ? { title } : {}), ...(description ? { description } : {}) }
@@ -45,6 +49,7 @@ export function validateOverrides(input: unknown): { ok: true; value: SeoOverrid
     if (!PATH_RE.test(from) || from === '/') return { ok: false, error: `Bad redirect source: ${from.slice(0, 80)}` }
     if (!(PATH_RE.test(to) || isHttps(to))) return { ok: false, error: `Bad redirect target: ${to.slice(0, 80)}` }
     if (code !== 301 && code !== 302) return { ok: false, error: 'Redirect code must be 301 or 302.' }
+    if (mine && !mine(from)) return { ok: false, error: `${from} belongs to another website, so it cannot be redirected here.` }
     if (from === to) return { ok: false, error: `Redirect ${from} points to itself.` }
     if (froms.has(from)) return { ok: false, error: `Two redirects from ${from}.` }
     froms.add(from); redirects.push({ from, to, code })
@@ -61,6 +66,7 @@ export function validateOverrides(input: unknown): { ok: true; value: SeoOverrid
     if (sameAs.some(u => !isHttps(u)) || sameAs.length > 15) return { ok: false, error: 'Social profile links must be https:// addresses (max 15).' }
     organization = { name, url: String(o.url), ...(o.logo ? { logo: String(o.logo) } : {}), ...(sameAs.length ? { sameAs } : {}) }
   }
+  if (mine) return { ok: true, value: { pages, redirects, organization, featured: {}, banners: [], ...(i.event === true ? { event: true as const } : {}) } }
   const featured: SeoOverrides['featured'] = {}
   for (const [slot, list] of Object.entries((i.featured ?? {}) as Record<string, unknown>)) {
     if (!SLOT_IDS.has(slot)) return { ok: false, error: `Unknown link list: ${slot.slice(0, 60)}` }
@@ -118,7 +124,7 @@ export function validateOverrides(input: unknown): { ok: true; value: SeoOverrid
   return { ok: true, value: { pages, redirects, organization, featured, banners } }
 }
 
-/* Marketing may publish text-only changes directly; redirects, structured data and the menu/footer link lists (which can break links, navigation or search listings) need an approver. */
+/* Marketing may publish text-only changes directly; redirects, structured data, event details and the menu/footer link lists (which can break links, navigation or search listings) need an approver. */
 export function needsApproval(before: SeoOverrides, after: SeoOverrides): boolean {
-  return JSON.stringify(before.redirects) !== JSON.stringify(after.redirects) || JSON.stringify(before.organization) !== JSON.stringify(after.organization) || JSON.stringify(before.featured ?? {}) !== JSON.stringify(after.featured ?? {})
+  return JSON.stringify(before.redirects) !== JSON.stringify(after.redirects) || JSON.stringify(before.organization) !== JSON.stringify(after.organization) || JSON.stringify(before.featured ?? {}) !== JSON.stringify(after.featured ?? {}) || !!before.event !== !!after.event
 }

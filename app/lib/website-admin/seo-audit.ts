@@ -5,7 +5,8 @@ import { loadAccepted } from './content-scan'
 import { githubAppConfigured, readRepoFile } from './github-app'
 import { daysAgo, gscConnection, gscQuery, iso, shapeRows } from './gsc'
 import { profileForUrl } from './profiles'
-import { gscSiteFilter, homeUrl, inScope, relPath, type SiteScope } from './scope'
+import { gscSiteFilter, homeUrl, inScope, ownPage, relPath, type SiteScope } from './scope'
+import { sharedPages, SEO_KIND } from './site-setup-store'
 import { siteByAnchor, siteScope } from './sites'
 import { parsePage, parseRedirects } from './seo-audit-parse'
 import { SEARCH_BOTS, applyAccepted, compareRuns, internal, opportunities, runChecks, slash, tally, type AuditInput, type AuditPage, type Check, type Edition, type Opportunity, type Probe, type Tally } from './seo-audit-checks'
@@ -65,7 +66,15 @@ async function editionOf(eventId: string): Promise<Edition> {
   return { name: e.name ?? '', year: d.start ? Number(d.start.slice(0, 4)) : named ? Number(named) : null, start: d.start, end: d.end, publicDates: e.public_dates_display ?? null, ended: eventEnded(d.end, new Date(), e.timezone) }
 }
 
-async function collect(scope: SiteScope, siteId: string, edition: Edition): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
+/** A website on a shared domain keeps its redirects in EventPilot itself; null for any other website. */
+async function sharedRedirects(anchorId: string, home: string): Promise<string[] | null> {
+  if (!(await sharedPages(home))) return null
+  const { data, error } = await supabaseAdmin.from('website_versions').select('snapshot').eq('event_id', anchorId).eq('kind', SEO_KIND).eq('status', 'published').order('published_at', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw new Error('settings not readable')
+  return ((data?.snapshot as { redirects?: { from: string }[] } | undefined)?.redirects ?? []).map(r => r.from)
+}
+
+async function collect(scope: SiteScope, siteId: string, anchorId: string, edition: Edition): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
   const { origin, host, base } = scope, home = homeUrl(scope), past = (path: string) => isArchivePath(relPath(base, path)), visit = client(host, Date.now() + BUDGET_MS)
   const probe = async (path: string): Promise<Probe> => { const r = await visit(origin + path); return { path, status: r.status, finalPath: r.external ? r.url : new URL(r.url).pathname, external: r.external } }
 
@@ -82,7 +91,7 @@ async function collect(scope: SiteScope, siteId: string, edition: Edition): Prom
 
   // Pages linked from those pages but not listed: opened once (one step, not a full crawl). Files (PDF, images) are only checked for being there.
   const known = new Set(pages.map(p => slash(p.path))), extra = new Set<string>(), elsewhere = new Set<string>()
-  for (const p of pages) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && !known.has(slash(u.pathname)) && !u.pathname.startsWith('/cdn-cgi/')) (inScope(scope, u.pathname) ? extra : elsewhere).add(u.pathname) }
+  for (const p of pages) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && !known.has(slash(u.pathname)) && !u.pathname.startsWith('/cdn-cgi/')) (ownPage(scope, u.pathname) ? extra : elsewhere).add(u.pathname) }
   const bySlash = [...new Map([...extra].map(p => [slash(p), p])).values()]
   const archive = bySlash.filter(past).sort((a, b) => a.length - b.length).slice(0, MAX_ARCHIVE)
   const more = [...bySlash.filter(p => !past(p)).slice(0, MAX_EXTRA), ...archive]
@@ -100,15 +109,17 @@ async function collect(scope: SiteScope, siteId: string, edition: Edition): Prom
   // The site's redirect list lives in its own repository.
   const profile = profileForUrl(home)
   let redirects: AuditInput['redirects'] = null, redirectsWhy = 'EventPilot is not connected to this website\'s code, so its redirect list could not be read.'
-  if (profile?.repo && githubAppConfigured()) {
-    try {
-      const file = await readRepoFile(profile.repo, 'public/_redirects')
-      const from = [...new Set(parseRedirects(file?.text ?? '').filter(r => r.code >= 300 && r.code < 400 && !/[*:]/.test(r.from) && r.from !== '/').map(r => r.from))].slice(0, 200)
-      const have = new Set(from), other = from.filter(p => !/\.[a-z0-9]{2,5}$/i.test(p)).map(p => (p.endsWith('/') ? p.slice(0, -1) : p + '/')).filter(p => !have.has(p))
-      const [sources, toggled] = [await each(from, 12, probe), await each(other, 12, probe)]
-      redirects = { sources, toggled }
-    } catch (e) { redirectsWhy = `The site's redirect list could not be read (${e instanceof Error ? e.message : 'error'}).` }
+  const check = async (all: string[]) => {
+    const from = [...new Set(all)].slice(0, 200)
+    const have = new Set(from), other = from.filter(p => !/\.[a-z0-9]{2,5}$/i.test(p)).map(p => (p.endsWith('/') ? p.slice(0, -1) : p + '/')).filter(p => !have.has(p))
+    const [sources, toggled] = [await each(from, 12, probe), await each(other, 12, probe)]
+    redirects = { sources, toggled }
   }
+  try {
+    const kept = await sharedRedirects(anchorId, home)
+    if (kept) await check(kept)
+    else if (profile?.repo && githubAppConfigured()) await check(parseRedirects((await readRepoFile(profile.repo, 'public/_redirects'))?.text ?? '').filter(r => r.code >= 300 && r.code < 400 && !/[*:]/.test(r.from) && r.from !== '/').map(r => r.from))
+  } catch (e) { redirectsWhy = `The site's redirect list could not be read (${e instanceof Error ? e.message : 'error'}).` }
 
   const [bots, variants] = await Promise.all([
     each(SEARCH_BOTS, 6, async agent => ({ agent, status: (await visit(home, { agent: `Mozilla/5.0 (compatible; ${agent}/1.0)` })).status })),
@@ -156,8 +167,10 @@ export async function runAudit(anchorId: string): Promise<AuditReport | { error:
     const [site, { data: row }, old] = await Promise.all([siteByAnchor(anchorId), supabaseAdmin.from('event_sites').select('id, live_url').eq('event_id', anchorId).maybeSingle(), load(anchorId)])
     const scope = await siteScope(row?.live_url as string | undefined)
     if (!scope) return { error: 'No live address is registered for this website.' }
-    const t0 = Date.now(), edition = await editionOf(site?.currentEventId ?? anchorId)
-    const got = await collect(scope, row!.id as string, edition)
+    const t0 = Date.now(), series = !!profileForUrl(homeUrl(scope))?.seriesHome
+    // The page of a series is not about one event, so it is not measured against the event it happens to be registered under.
+    const edition: Edition = series ? { name: profileForUrl(homeUrl(scope))!.name, year: null, start: null, end: null, publicDates: null, ended: false, series: true } : await editionOf(site?.currentEventId ?? anchorId)
+    const got = await collect(scope, row!.id as string, anchorId, edition)
     if ('error' in got) return got
     const checks = runChecks(got.input), at = new Date().toISOString()
     const stored: Stored = { at, seconds: Math.round((Date.now() - t0) / 1000), pages: got.input.pages.filter(p => p.facts).length, edition: edition.name, checks, previous: old?.checks ?? null, opportunities: got.opportunities, opportunitiesWhy: got.opportunitiesWhy,

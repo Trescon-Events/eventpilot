@@ -7,6 +7,8 @@ import { recordVersion, markPublished, listVersions, restoreSnapshot } from '@/a
 import { EMPTY_OVERRIDES, OVERRIDES_FILE, needsApproval, validateOverrides, type SeoOverrides } from '@/app/lib/website-admin/seo-overrides'
 import { githubAppConfigured, commitRepoFile } from '@/app/lib/website-admin/github-app'
 import { siteProfile } from '@/app/lib/website-admin/profiles'
+import { siteByAnchor } from '@/app/lib/website-admin/sites'
+import { eventFactsFor, sharedPages, SEO_KIND } from '@/app/lib/website-admin/site-setup-store'
 import { checkLinks } from '@/app/lib/website-admin/featured-check'
 
 /* SEO editor: titles/descriptions, redirects, Organization data.
@@ -14,9 +16,11 @@ import { checkLinks } from '@/app/lib/website-admin/featured-check'
    POST {event_id, action:'submit', settings, note}   -> validates; text-only changes by an editor publish straight away, anything else becomes a pending change for an approver.
    POST {event_id, action:'publish', version_id}      -> approver/admin publishes a pending version (also used for a restored version).
    POST {event_id, action:'reject' | 'restore', version_id}
-   Publishing = audit entry FIRST (strict), then commit website-admin-overrides.json to that website's own repo main as the GitHub app; a GitHub Action applies it to the site. */
+   Publishing = audit entry FIRST (strict), then commit website-admin-overrides.json to that website's own repo main as the GitHub app; a GitHub Action applies it to the site.
+   A website on a shared domain (worldaishow.com) needs no repo: its router reads the published version from /api/public/site-setup every few minutes and puts it into the pages. */
 
-const KIND = 'seo'
+const KIND = SEO_KIND
+const UNREAD = 'The list of websites could not be read, so nothing was changed. Try again in a minute.'
 const asOverrides = (x: unknown): SeoOverrides => (x && typeof x === 'object' ? { ...EMPTY_OVERRIDES, ...(x as object) } as SeoOverrides : EMPTY_OVERRIDES)
 
 async function live(eventId: string): Promise<{ id: string | null; settings: SeoOverrides }> {
@@ -29,15 +33,19 @@ export async function GET(req: NextRequest) {
   if (!/^[0-9a-f-]{36}$/i.test(eventId)) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
   const role = await websiteRole(getSession(req), eventId)
   if (!role) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
-  const [l, versions] = await Promise.all([live(eventId), listVersions(eventId, KIND, 20)])
+  const shared = !!(await sharedPages((await siteByAnchor(eventId))?.siteUrl))
+  const [l, versions, profile, event] = await Promise.all([live(eventId), listVersions(eventId, KIND, 20), siteProfile(eventId), shared ? eventFactsFor(eventId) : null])
   const pending = versions.find(v => v.status === 'pending') ?? null
-  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: githubAppConfigured() && !!(await siteProfile(eventId))?.repo, live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
+  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: shared || (githubAppConfigured() && !!profile?.repo), shared: shared ? { event, seriesHome: !!profile?.seriesHome } : null, live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
     versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, published_at: v.published_at, restored_from: v.restored_from })) })
 }
 
 async function publishVersion(req: NextRequest, eventId: string, versionId: string, approverId: string | null, via: string) {
   const { data: v } = await supabaseAdmin.from('website_versions').select('id, snapshot, status, kind').eq('id', versionId).eq('event_id', eventId).eq('kind', KIND).maybeSingle()
   if (!v || v.status !== 'pending') return NextResponse.json({ error: 'That change is no longer pending.' }, { status: 409 })
+  const mine = await sharedPages((await siteByAnchor(eventId))?.siteUrl)
+  if (mine === 'unknown') return NextResponse.json({ error: UNREAD }, { status: 503 })
+  if (mine) return publishShared(req, eventId, versionId, v.snapshot, mine, approverId, via)
   if (!githubAppConfigured()) return NextResponse.json({ error: 'Publishing to the website is not switched on yet (GitHub connection not set on the server). The change stays pending.' }, { status: 503 })
   const site = await siteProfile(eventId)
   if (!site?.repo) return NextResponse.json({ error: 'Publishing is not set up for this website. The change stays pending.' }, { status: 503 })
@@ -57,6 +65,17 @@ async function publishVersion(req: NextRequest, eventId: string, versionId: stri
   }
 }
 
+/** A website on a shared domain: marking the version as published IS the publishing. */
+async function publishShared(req: NextRequest, eventId: string, versionId: string, snapshot: unknown, mine: (p: string) => boolean, approverId: string | null, via: string) {
+  const checked = validateOverrides(snapshot, mine)
+  if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
+  const before = (await live(eventId)).settings
+  if (!(await logWebsiteAudit(req, { eventId, action: 'seo_publish_started', targetType: 'website_version', targetId: versionId, before, after: checked.value, note: via }))) return NextResponse.json({ error: 'Could not record the audit entry, so nothing was published.' }, { status: 500 })
+  if (!(await markPublished(versionId, approverId))) return NextResponse.json({ error: 'Publishing failed. The change stays pending; try again.' }, { status: 502 })
+  await logWebsiteAudit(req, { eventId, action: 'seo_published', targetType: 'website_version', targetId: versionId, note: 'shared domain' })
+  return NextResponse.json({ ok: true, message: 'Published. The website shows it within about 10 minutes.' })
+}
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null) as { event_id?: string; action?: string; settings?: unknown; note?: string; version_id?: string } | null
   const eventId = body?.event_id ?? ''
@@ -67,7 +86,9 @@ export async function POST(req: NextRequest) {
   const sid = session?.sid ?? null
 
   if (body?.action === 'submit') {
-    const checked = validateOverrides(body.settings)
+    const mine = await sharedPages((await siteByAnchor(eventId))?.siteUrl)
+    if (mine === 'unknown') return NextResponse.json({ error: UNREAD }, { status: 503 })
+    const checked = validateOverrides(body.settings, mine ?? undefined)
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
     const before = (await live(eventId)).settings
     if (JSON.stringify(before) === JSON.stringify(checked.value)) return NextResponse.json({ error: 'Nothing has changed.' }, { status: 400 })
@@ -90,7 +111,7 @@ export async function POST(req: NextRequest) {
     if (!ver) return NextResponse.json({ error: 'Could not save the change.' }, { status: 500 })
     await logWebsiteAudit(req, { eventId, action: 'seo_submitted', targetType: 'website_version', targetId: ver.id, before, after: checked.value, note: direct ? 'text only' : 'needs approval' })
     if (direct) return publishVersion(req, eventId, ver.id, sid, 'text-only change by an editor')
-    return NextResponse.json({ ok: true, pending: true, message: 'Saved. Redirects, Organization data and menu/footer links need an approver before they go live.' })
+    return NextResponse.json({ ok: true, pending: true, message: 'Saved. Redirects, Organization data, event details and menu/footer links need an approver before they go live.' })
   }
 
   if (!body?.version_id) return NextResponse.json({ error: 'version_id required' }, { status: 400 })

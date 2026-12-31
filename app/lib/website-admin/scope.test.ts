@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ga4SiteFilter, gscSiteFilter, homeUrl, inScope, relPath, scopeOf, siteKey } from './scope'
+import { ga4SiteFilter, gscSiteFilter, homeUrl, inScope, relPath, scopeOf, siteKey, ownPage } from './scope'
 import { profileForUrl } from './profiles-list'
 import { buildUtm } from './utm'
 
@@ -55,3 +55,9 @@ test('campaign links stay inside the edition', () => {
   assert.equal(link('/speakers/', 'https://dubaifintechsummit.com'), 'https://dubaifintechsummit.com/speakers/')
 })
 test('no address, no scope', () => { assert.equal(scopeOf(null), null); assert.equal(scopeOf('mailto:a@b.c'), null) })
+test('the page of a series does not take an unregistered edition for its own', () => {
+  const s = scopeOf('https://worldaishow.com', ['https://worldaishow.com/philippines/'])!
+  for (const p of ['/', '/blogs/', '/blogs/a']) assert.ok(ownPage(s, p))
+  for (const p of ['/malaysia/', '/mumbai/enterprise/', '/philippines/']) assert.ok(!ownPage(s, p))
+  assert.ok(ownPage(scopeOf('https://dubaifintechsummit.com')!, '/speakers/')); assert.ok(ownPage(scopeOf('https://worldaishow.com/philippines/')!, '/philippines/speakers/'))
+})

@@ -28,6 +28,13 @@ export function inScope(s: Pick<SiteScope, 'base' | 'without'>, pathname: string
   const p = ended(pathname)
   return p.startsWith(s.base) && !s.without.some(w => p.startsWith(w))
 }
+/** The page of a series shares its domain with all its editions, registered here or not. Its own pages are the home page and these folders. Keep in step with ROOT_ALSO in the router (repo worldaishow-router). */
+const SERIES_FOLDERS: Record<string, string[]> = { 'worldaishow.com': ['/blogs/'] }
+/** Like inScope, but the page of a series never takes an edition that nobody has registered yet for its own. For reading and judging pages; figures from Google use the filters below. */
+export function ownPage(s: SiteScope, pathname: string): boolean {
+  const mine = s.base === '/' && Object.prototype.hasOwnProperty.call(SERIES_FOLDERS, s.host) ? SERIES_FOLDERS[s.host] : null
+  return inScope(s, pathname) && (!mine || pathname === '/' || mine.some(f => ended(pathname).startsWith(f)))
+}
 /** A path as seen from the website's own home page: '/philippines/speakers/' -> '/speakers/'. Paths outside the folder are left as they are. */
 export const relPath = (base: string, pathname: string) => (ended(pathname).startsWith(base) ? '/' + pathname.slice(base.length) : pathname)
 

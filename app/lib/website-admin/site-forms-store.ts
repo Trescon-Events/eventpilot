@@ -4,7 +4,7 @@ import { getUrl, sitemapUrls } from './crawl'
 import { datesIn, parsePage } from './seo-audit-parse'
 import { SERIES } from './profiles-list'
 import { siteProfile } from './profiles'
-import { homeUrl, inScope } from './scope'
+import { homeUrl, ownPage } from './scope'
 import { liveDetails } from './site-details-store'
 import { checkForm, formIdsIn, isMagure, kindOf, readDef, scriptsIn, suggestForms, type Finding, type FormListing, type Kind } from './site-forms'
 import { siteByAnchor, siteScope } from './sites'
@@ -64,10 +64,10 @@ export async function runForms(eventId: string): Promise<FormsReport | { error: 
   const pages = new Map<string, string>([[scope.base, first.body]]); let next = [first.body], extra = (await sitemapUrls(scope)).map(u => new URL(u).pathname)
   for (let step = 0; step < 3 && pages.size < MAX_PAGES; step++) {
     const found = next.flatMap(h => parsePage(h, null).links).map(h => { try { const u = new URL(h, home); return u.hostname.replace(/^www\./, '') === scope.host ? u.pathname : '' } catch { return '' } })
-    const todo = [...new Set([...extra, ...found].filter(p => p && !/\.[a-z0-9]{2,5}$/i.test(p)).map(slash))].filter(p => inScope(scope, p) && !pages.has(p)).slice(0, MAX_PAGES - pages.size)
+    const todo = [...new Set([...extra, ...found].filter(p => p && !/\.[a-z0-9]{2,5}$/i.test(p)).map(slash))].filter(p => ownPage(scope, p) && !pages.has(p)).slice(0, MAX_PAGES - pages.size)
     extra = []; if (!todo.length) break
     const got = await each(todo, 8, p => text(scope.origin + p)); next = []
-    got.forEach((g, i) => { if (g && inScope(scope, new URL(g.url).pathname)) { pages.set(todo[i], g.body); next.push(g.body) } })
+    got.forEach((g, i) => { if (g && ownPage(scope, new URL(g.url).pathname)) { pages.set(todo[i], g.body); next.push(g.body) } })
   }
   // Scripts: many websites keep their forms in a script. Two steps, because a script can load others.
   const usedBy = new Map<string, Set<string>>(), scripts = new Map<string, string>()
