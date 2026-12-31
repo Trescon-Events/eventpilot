@@ -143,7 +143,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
           <input style={inp} placeholder="Name, e.g. Dubai FinTech Summit" value={org.name} onChange={e => setOrg({ name: e.target.value })} />
           <input style={inp} placeholder="Website, e.g. https://dubaifintechsummit.com/" value={org.url} onChange={e => setOrg({ url: e.target.value })} />
           <input style={inp} placeholder="Logo image address (https://…)" value={org.logo ?? ''} onChange={e => setOrg({ logo: e.target.value })} />
-          <textarea style={{ ...inp, minHeight: '54px' }} placeholder="Social profile links, one per line (https://…)" value={(org.sameAs ?? []).join('\n')} onChange={e => setOrg({ sameAs: e.target.value.split('\n').map(x => x.trim()).filter(Boolean) })} />
+          <textarea style={{ ...inp, minHeight: '54px' }} placeholder="Social profile links, one per line (https://…)" value={(org.sameAs ?? []).join('\n')} onChange={e => setOrg({ sameAs: e.target.value.split('\n') })} />
           {draft.organization && <div><Button variant="ghost" onClick={() => setDraft(d => ({ ...d, organization: null }))}>Remove Organization data</Button></div>}
         </div>
       </Card>
@@ -152,7 +152,7 @@ export default function SeoEditor({ eventId }: { eventId: string }) {
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <input style={{ ...inp, flex: 1, minWidth: '220px' }} placeholder="What did you change? (optional note)" value={note} onChange={e => setNote(e.target.value)} />
           <Button variant="teal" disabled={busy || !dirty} onClick={() => {
-            const clean: Settings = { ...draft, pages: Object.fromEntries(Object.entries(draft.pages).filter(([, v]) => v.title || v.description)), organization: draft.organization && (draft.organization.name || draft.organization.url) ? draft.organization : null }
+            const clean: Settings = { ...draft, pages: Object.fromEntries(Object.entries(draft.pages).filter(([, v]) => v.title || v.description)), organization: draft.organization && (draft.organization.name || draft.organization.url) ? { ...draft.organization, sameAs: (draft.organization.sameAs ?? []).map(x => x.trim()).filter(Boolean) } : null }
             post({ action: 'submit', settings: clean, note })
           }}>{busy ? 'Saving…' : 'Save changes'}</Button>
           {dirty && <Button variant="ghost" onClick={() => setDraft({ ...EMPTY, ...JSON.parse(JSON.stringify(st.live)) })}>Discard edits</Button>}

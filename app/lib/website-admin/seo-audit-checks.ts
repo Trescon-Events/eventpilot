@@ -123,7 +123,8 @@ export function runChecks(i: AuditInput): Check[] {
   // ---- This edition ----
   const G3 = 'This edition of the event'
   const mYear: Meta = { key: 'old_year', group: G3, label: 'Titles, descriptions and headings are for this edition', severity: 'high', fix: 'Update the text under Page titles & descriptions below; the web team changes headings on the page.' }
-  if (!ed.year) set(mYear, 'unknown', 'EventPilot does not know the year of this edition: set the event days on the event.')
+  if (ed.series) set(mYear, 'na', 'This is the page of the series, not of one edition.')
+  else if (!ed.year) set(mYear, 'unknown', 'EventPilot does not know the year of this edition: set the event days on the event.')
   else {
     const year = ed.year
     const before = (s: string) => { const y = [...s.matchAll(/(?<!\d)(20\d\d)(?!\d)/g)].map(m => Number(m[1])).filter(y => y >= year - 5); return y.length && y.every(v => v < year) ? Math.max(...y) : null }
