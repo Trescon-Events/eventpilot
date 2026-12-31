@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { scopeOf } from '@/app/lib/website-admin/scope'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
@@ -38,13 +39,15 @@ export async function ownerOf(section: SectionKey, which: 'owner' | 'backup' = '
 
 async function registeredDomains(): Promise<{ domains: Set<string>; byDomain: Map<string, string> }> {
   const { data } = await supabaseAdmin.from('event_sites').select('event_id, live_url, registrable_domain')
-  const domains = new Set<string>(); const byDomain = new Map<string, string>()
+  const domains = new Set<string>(); const byDomain = new Map<string, string>(), onDomain = new Map<string, { id: string; root: boolean }[]>()
   const { data: managed } = await supabaseAdmin.from('signal_managed_domains').select('domain')
   for (const m of managed ?? []) domains.add((m.domain as string).toLowerCase())
   for (const r of data ?? []) {
     const ds = [r.registrable_domain as string | null, /^https?:\/\/(?:www\.)?([^/]+)/i.exec(r.live_url ?? '')?.[1] ?? null].filter(Boolean).map(d => d!.toLowerCase())
-    for (const d of ds) { domains.add(d); if (r.event_id) byDomain.set(d, r.event_id as string) }
+    for (const d of ds) { domains.add(d); if (r.event_id) onDomain.set(d, [...(onDomain.get(d) ?? []), { id: r.event_id as string, root: scopeOf(r.live_url as string | null)?.base === '/' }]) }
   }
+  // Several editions can share one domain (worldaishow.com/philippines/ ...). An email names only the domain, so it is linked to the website at the root, or to no event when there is none.
+  for (const [d, all] of onDomain) { const ids = new Set(all.map(x => x.id)), hit = ids.size === 1 ? all[0] : all.find(x => x.root); if (hit) byDomain.set(d, hit.id) }
   return { domains, byDomain }
 }
 

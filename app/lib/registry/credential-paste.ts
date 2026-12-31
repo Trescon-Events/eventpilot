@@ -25,6 +25,7 @@ export const PASTE_OVERRIDES: Record<string, PasteTarget[]> = {
   'youtube-oauth': [{ label: 'Global Integrations (YouTube)', url: INTEGRATIONS }],
   'hubspot-social': [{ label: 'Global Integrations (HubSpot)', url: INTEGRATIONS }],
   'hubspot-dfs-summary': [{ label: 'Website Admin > the DFS site > Daily summary', url: '/admin/websites' }],
+  'websites-cloudflare-pages': [{ label: 'Websites > Post-event', url: '/admin/websites/post-event' }],
   'google-ads-reporting': [{ label: 'Website Admin > Ads & campaigns', url: '/admin/websites' }],
   'dfs-summary-ms-secret': [{ label: 'Cloudflare (DIFC account) > Workers > dfs-daily-summary > Settings > Variables and secrets (MS_CLIENT_SECRET)', url: 'https://dash.cloudflare.com/?to=/:account/workers/services/view/dfs-daily-summary/production/settings' }],
   'dfs-summary-cf-token': [{ label: 'Wherever the token is used (Wrangler login / CI). Renewing = roll the token in Cloudflare', url: 'https://dash.cloudflare.com/profile/api-tokens' }],

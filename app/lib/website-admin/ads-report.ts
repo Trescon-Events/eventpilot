@@ -3,7 +3,7 @@ import { STANDARD_MEDIUMS, GA_DEFAULT_MEDIUMS } from './utm'
 
 /* Campaign reporting for a site, READ-ONLY, from Google Analytics 4 (no Google Ads developer token needed): the Google Ads accounts are linked to the GA4 property, so GA4 reports their cost,
    clicks and impressions by campaign. That account can also run other events' campaigns (the DFS property's account runs FIFF and FTF too), so paid rows are filtered by campaign-name prefixes
-   the team sets. Cost metrics cannot be combined with a hostname filter in GA4, which is why the filter is by campaign name. Site traffic by source/medium/campaign IS filtered to the site's hostname.
+   the team sets. Cost metrics cannot be combined with a hostname filter in GA4, which is why the filter is by campaign name. Site traffic by source/medium/campaign IS filtered to the site's own pages.
    What this cannot show (needs the Google Ads API): budgets, keywords, search terms, conversion actions, and anything that changes the account. */
 
 export type PaidRow = { campaign: string; cost: number; clicks: number; impressions: number; sessions: number; keyEvents: number; ctr: number; cpc: number; costPerKeyEvent: number | null }
@@ -34,14 +34,14 @@ function tagIssues(rows: TrafficRow[]): TagIssue[] {
 export async function adsReport(eventId: string, days: number, prefixes: string[]): Promise<AdsReport | { error: string }> {
   const ctx = await ga4Context(eventId)
   if ('error' in ctx) return ctx
-  const { token, property, host, hostFilter } = ctx
+  const { token, property, label: host, siteFilter } = ctx
   const range = [{ startDate: `${days}daysAgo`, endDate: 'yesterday' }]
   const start = date(new Date(Date.now() - days * 86400000)), end = date(new Date(Date.now() - 86400000))
   try {
     const [cost, traffic, leads, prop] = await Promise.all([
       report(token, property, { dateRanges: range, dimensions: [{ name: 'sessionGoogleAdsCampaignName' }], metrics: [{ name: 'advertiserAdCost' }, { name: 'advertiserAdClicks' }, { name: 'advertiserAdImpressions' }, { name: 'sessions' }, { name: 'keyEvents' }], orderBys: [{ metric: { metricName: 'advertiserAdCost' }, desc: true }], limit: 150 }),
-      report(token, property, { dateRanges: range, dimensions: [{ name: 'sessionSource' }, { name: 'sessionMedium' }, { name: 'sessionCampaignName' }], metrics: [{ name: 'sessions' }, { name: 'keyEvents' }], dimensionFilter: hostFilter, orderBys: [{ metric: { metricName: 'sessions' }, desc: true }], limit: 80 }),
-      report(token, property, { dateRanges: range, dimensions: [{ name: 'sessionSource' }, { name: 'sessionMedium' }, { name: 'sessionCampaignName' }], metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [hostFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } }, limit: 200 }),
+      report(token, property, { dateRanges: range, dimensions: [{ name: 'sessionSource' }, { name: 'sessionMedium' }, { name: 'sessionCampaignName' }], metrics: [{ name: 'sessions' }, { name: 'keyEvents' }], dimensionFilter: siteFilter, orderBys: [{ metric: { metricName: 'sessions' }, desc: true }], limit: 80 }),
+      report(token, property, { dateRanges: range, dimensions: [{ name: 'sessionSource' }, { name: 'sessionMedium' }, { name: 'sessionCampaignName' }], metrics: [{ name: 'eventCount' }], dimensionFilter: { andGroup: { expressions: [siteFilter, { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'generate_lead' } } }] } }, limit: 200 }),
       fetch(`https://analyticsadmin.googleapis.com/v1beta/properties/${property}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() as Promise<{ currencyCode?: string }> : {}).catch(() => ({} as { currencyCode?: string })),
     ])
     const want = prefixes.map(p => p.trim().toLowerCase()).filter(Boolean)

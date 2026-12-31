@@ -5,12 +5,14 @@ import { loadAccepted } from './content-scan'
 import { githubAppConfigured, readRepoFile } from './github-app'
 import { daysAgo, gscConnection, gscQuery, iso, shapeRows } from './gsc'
 import { profileForUrl } from './profiles'
-import { siteByAnchor } from './sites'
+import { gscSiteFilter, homeUrl, inScope, relPath, type SiteScope } from './scope'
+import { siteByAnchor, siteScope } from './sites'
 import { parsePage, parseRedirects } from './seo-audit-parse'
 import { SEARCH_BOTS, applyAccepted, compareRuns, internal, opportunities, runChecks, slash, tally, type AuditInput, type AuditPage, type Check, type Edition, type Opportunity, type Probe, type Tally } from './seo-audit-checks'
 
 /* The event-site audit, network part: collects the facts (sitemap pages, linked pages, robots.txt, redirects from the site's repo, Search Console) and keeps the last result and a short history in
    website_content_state under the reserved path '__seo_audit__'. Read-only towards the website. It only ever requests the registered hostname; a redirect to another site is noted, not followed.
+   A website that is one folder of a domain (scope.ts) is judged on the pages in that folder; links to the rest of the domain are only tested for being there.
    The proxy in front of the app gives up at 100 seconds, so everything stops at BUDGET_MS; whatever was not reached is reported as "could not be checked". */
 
 const PATH = '__seo_audit__'
@@ -63,42 +65,42 @@ async function editionOf(eventId: string): Promise<Edition> {
   return { name: e.name ?? '', year: d.start ? Number(d.start.slice(0, 4)) : named ? Number(named) : null, start: d.start, end: d.end, publicDates: e.public_dates_display ?? null, ended: eventEnded(d.end, new Date(), e.timezone) }
 }
 
-async function collect(origin: string, siteId: string, edition: Edition): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
-  const host = bare(new URL(origin).hostname), visit = client(host, Date.now() + BUDGET_MS)
+async function collect(scope: SiteScope, siteId: string, edition: Edition): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
+  const { origin, host, base } = scope, home = homeUrl(scope), past = (path: string) => isArchivePath(relPath(base, path)), visit = client(host, Date.now() + BUDGET_MS)
   const probe = async (path: string): Promise<Probe> => { const r = await visit(origin + path); return { path, status: r.status, finalPath: r.external ? r.url : new URL(r.url).pathname, external: r.external } }
 
-  const [homeNow, mapNow, robots, missing] = await Promise.all([visit(origin + '/'), visit(origin + '/sitemap.xml'), visit(origin + '/robots.txt', { body: true }), visit(`${origin}/eventpilot-check-${Date.now().toString(36)}/`)])
+  const [homeNow, mapNow, robots, missing] = await Promise.all([visit(home), visit(home + 'sitemap.xml'), visit(origin + '/robots.txt', { body: true }), visit(`${home}eventpilot-check-${Date.now().toString(36)}/`)])
   if (homeNow.status !== 200) return { error: `The website's home page did not open (${homeNow.status || 'no answer'}), so nothing was checked. Try again in a few minutes.` }
   if (mapNow.status !== 200 && mapNow.status !== 404 && mapNow.status !== 410) return { error: `The sitemap could not be read (${mapNow.status || 'no answer'}), so nothing was checked. Try again in a few minutes.` }
-  const listed = [...new Set((mapNow.status === 200 ? await sitemapUrls(origin, host) : []).map(u => new URL(u).pathname))]
+  const listed = [...new Set((mapNow.status === 200 || base !== '/' ? await sitemapUrls(scope) : []).map(u => new URL(u).pathname))]
 
   const read = async (path: string, inSitemap: boolean): Promise<AuditPage> => {
     const r = await visit(origin + path, { body: true }); const at = r.external ? r.url : new URL(r.url).pathname
     return { path, status: r.status, movedTo: r.external || at !== path ? at : null, inSitemap, facts: r.status === 200 && !r.external && r.body ? parsePage(r.body, r.xRobots) : null }
   }
-  const pages = await each(listed.includes('/') ? listed : ['/', ...listed], 12, p => read(p, listed.includes(p)))
+  const pages = await each(listed.includes(base) ? listed : [base, ...listed], 12, p => read(p, listed.includes(p)))
 
   // Pages linked from those pages but not listed: opened once (one step, not a full crawl). Files (PDF, images) are only checked for being there.
-  const known = new Set(pages.map(p => slash(p.path))), extra = new Set<string>()
-  for (const p of pages) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && !known.has(slash(u.pathname)) && !u.pathname.startsWith('/cdn-cgi/')) extra.add(u.pathname) }
+  const known = new Set(pages.map(p => slash(p.path))), extra = new Set<string>(), elsewhere = new Set<string>()
+  for (const p of pages) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && !known.has(slash(u.pathname)) && !u.pathname.startsWith('/cdn-cgi/')) (inScope(scope, u.pathname) ? extra : elsewhere).add(u.pathname) }
   const bySlash = [...new Map([...extra].map(p => [slash(p), p])).values()]
-  const archive = bySlash.filter(isArchivePath).sort((a, b) => a.length - b.length).slice(0, MAX_ARCHIVE)
-  const more = [...bySlash.filter(p => !isArchivePath(p)).slice(0, MAX_EXTRA), ...archive]
-  const linkProbes: Probe[] = []
+  const archive = bySlash.filter(past).sort((a, b) => a.length - b.length).slice(0, MAX_ARCHIVE)
+  const more = [...bySlash.filter(p => !past(p)).slice(0, MAX_EXTRA), ...archive]
+  const linkProbes: Probe[] = await each([...elsewhere].slice(0, MAX_EXTRA), 12, probe)
   const keep = (p: AuditPage) => {
     if (p.facts && (!p.movedTo || slash(p.path) === p.movedTo)) { const path = p.movedTo ?? p.path; if (!known.has(slash(path))) { known.add(slash(path)); pages.push({ ...p, path, movedTo: null }) } }
     else linkProbes.push({ path: p.path, status: p.status, finalPath: p.movedTo, external: !!p.movedTo?.startsWith('http') })
   }
   ;(await each(more, 12, x => read(x, false))).forEach(keep)
   // An archived edition is usually linked by its front page only, so its other pages are one step further away.
-  const seen = pages.filter(p => isArchivePath(p.path)), deeper = new Set<string>()
-  for (const p of seen) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && isArchivePath(u.pathname) && !known.has(slash(u.pathname))) deeper.add(slash(u.pathname)) }
+  const seen = pages.filter(p => past(p.path)), deeper = new Set<string>()
+  for (const p of seen) for (const h of p.facts?.links ?? []) { const u = internal(h, p.path, origin); if (u && inScope(scope, u.pathname) && past(u.pathname) && !known.has(slash(u.pathname))) deeper.add(slash(u.pathname)) }
   ;(await each([...deeper].slice(0, Math.max(0, MAX_ARCHIVE - seen.length)), 12, x => read(x, false))).forEach(keep)
 
   // The site's redirect list lives in its own repository.
-  const profile = profileForUrl(origin)
+  const profile = profileForUrl(home)
   let redirects: AuditInput['redirects'] = null, redirectsWhy = 'EventPilot is not connected to this website\'s code, so its redirect list could not be read.'
-  if (profile && githubAppConfigured()) {
+  if (profile?.repo && githubAppConfigured()) {
     try {
       const file = await readRepoFile(profile.repo, 'public/_redirects')
       const from = [...new Set(parseRedirects(file?.text ?? '').filter(r => r.code >= 300 && r.code < 400 && !/[*:]/.test(r.from) && r.from !== '/').map(r => r.from))].slice(0, 200)
@@ -109,8 +111,8 @@ async function collect(origin: string, siteId: string, edition: Edition): Promis
   }
 
   const [bots, variants] = await Promise.all([
-    each(SEARCH_BOTS, 6, async agent => ({ agent, status: (await visit(origin + '/', { agent: `Mozilla/5.0 (compatible; ${agent}/1.0)` })).status })),
-    each([`http://${host}/`, `https://www.${host}/`, `http://www.${host}/`], 3, async url => { const r = await visit(url); return { url, status: r.status, finalUrl: r.url } }),
+    each(SEARCH_BOTS, 6, async agent => ({ agent, status: (await visit(home, { agent: `Mozilla/5.0 (compatible; ${agent}/1.0)` })).status })),
+    each([`http://${host}${base}`, `https://www.${host}${base}`, `http://www.${host}${base}`], 3, async url => { const r = await visit(url); return { url, status: r.status, finalUrl: r.url } }),
   ])
 
   let google: AuditInput['google'] = null, googleWhy = 'Search Console is not connected for this website.', opps: Opportunity[] = []
@@ -118,18 +120,18 @@ async function collect(origin: string, siteId: string, edition: Edition): Promis
     const c = await gscConnection(siteId)
     if ('token' in c) {
       const [shownPages, queries] = await Promise.all([
-        gscQuery(c.token, c.property, { startDate: iso(daysAgo(91)), endDate: iso(daysAgo(2)), dimensions: ['page'], rowLimit: 1000 }),
-        gscQuery(c.token, c.property, { startDate: iso(daysAgo(29)), endDate: iso(daysAgo(2)), dimensions: ['query'], rowLimit: 500 }),
+        gscQuery(c.token, c.property, { ...gscSiteFilter(scope), startDate: iso(daysAgo(91)), endDate: iso(daysAgo(2)), dimensions: ['page'], rowLimit: 1000 }),
+        gscQuery(c.token, c.property, { ...gscSiteFilter(scope), startDate: iso(daysAgo(29)), endDate: iso(daysAgo(2)), dimensions: ['query'], rowLimit: 500 }),
       ])
       const old = new Map<string, number>()
-      for (const r of shownPages) { try { const u = new URL(r.keys?.[0] ?? ''); if (bare(u.hostname) === host && !known.has(u.pathname)) old.set(u.pathname, (old.get(u.pathname) ?? 0) + r.impressions) } catch { /* not an address */ } }
+      for (const r of shownPages) { try { const u = new URL(r.keys?.[0] ?? ''); if (bare(u.hostname) === host && inScope(scope, u.pathname) && !known.has(u.pathname)) old.set(u.pathname, (old.get(u.pathname) ?? 0) + r.impressions) } catch { /* not an address */ } }
       const top = [...old].sort((a, b) => b[1] - a[1]).slice(0, MAX_GOOGLE)
       google = await each(top, 12, async ([path, impressions]) => ({ path, impressions, probe: await probe(path) }))
       opps = opportunities(shapeRows(queries), edition.year); googleWhy = ''
     } else if (c.error) googleWhy = c.error
   } catch (e) { googleWhy = `Search Console could not be read (${e instanceof Error ? e.message : 'error'}).` }
 
-  return { opportunities: opps, opportunitiesWhy: googleWhy, input: { origin, today: iso(new Date()), edition, pages, robots: { status: robots.status, text: robots.body }, missingPage: missing.external ? 200 : missing.status, variants, bots, linkProbes, redirects, redirectsWhy, google, googleWhy } }
+  return { opportunities: opps, opportunitiesWhy: googleWhy, input: { origin, base, today: iso(new Date()), edition, pages, robots: { status: robots.status, text: robots.body }, missingPage: missing.external ? 200 : missing.status, variants, bots, linkProbes, redirects, redirectsWhy, google, googleWhy } }
 }
 
 async function load(anchorId: string): Promise<Stored | null> {
@@ -152,9 +154,10 @@ export async function runAudit(anchorId: string): Promise<AuditReport | { error:
   running.add(anchorId)
   try {
     const [site, { data: row }, old] = await Promise.all([siteByAnchor(anchorId), supabaseAdmin.from('event_sites').select('id, live_url').eq('event_id', anchorId).maybeSingle(), load(anchorId)])
-    let origin = ''; try { origin = new URL(row?.live_url as string).origin } catch { return { error: 'No live address is registered for this website.' } }
+    const scope = await siteScope(row?.live_url as string | undefined)
+    if (!scope) return { error: 'No live address is registered for this website.' }
     const t0 = Date.now(), edition = await editionOf(site?.currentEventId ?? anchorId)
-    const got = await collect(origin, row!.id as string, edition)
+    const got = await collect(scope, row!.id as string, edition)
     if ('error' in got) return got
     const checks = runChecks(got.input), at = new Date().toISOString()
     const stored: Stored = { at, seconds: Math.round((Date.now() - t0) / 1000), pages: got.input.pages.filter(p => p.facts).length, edition: edition.name, checks, previous: old?.checks ?? null, opportunities: got.opportunities, opportunitiesWhy: got.opportunitiesWhy,

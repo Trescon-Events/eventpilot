@@ -6,7 +6,8 @@ import { websiteRole, canApprove } from '@/app/lib/website-admin/access'
 import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
 import { recordVersion, markPublished, listVersions } from '@/app/lib/website-admin/versions'
 import { siteProfile } from '@/app/lib/website-admin/profiles'
-import { defaultSummary, buildSummary, validateSummary, type SummarySettings } from '@/app/lib/website-admin/daily-summary'
+import { defaultSummary, validateSummary, type SummarySettings } from '@/app/lib/website-admin/daily-summary'
+import { buildDailyEmail } from '@/app/lib/website-admin/series-summary'
 import { liveSummary, SUMMARY_KIND } from '@/app/lib/website-admin/daily-summary-store'
 import { getGlobalSecretStatus, setGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from('website_content_state').select('content_hash, findings, checked_at').eq('event_id', eventId).eq('path', '__summary__').maybeSingle(),
   ])
   const site = await siteProfile(eventId)
-  return NextResponse.json({ site: site ? { brand: site.brand, short: site.short, visitors: !!site.visitorProperty } : null, saved: !!live, settings: live ?? defaultSummary(site?.short ?? 'Website'), canApprove: canApprove(role), isAdmin: !!session?.adm,
+  return NextResponse.json({ site: site ? { brand: site.name, short: site.short, visitors: !!site.visitorProperty, series: site.series && !site.seriesHome ? site.series : null } : null, saved: !!live, settings: live ?? defaultSummary(site?.short ?? 'Website'), canApprove: canApprove(role), isAdmin: !!session?.adm,
     key: { configured: key.configured || !!process.env.HUBSPOT_DFS_SUMMARY_KEY, updatedAt: key.updatedAt, updatedByName: key.updatedByName },
     lastRun: st.data ? { day: st.data.content_hash, at: st.data.checked_at, info: st.data.findings } : null,
     versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, restored_from: v.restored_from })) })
@@ -52,7 +53,8 @@ export async function POST(req: NextRequest) {
   const role = await websiteRole(session, eventId)
   if (!role) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
   const sid = session?.sid ?? null
-  const fallback = defaultSummary((await siteProfile(eventId))?.short ?? 'Website')
+  const profile = await siteProfile(eventId), inSeries = profile?.series && !profile.seriesHome ? profile.series : null
+  const fallback = defaultSummary(profile?.short ?? 'Website')
 
   if (b?.action === 'set_key') {
     if (!session?.adm) return NextResponse.json({ error: 'Only an administrator can save the HubSpot key.' }, { status: 403 })
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
     const checked = validateSummary(b.settings ?? (await liveSummary(eventId)) ?? fallback)
     const s: SummarySettings = checked.ok ? checked.value : fallback
     if (!checked.ok && b.settings) return NextResponse.json({ error: checked.error }, { status: 400 })
-    const built = await buildSummary(eventId, s)
+    const built = await buildDailyEmail(eventId, s)
     if (b.action === 'preview') return NextResponse.json({ subject: built.subject, html: built.html, problems: built.problems })
     const to = await sessionEmail(sid)
     if (!to) return NextResponse.json({ error: 'Your account has no email address to send the test to.' }, { status: 400 })
@@ -77,6 +79,7 @@ export async function POST(req: NextRequest) {
 
   async function saveAndPublish(settings: SummarySettings, note: string | undefined, restoredFrom: string | null, action: string) {
     const before = (await liveSummary(eventId)) ?? fallback
+    if (settings.enabled && inSeries) return NextResponse.json({ error: `This website's figures are part of the ${inSeries} daily email, so it has no email of its own.` }, { status: 400 })
     if (settings.enabled && !canApprove(role)) return NextResponse.json({ error: 'Only an approver can switch the daily email on or change it while it is on, because it decides who receives the figures.' }, { status: 403 })
     if (!(await logWebsiteAudit(req, { eventId, action: `${action}_started`, targetType: 'website_version', targetId: eventId, before, after: settings }))) return NextResponse.json({ error: 'Could not record the audit entry, so nothing was saved.' }, { status: 500 })
     const ver = await recordVersion({ eventId, kind: SUMMARY_KIND, snapshot: settings, note, createdBy: sid, status: 'pending', restoredFrom })

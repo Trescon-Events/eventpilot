@@ -117,6 +117,8 @@ function resolveHref(mod: ModuleDef, params: Record<string, string>): string | n
     Stakeholder Hub"), not the event itself — ending in a static segment is
     exactly the signal that distinguishes the two, so those are left alone. */
 function moduleLabel(mod: ModuleDef, params: Record<string, string>, labels: Record<string, string>): string {
+  const named = mod.crumbLabel?.(params)
+  if (named) return named
   if (!mod.breadcrumbPattern) return mod.label
   const segs = mod.breadcrumbPattern.split('/').filter(Boolean)
   const last = segs[segs.length - 1]

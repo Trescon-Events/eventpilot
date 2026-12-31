@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { siteProfile } from './profiles'
-import { buildSummary } from './daily-summary'
+import { buildDailyEmail } from './series-summary'
 import { dubaiNow, isDue } from './daily-summary-time'
 import { liveSummary } from './daily-summary-store'
 import { notifyWebsiteAdmins } from './notify'
@@ -38,7 +38,7 @@ export async function runDueSummaries(): Promise<Record<string, string>> {
     const info = (st?.findings ?? {}) as { errorDay?: string }
     let claimed = false
     try {
-      const b = await buildSummary(eventId, s)
+      const b = await buildDailyEmail(eventId, s)
       if (!b.hubspot && !b.ga4) throw new Error(b.problems.join(' ') || 'No figures were available.')   // never send an empty email
       claimed = await claimDay(eventId, today)
       if (!claimed) { out[eventId] = 'already sent today'; continue }

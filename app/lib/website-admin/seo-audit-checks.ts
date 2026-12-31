@@ -1,4 +1,5 @@
 import { isArchivePath } from './crawl'
+import { relPath } from './scope'
 import { datesIn, parseRobots, robotsAllows, type PageFacts } from './seo-audit-parse'
 
 /* The event-site audit: what is checked and how it is judged. Pure functions over facts already collected (seo-audit.ts does the network part), so every rule is unit-tested.
@@ -13,7 +14,8 @@ export type AuditPage = { path: string; status: number; movedTo: string | null; 
 export type Probe = { path: string; status: number; finalPath: string | null; external: boolean }
 export type Edition = { name: string; year: number | null; start: string | null; end: string | null; publicDates: string | null; ended: boolean }
 export type AuditInput = {
-  origin: string; today: string; edition: Edition; pages: AuditPage[]
+  origin: string; base: string                                    // base = the website's home: '/' or, for an edition in a folder, '/philippines/'
+  today: string; edition: Edition; pages: AuditPage[]
   robots: { status: number; text: string }
   missingPage: number                                             // status of an address that cannot exist
   variants: { url: string; status: number; finalUrl: string | null }[]   // http / www versions of the home page
@@ -49,17 +51,18 @@ export function runChecks(i: AuditInput): Check[] {
   const robots = parseRobots(i.robots.status === 200 ? i.robots.text : '')
   const robotsKnown = i.robots.status === 200 || GONE(i.robots.status)
   const live = i.pages.filter((p): p is AuditPage & { facts: PageFacts } => p.status === 200 && !p.movedTo && !!p.facts)
-  const current = live.filter(p => !isArchivePath(p.path))
+  const own = (path: string) => relPath(i.base, path), old = (path: string) => isArchivePath(own(path))
+  const current = live.filter(p => !old(p.path))
   const shown = current.filter(p => !p.facts.noindex)              // what Google may list for the current edition
   const list = shown.filter(p => p.inSitemap || !i.pages.some(x => x.inSitemap))
   const unread = i.pages.filter(p => UNREAD(p.status)).length
-  const home = live.find(p => p.path === '/')
+  const home = live.find(p => p.path === i.base)
   const ed = i.edition
 
   // ---- Can Google and AI search reach the site ----
   const G1 = 'Can Google and AI search read the site'
   const sm = i.pages.filter(p => p.inSitemap), noMap = !sm.length
-  if (noMap) judge({ key: 'pages_load', group: G1, label: 'Every page in the sitemap opens', severity: 'high', fix: 'Web team: publish a sitemap.xml that lists every current page.' }, [f('/sitemap.xml', 'there is no sitemap, or it lists no pages of this site')], '')
+  if (noMap) judge({ key: 'pages_load', group: G1, label: 'Every page in the sitemap opens', severity: 'high', fix: 'Web team: publish a sitemap.xml that lists every current page.' }, [f(`${i.base}sitemap.xml`, 'there is no sitemap, or it lists no pages of this site')], '')
   else judge({ key: 'pages_load', group: G1, label: 'Every page in the sitemap opens', severity: 'high', fix: 'Restore the page, or redirect its address and take it out of the sitemap.' },
     sm.filter(p => (p.status !== 200 && !UNREAD(p.status)) || p.movedTo).map(p => f(p.path, p.movedTo ? `redirects to ${p.movedTo}` : `answers ${p.status}`)), `All ${sm.length} pages open.`, sm.filter(p => UNREAD(p.status)).length)
 
@@ -67,7 +70,7 @@ export function runChecks(i: AuditInput): Check[] {
   if (!robotsKnown) set(mBots, 'unknown', 'robots.txt could not be read.')
   else {
     const refused = i.bots.filter(b => b.status === 403 || b.status === 401), silent = i.bots.filter(b => b.status !== 200 && !refused.includes(b)).length
-    judge(mBots, [...SEARCH_BOTS.filter(b => !robotsAllows(robots, b, '/')).map(b => f('/robots.txt', `robots.txt tells ${b} to stay away`)), ...refused.map(b => f('/', `a visit under the name ${b.agent} was refused`))],
+    judge(mBots, [...SEARCH_BOTS.filter(b => !robotsAllows(robots, b, i.base)).map(b => f('/robots.txt', `robots.txt tells ${b} to stay away`)), ...refused.map(b => f(i.base, `a visit under the name ${b.agent} was refused`))],
       'robots.txt allows them, and test visits under their names were accepted.', silent)
   }
   const mConf: Meta = { key: 'sitemap_conflict', group: G1, label: 'The sitemap lists only pages Google may show', severity: 'high', fix: 'Web team: take the page out of the sitemap, or lift the block if the page should be in Google.' }
@@ -84,9 +87,9 @@ export function runChecks(i: AuditInput): Check[] {
   judge({ key: 'canonical', group: G1, label: 'Each page names itself as the main version', severity: 'medium', fix: 'Web team: set the canonical link to the page\'s own address, unless it is a deliberate copy.' },
     list.flatMap(p => !p.facts.canonical ? [f(p.path, 'no canonical link')] : samePath(p.facts.canonical, p.path, i.origin) ? [] : [f(p.path, `points to ${p.facts.canonical}`)]), 'All canonical links are right.', unread)
   const mAddr: Meta = { key: 'one_address', group: G1, label: 'www and http lead to the one main address', severity: 'high', fix: 'Web team: redirect every version to the main https address.' }
-  judge(mAddr, i.variants.filter(v => !UNREAD(v.status) && !(v.finalUrl && safeOrigin(v.finalUrl) === i.origin)).map(v => f('/', `${v.url} does not lead to ${i.origin}`)), 'They do.', i.variants.filter(v => UNREAD(v.status)).length)
+  judge(mAddr, i.variants.filter(v => !UNREAD(v.status) && !(v.finalUrl && safeOrigin(v.finalUrl) === i.origin)).map(v => f(i.base, `${v.url} does not lead to ${i.origin}`)), 'They do.', i.variants.filter(v => UNREAD(v.status)).length)
   const mMiss: Meta = { key: 'missing_404', group: G1, label: 'An address that does not exist says so', severity: 'medium', fix: 'Web team: make missing pages answer 404.' }
-  judge(mMiss, i.missingPage !== 0 && !GONE(i.missingPage) && !UNREAD(i.missingPage) ? [f('/', `a made-up address answered ${i.missingPage} instead of 404`)] : [], 'A made-up address answers "not found", as it should.', UNREAD(i.missingPage) ? 1 : 0)
+  judge(mMiss, i.missingPage !== 0 && !GONE(i.missingPage) && !UNREAD(i.missingPage) ? [f(i.base, `a made-up address answered ${i.missingPage} instead of 404`)] : [], 'A made-up address answers "not found", as it should.', UNREAD(i.missingPage) ? 1 : 0)
 
   // ---- Old addresses ----
   const G2 = 'Old addresses and links'
@@ -107,13 +110,13 @@ export function runChecks(i: AuditInput): Check[] {
   for (const p of live) for (const h of p.facts.links) {
     const t = internal(h, p.path, i.origin); if (!t) continue
     const k = slash(t.pathname); from.set(k, [...(from.get(k) ?? []), p.path])
-    if (/[?&]utm_/i.test(t.search) && !isArchivePath(p.path)) utm.set(p.path, t.pathname)
+    if (/[?&]utm_/i.test(t.search) && !old(p.path)) utm.set(p.path, t.pathname)
   }
   const dead = [...i.linkProbes, ...i.pages.map(p => ({ path: p.path, status: p.status }))].filter(p => GONE(p.status) && from.has(slash(p.path)) && !p.path.startsWith('/cdn-cgi/'))
   judge({ key: 'broken_links', group: G2, label: 'Links between pages work', severity: 'high', fix: 'Web team: correct or remove the link.' },
     dead.flatMap(p => [...new Set(from.get(slash(p.path)))].slice(0, 5).map(src => f(src, `links to ${p.path}, which does not exist`))), 'No broken links between pages.', unread + i.linkProbes.filter(p => UNREAD(p.status) && !p.external).length)
   judge({ key: 'orphans', group: G2, label: 'Every page is linked from another page', severity: 'medium', fix: 'Link to the page from the menu, footer or a related page, or retire it.' },
-    list.filter(p => p.path !== '/' && !(from.get(slash(p.path)) ?? []).some(s => s !== p.path && !isArchivePath(s))).map(p => f(p.path, 'no current page links here')), 'No page is stranded.', unread)
+    list.filter(p => p.path !== i.base && !(from.get(slash(p.path)) ?? []).some(s => s !== p.path && !old(s))).map(p => f(p.path, 'no current page links here')), 'No page is stranded.', unread)
   judge({ key: 'utm_links', group: G2, label: 'Links inside the site carry no campaign tags', severity: 'low', fix: 'Web team: remove the utm_ part. It makes Analytics credit your own page instead of the real source of the visit.' },
     [...utm].map(([p, t]) => f(p, `campaign tag on the link to ${t}`)), 'None found.', unread)
 
@@ -123,8 +126,8 @@ export function runChecks(i: AuditInput): Check[] {
   if (!ed.year) set(mYear, 'unknown', 'EventPilot does not know the year of this edition: set the event days on the event.')
   else {
     const year = ed.year
-    const old = (s: string) => { const y = [...s.matchAll(/(?<!\d)(20\d\d)(?!\d)/g)].map(m => Number(m[1])).filter(y => y >= year - 5); return y.length && y.every(v => v < year) ? Math.max(...y) : null }
-    judge(mYear, shown.filter(p => !isArticle(p.facts) && !HISTORY.test(p.path)).flatMap(p => ([['title', p.facts.title], ['description', p.facts.description], ['main heading', p.facts.h1.join(' / ')]] as const).flatMap(([w, s]) => { const y = old(s); return y ? [f(p.path, `${w} says ${y}: "${cut(s, 120)}"`)] : [] })), `None still speaks of an edition before ${year}.`, unread)
+    const before = (s: string) => { const y = [...s.matchAll(/(?<!\d)(20\d\d)(?!\d)/g)].map(m => Number(m[1])).filter(y => y >= year - 5); return y.length && y.every(v => v < year) ? Math.max(...y) : null }
+    judge(mYear, shown.filter(p => !isArticle(p.facts) && !HISTORY.test(p.path)).flatMap(p => ([['title', p.facts.title], ['description', p.facts.description], ['main heading', p.facts.h1.join(' / ')]] as const).flatMap(([w, s]) => { const y = before(s); return y ? [f(p.path, `${w} says ${y}: "${cut(s, 120)}"`)] : [] })), `None still speaks of an edition before ${year}.`, unread)
   }
   const mCta: Meta = { key: 'expired_cta', group: G3, label: 'No invitation to something that is over', severity: 'high', fix: 'Remove or update the button and the date, or put an "interest" form in its place.' }
   judge(mCta, shown.filter(p => !isArticle(p.facts) && !HISTORY.test(p.path)).flatMap(p => {
@@ -148,14 +151,14 @@ export function runChecks(i: AuditInput): Check[] {
   }
   else if (!ed.start) set(mEvent, 'na', 'Not yet: EventPilot has no confirmed event days, and this data needs exact days.')
   else if (!daysOnSite && !soon) set(mEvent, 'na', `Not yet: the home page does not give the exact days (${ed.publicDates ?? ed.start}). Add this data when they are announced on the site.`)
-  else judge(mEvent, [f('/', 'no Event structured data', 'missing')], '')
+  else judge(mEvent, [f(i.base, 'no Event structured data', 'missing')], '')
   const mOrg: Meta = { key: 'org_data', group: G3, label: 'Google is told who runs the site', severity: 'medium', fix: 'Fill in Organization data below (needs an approver).' }
   if (!home) set(mOrg, 'unknown', 'The home page could not be read.')
-  else judge(mOrg, home.facts.ldTypes.some(t => /Organization$/.test(t)) ? [] : [f('/', 'no Organization structured data on the home page', 'missing')], 'Present on the home page.')
+  else judge(mOrg, home.facts.ldTypes.some(t => /Organization$/.test(t)) ? [] : [f(i.base, 'no Organization structured data on the home page', 'missing')], 'Present on the home page.')
   const mLd: Meta = { key: 'data_broken', group: G3, label: 'Structured data can be read', severity: 'medium', fix: 'Web team: correct the JSON-LD block; Google ignores one with an error.' }
   judge(mLd, shown.filter(p => p.facts.ldBroken).map(p => f(p.path, 'a structured data block has an error')), 'No errors.', unread)
   const mArch: Meta = { key: 'archive', group: G3, label: 'Past editions do not compete with this one', severity: 'medium', fix: 'Web team: mark archived pages noindex, so people searching for the event land on the current edition.' }
-  const arch = live.filter(p => isArchivePath(p.path))
+  const arch = live.filter(p => old(p.path))
   if (!arch.length) set(mArch, 'na', 'No archived edition was found on this site.')
   else judge(mArch, arch.filter(p => !p.facts.noindex).map(p => f(p.path, 'an archived page that Google may still show')), `${plural(arch.length, 'archived page')} looked at, all kept out of Google.`)
 
@@ -167,10 +170,10 @@ export function runChecks(i: AuditInput): Check[] {
   // A description that never mentions its own page but names another one was most likely copied from there.
   const words = (s: string) => [...new Set(s.toLowerCase().match(/[a-z]{4,}/g) ?? [])], stem = (w: string) => w.replace(/s$/, '')
   const usual = new Map<string, number>(); for (const p of list) for (const w of words(p.facts.title)) usual.set(stem(w), (usual.get(stem(w)) ?? 0) + 1)
-  const own = (p: { path: string; facts: PageFacts }) => words(`${p.path} ${p.facts.title} ${p.facts.h1.join(' ')}`).map(stem).filter(w => (usual.get(w) ?? 0) <= list.length / 3)
-  const single = new Map(list.filter(p => /^\/[a-z]{6,}\/$/.test(p.path)).map(p => [stem(p.path.slice(1, -1)), p.path]))
-  judge({ key: 'description_fits', group: G4, label: 'Each description is about its own page', severity: 'medium', fix: here }, list.filter(p => p.path !== '/' && !isArticle(p.facts) && p.facts.description).flatMap(p => {
-    const d = words(p.facts.description).map(stem), mine = own(p); if (!mine.length || mine.some(w => d.includes(w))) return []
+  const about = (p: { path: string; facts: PageFacts }) => words(`${own(p.path)} ${p.facts.title} ${p.facts.h1.join(' ')}`).map(stem).filter(w => (usual.get(w) ?? 0) <= list.length / 3)
+  const single = new Map(list.filter(p => /^\/[a-z]{6,}\/$/.test(own(p.path))).map(p => [stem(own(p.path).slice(1, -1)), p.path]))
+  judge({ key: 'description_fits', group: G4, label: 'Each description is about its own page', severity: 'medium', fix: here }, list.filter(p => p.path !== i.base && !isArticle(p.facts) && p.facts.description).flatMap(p => {
+    const d = words(p.facts.description).map(stem), mine = about(p); if (!mine.length || mine.some(w => d.includes(w))) return []
     const other = d.map(w => single.get(w)).find(x => x && x !== p.path)
     return other ? [f(p.path, `seems to describe ${other}: "${cut(p.facts.description, 120)}"`)] : []
   }), 'All fit.', unread)

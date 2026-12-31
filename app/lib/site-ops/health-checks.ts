@@ -1,5 +1,7 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGoogleServiceAccountToken } from '@/app/lib/security/google-service-account-auth'
+import { ga4SiteFilter, siteKey } from '@/app/lib/website-admin/scope'
+import { siteScope } from '@/app/lib/website-admin/sites'
 
 /* Site Operations module, Phase 3 — health check functions. Each one is
    independent and best-effort: a site with no GA4/Search Console
@@ -58,8 +60,8 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
   if (!conn?.property_ref) return { checkKey: 'ga4_receiving', status: 'warn', detail: 'GA4 not connected for this site yet.' }
 
   const { data: siteRow } = await supabaseAdmin.from('event_sites').select('live_url').eq('id', siteId).maybeSingle()
-  let siteHost: string | null = null
-  try { siteHost = siteRow?.live_url ? new URL(siteRow.live_url as string).hostname.replace(/^www\./, '') : null } catch { siteHost = null }
+  const scope = siteRow?.live_url ? await siteScope(siteRow.live_url as string) : null
+  const siteName = scope && siteKey(scope)
 
   const accessToken = await getGoogleServiceAccountToken()
   if (!accessToken) return { checkKey: 'ga4_receiving', status: 'warn', detail: 'Google service account not configured.' }
@@ -70,9 +72,9 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
     body: JSON.stringify({
       dateRanges: [{ startDate: '1daysAgo', endDate: 'today' }],
       metrics: [{ name: 'eventCount' }],
-      // A GA4 property can hold several websites (the DFS property also receives other Trescon sites), so count only THIS site's hostname,
+      // A GA4 property can hold several websites (the DFS property also receives other Trescon sites), and several editions can share one domain, so count only THIS site's own pages,
       // otherwise another site's traffic would make a silent site look healthy.
-      ...(siteHost ? { dimensionFilter: { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: siteHost } } } } : {}),
+      ...(scope ? { dimensionFilter: ga4SiteFilter(scope) } : {}),
     }),
   })
 
@@ -83,8 +85,8 @@ export async function checkGa4Receiving(siteId: string): Promise<CheckResult> {
 
   const data = await res.json() as { rows?: { metricValues?: { value?: string }[] }[] }
   const count = Number(data.rows?.[0]?.metricValues?.[0]?.value ?? 0)
-  if (count > 0) return { checkKey: 'ga4_receiving', status: 'pass', detail: `${count} events in the last 24h${siteHost ? ` on ${siteHost}` : ''}` }
-  return { checkKey: 'ga4_receiving', status: 'warn', detail: `Connected, but no hits in the last 24h${siteHost ? ` on ${siteHost}` : ''}.` }
+  if (count > 0) return { checkKey: 'ga4_receiving', status: 'pass', detail: `${count} events in the last 24h${siteName ? ` on ${siteName}` : ''}` }
+  return { checkKey: 'ga4_receiving', status: 'warn', detail: `Connected, but no hits in the last 24h${siteName ? ` on ${siteName}` : ''}.` }
 }
 
 export async function checkSearchConsoleVerified(siteId: string): Promise<CheckResult> {

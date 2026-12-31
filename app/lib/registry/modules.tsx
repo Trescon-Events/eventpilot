@@ -1,3 +1,4 @@
+import { sectionBySlug } from '@/app/components/websites/sections'
 import type { ReactNode } from 'react'
 
 /*
@@ -57,7 +58,7 @@ export type ModuleAccess =
   // "Tool Permissions" drawer (or a tool's own Settings→Access tab) grant a
   // specific person access without changing their role or department.
 
-export type ModuleHrefCtx = { staffId?: string; eventId?: string; umbrellaId?: string; siteId?: string }
+export type ModuleHrefCtx = { staffId?: string; eventId?: string; umbrellaId?: string; siteId?: string; section?: string }
 
 // Closed union, deliberately not `string` — only these five sections exist
 // in the new persistent sidebar as of 2026-08-17. Adding a 6th (e.g.
@@ -124,6 +125,8 @@ export type ModuleDef = {
    */
   /** Path template with `:param` placeholders, matched against the current
    *  pathname segment-by-segment (e.g. '/admin/events/:eventId/website'). */
+  /** Opt-in: the crumb's name from the address, for one registered page that serves several named tools (/admin/websites/<id>/seo -> "SEO"). */
+  crumbLabel?: (params: Record<string, string>) => string | undefined
   breadcrumbPattern?: string
   /** Registry key of this entry's breadcrumb ancestor — a single explicit
    *  hop, used when the pattern's own path can't be prefix-matched to find
@@ -177,6 +180,8 @@ const I = {
 
 /** Brand colour of the Marketing area (Email Senders + Domains); the shared left-panel shell reads it from here. */
 export const MARKETING_COLOR = '#0291DB'
+/** Same for the Websites area. */
+export const WEBSITES_COLOR = '#009C89'
 
 export function getModuleRegistry(): ModuleDef[] {
   return [
@@ -1309,11 +1314,45 @@ export function getModuleRegistry(): ModuleDef[] {
       sidebar: { section: 'home', order: 9.6 },
     },
     {
+      key: 'website-setup', label: 'Set up a website',
+      description: 'Add an edition of an event series (World AI Show): choose the event, the website folder and the country, then an approver approves. The edition gets its own figures and its own section in the daily series email.',
+      icon: I.browser, color: '#009C89',
+      href: '/admin/websites/new',
+      breadcrumbPattern: '/admin/websites/new', breadcrumbParent: 'websites',
+      // Real gate is websites/new/layout.tsx: anyone who may use Website Admin, and the approvers of the series page.
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+    },
+    {
+      key: 'websites-all', label: 'All websites',
+      description: 'Every website you can open, the event it serves now, and what waits for a person.',
+      icon: I.browser, color: '#009C89',
+      href: '/admin/websites/all',
+      breadcrumbPattern: '/admin/websites/all', breadcrumbParent: 'websites',
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+    },
+    {
+      key: 'websites-post-event', label: 'Post-event',
+      description: 'Archive a finished edition at its own address with one click and start the next edition.',
+      icon: I.browser, color: '#009C89',
+      href: '/admin/websites/post-event',
+      breadcrumbPattern: '/admin/websites/post-event', breadcrumbParent: 'websites',
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+    },
+    {
       key: 'website-workspace', label: 'Website',
       description: 'One website: Overview and current edition, SEO, banners, ads, tracking, traffic alerts, daily summary, content check, access, activity and history.',
       icon: I.browser, color: '#009C89',
       href: ctx => `/admin/websites/${ctx.siteId}`,
       breadcrumbPattern: '/admin/websites/:siteId', breadcrumbParent: 'websites',
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+    },
+    {
+      key: 'website-tool', label: 'Website tool',
+      description: 'One tool of one website: SEO, forms, banners, tracking, ads, alerts, daily summary, content check, access, code access, activity or history.',
+      icon: I.browser, color: '#009C89',
+      href: ctx => `/admin/websites/${ctx.siteId}/${ctx.section}`,
+      breadcrumbPattern: '/admin/websites/:siteId/:section', breadcrumbParent: 'website-workspace',
+      crumbLabel: p => sectionBySlug(p.section)?.label,
       access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
     },
     {

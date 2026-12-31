@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (!role) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
   const [l, versions] = await Promise.all([live(eventId), listVersions(eventId, KIND, 20)])
   const pending = versions.find(v => v.status === 'pending') ?? null
-  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: githubAppConfigured() && !!(await siteProfile(eventId)), live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
+  return NextResponse.json({ role, canApprove: canApprove(role), publishReady: githubAppConfigured() && !!(await siteProfile(eventId))?.repo, live: l.settings, pending: pending ? { id: pending.id, note: pending.note, created_at: pending.created_at, settings: asOverrides(pending.snapshot), restored_from: pending.restored_from } : null,
     versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, published_at: v.published_at, restored_from: v.restored_from })) })
 }
 
@@ -40,7 +40,7 @@ async function publishVersion(req: NextRequest, eventId: string, versionId: stri
   if (!v || v.status !== 'pending') return NextResponse.json({ error: 'That change is no longer pending.' }, { status: 409 })
   if (!githubAppConfigured()) return NextResponse.json({ error: 'Publishing to the website is not switched on yet (GitHub connection not set on the server). The change stays pending.' }, { status: 503 })
   const site = await siteProfile(eventId)
-  if (!site) return NextResponse.json({ error: 'Publishing is not set up for this website. The change stays pending.' }, { status: 503 })
+  if (!site?.repo) return NextResponse.json({ error: 'Publishing is not set up for this website. The change stays pending.' }, { status: 503 })
   const checked = validateOverrides(v.snapshot)
   if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
   const before = (await live(eventId)).settings

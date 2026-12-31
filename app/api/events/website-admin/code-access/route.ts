@@ -12,14 +12,14 @@ import { listAccess, setAccess, removeAccess, githubUserExists, USERNAME_RE, rep
 
 const EVENT_ID_RE = /^[0-9a-f-]{36}$/i
 
-async function gate(req: NextRequest): Promise<{ err: NextResponse; eventId?: undefined; site?: undefined } | { err?: undefined; eventId: string; site: SiteProfile }> {
+async function gate(req: NextRequest): Promise<{ err: NextResponse; eventId?: undefined; site?: undefined } | { err?: undefined; eventId: string; site: { repo: NonNullable<SiteProfile['repo']> } }> {
   const eventId = req.nextUrl.searchParams.get('event_id') ?? ''
   if (!EVENT_ID_RE.test(eventId)) return { err: NextResponse.json({ error: 'event_id required' }, { status: 400 }) }
   const role = await websiteRole(getSession(req), eventId)
   if (!canManageCodeAccess(role)) return { err: NextResponse.json({ error: 'Only admins and approvers of this site can manage code access.' }, { status: 403 }) }
   const site = await siteProfile(eventId)
-  if (!site) return { err: NextResponse.json({ error: 'Code access is not set up for this website.' }, { status: 404 }) }
-  return { eventId, site }
+  if (!site?.repo) return { err: NextResponse.json({ error: 'Code access is not set up for this website.' }, { status: 404 }) }
+  return { eventId, site: { repo: site.repo } }
 }
 
 export async function GET(req: NextRequest) {

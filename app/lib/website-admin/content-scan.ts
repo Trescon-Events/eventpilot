@@ -2,6 +2,8 @@ import { createHash } from 'crypto'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { loadGuard, checkWith } from './content-guard'
 import { getUrl, sitemapUrls, visibleText, isArchivePath } from './crawl'
+import { relPath } from './scope'
+import { siteScope } from './sites'
 
 /* Whole-site content check: reads every CURRENT-edition page of the registered site (archive pages such as /2026/… are skipped), runs the event's rules over the visible text and
    remembers each page's last result (website_content_state). A page whose text did not change since the last scan is not re-checked. "New" findings = findings that were not
@@ -27,8 +29,9 @@ export async function scanSite(eventId: string, opts: { force?: boolean } = {}):
   const guard = await loadGuard(eventId)
   if (!guard) return { error: 'Event not found.' }
   if (guard.rules.long_form.length === 0 && guard.rules.social.length === 0) return { error: 'This event has no content rules yet, so there is nothing to check against.' }
-  const u = new URL(site.live_url as string)
-  const urls = (await sitemapUrls(u.origin, u.hostname.replace(/^www\./, ''))).filter(x => !isArchivePath(new URL(x).pathname))
+  const scope = await siteScope(site.live_url as string)
+  if (!scope) return { error: 'The registered live address could not be used.' }
+  const urls = (await sitemapUrls(scope)).filter(x => !isArchivePath(relPath(scope.base, new URL(x).pathname)))
   if (!urls.length) return { error: 'No sitemap.xml found or it lists no current pages.' }
 
   const accepted = await loadAccepted(eventId)

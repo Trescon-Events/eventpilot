@@ -455,6 +455,15 @@ export const CREDENTIALS: Credential[] = [
     mode: 'old-stays',
   },
   {
+    id: 'websites-cloudflare-pages', platform: 'Cloudflare: Pages read token (Websites > Post-event)', group: 'Hosting & database',
+    what: 'Scoped Cloudflare API token (Cloudflare Pages: Read only, Trescon account). EventPilot uses it to find the permanent address of the website version that is live, when a finished edition is archived. It cannot change or publish anything. Stored encrypted in the database (global_integration_secrets), pasted at Websites > Post-event.',
+    vars: [], stores: ['database'],
+    consoleUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    login: 'md@tresconglobal.com',
+    rotate: 'Cloudflare > My Profile > API Tokens > roll the token, then paste the new value at Websites > Post-event.',
+    mode: 'old-stays',
+  },
+  {
     id: 'signals-cloudflare-difc', platform: 'Cloudflare: Signals redirect token (DIFC IH Events account)', group: 'Hosting & database',
     what: 'Same scoped redirect-only token as above, created on the DIFC IH Events Cloudflare account for DIFC-owned sites such as dubaifintechsummit.com. Stored encrypted in the database, pasted at Signals > Settings > Action access.',
     vars: [], stores: ['database'],
@@ -510,7 +519,7 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'hubspot-forms', platform: 'HubSpot — Forms service key', group: 'CRM, social & marketing',
-    what: 'Forms integration (service key "EventPilot-Forms").',
+    what: 'Forms integration (service key "EventPilot-Forms"). Also read by Websites > a website > Forms (names of all forms and who is notified; reading only).',
     vars: ['HUBSPOT_API_KEY', 'HUBSPOT_PORTAL_ID'], stores: ['railway'],
     consoleUrl: 'https://app.hubspot.com/service-keys/2953901',
     login: 'confirm',
