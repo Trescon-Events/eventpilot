@@ -6,7 +6,7 @@ import { findWebsite, isBlocked, type Found } from './website-finder'
 import { findCategories, type CategoryGuess } from './category-finder'
 import { findProfileLink } from './link-fixer'
 import { NotCharged, paidCall, RateLimited, Uncertain } from './ledger'
-import { mvSettles, verdict, type EmailStatus } from './email-rules'
+import { mvSettles, verdict, zbReusable, type EmailStatus } from './email-rules'
 import { liveProviders } from './providers'
 import { ledgerStore } from './store'
 import { allRows, ok } from './db'
@@ -52,7 +52,7 @@ export async function website(name: string, country: string | null, payer: Payer
 export async function checkEmail(e: string, payer: Payer): Promise<{ status: EmailStatus; at: string | null }> {
   const p = liveProviders(), day = 864e5, meta = (provider: string) => ({ provider, operation: 'verify', callKey: `${provider}:verify:${e}`, ...payer })
   const mv = await paidCall(ledgerStore, meta('millionverifier'), () => p.millionVerifier(e), { reusable: (v, age) => v.result !== 'unknown' || age < day }).catch(x => { if (x instanceof NotCharged && !(x instanceof RateLimited)) return null; throw x })
-  const zb = mvSettles(mv?.value ?? null) ? null : await paidCall(ledgerStore, meta('zerobounce'), () => p.zeroBounce(e), { reusable: (v, age) => v.status !== 'unknown' || age < day })
+  const zb = mvSettles(mv?.value ?? null) ? null : await paidCall(ledgerStore, meta('zerobounce'), () => p.zeroBounce(e), { reusable: zbReusable })
   const status = verdict(mv?.value ?? null, zb?.value ?? null)
   return { status, at: status === 'unknown' ? null : [mv?.at, zb?.at].filter((x): x is string => !!x).sort()[0] ?? null }
 }

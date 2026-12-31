@@ -1,30 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lastBounced, makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
-import { changesFor, NEVER, type Changes } from './hubspot-fields'
+import { makeHubSpot, readDefs, type Outgoing } from './hubspot-bulk'
+import { changesFor, COMPANY_FIELDS, CONTACT_FIELDS, NEVER, propertyFor, type Changes } from './hubspot-fields'
 import { fakeHubSpot } from './testing/fake-hubspot.mjs'
 
-const MAP = { 'contact.tags': 'smart_data_tags', 'contact.emailStatus': 'email_check_result' }
+const MAP = { 'contact.tags': 'smart_data_tags', 'contact.emailCheckedOn': 'email_checked_on' }
 const person = (n: string, over: Partial<Outgoing> = {}, values: Outgoing['values'] = {}): Outgoing => ({
-  id: n, email: `${n}@bank.example`, linkedinUrl: `https://www.linkedin.com/in/${n}`, list: 'ready', checkedAt: new Date().toISOString(), keepHubspotEmail: false,
-  values: { firstName: n, lastName: 'Rao', jobTitle: 'Director', company: 'Bank', website: 'bank.example', country: 'India', linkedin: `https://www.linkedin.com/in/${n}`, l1: 'Banking', l2: ['Banks'], source: 'DRT Bulk Upload', tags: ['Event A', 'Delegate'], emailStatus: 'Good', seniority: 'c_suite', ...values },
+  id: n, email: `${n}@bank.example`, linkedinUrl: `https://www.linkedin.com/in/${n}`, checkedAt: new Date().toISOString(), keepHubspotEmail: false,
+  values: { firstName: n, lastName: 'Rao', jobTitle: 'Director', company: 'Bank', website: 'bank.example', country: 'India', linkedin: `https://www.linkedin.com/in/${n}`, l1: 'Banking', l2: ['Banks'], source: 'DRT Bulk Upload', tags: ['Event A', 'Delegate'], emailCheckedOn: '2026-12-29', seniority: 'c_suite', ...values },
   company: { domain: 'bank.example', checkedAt: null, values: { name: 'Bank', country: 'India', l1: 'Banking', l2: ['Banks'] } }, ...over,
 })
 async function setup() {
   const hs = fakeHubSpot(), log: { object: string; hubspotId: string; action: string; changes: Changes }[] = []
   const store = { log: async (e: typeof log) => { log.push(...e); return async () => { for (const x of e) log.splice(log.indexOf(x), 1) } } }
   const api = makeHubSpot(hs.call as never, MAP, await readDefs(hs.call as never, MAP))
-  const lists = { ready: await api.makeList('E | R | Ready', 7), risky: await api.makeList('E | R | Risky - do not bulk send', 7) }
+  const lists = await api.makeList('E | R', 7)
   return { hs, log, api, lists, store, send: (p: Outgoing[]) => api.send(p, lists, store as never), contacts: () => Object.values(hs.state.contacts) as { id: string; properties: Record<string, string | null> }[] }
 }
 
-test('new people are created, linked to one company and put in the right list; sending again makes no duplicates', async () => {
-  const t = await setup(), people = [person('asha'), person('ravi', { list: 'risky' })]
+test('new people are created, linked to one company and put in the list; sending again makes no duplicates', async () => {
+  const t = await setup(), people = [person('asha'), person('ravi')]
   assert.deepEqual((await t.send(people)).map(r => r.action), ['create', 'create'])
   assert.deepEqual((await t.send(people)).map(r => r.action), ['same', 'same'])
   assert.equal(t.contacts().length, 2); assert.equal(Object.keys(t.hs.state.companies).length, 1); assert.equal((t.hs.state as never as { links: [] }).links.length, 2)
   const by = (n: string) => t.contacts().find(c => c.properties.firstname === n)!
-  assert.deepEqual((t.hs.state.lists as never as Record<string, { ids: string[] }>)[t.lists.ready].ids, [by('asha').id]); assert.deepEqual((t.hs.state.lists as never as Record<string, { ids: string[] }>)[t.lists.risky].ids, [by('ravi').id])
+  assert.deepEqual([...(t.hs.state.lists as never as Record<string, { ids: string[] }>)[t.lists].ids].sort(), [by('asha').id, by('ravi').id].sort()); assert.equal(by('asha').properties.email_checked_on, '2026-12-29'); assert.equal(by('asha').properties.email_check_result ?? null, null)
   assert.equal(by('asha').properties.hs_seniority, 'executive'); assert.equal(by('asha').properties.smart_data_tags, 'Event A\nDelegate')
 })
 
@@ -53,7 +53,7 @@ test('the same LinkedIn profile with another email goes to review, and is only u
   const [r] = await t.send([person('asha')]); assert.equal(r.action, 'review'); assert.match(r.why!, /asha@old\.example/); assert.equal(t.contacts().length, 1)
   const [again] = await t.send([person('asha', { keepHubspotEmail: true })]); assert.equal(again.action, 'update'); assert.equal(rec.properties.email, 'asha@old.example')
   // The address HubSpot keeps was never checked by us.
-  assert.equal(rec.properties.email_check_result ?? null, null); const l = t.hs.state.lists as never as Record<string, { ids: string[] }>; assert.deepEqual([l[t.lists.ready].ids, l[t.lists.risky].ids], [[], [rec.id]])
+  assert.equal(rec.properties.email_checked_on ?? null, null); assert.deepEqual((t.hs.state.lists as never as Record<string, { ids: string[] }>)[t.lists].ids, [rec.id])
 })
 
 test('unsubscribed and hard bounced people are left alone and out of the lists', async () => {
@@ -79,8 +79,8 @@ test('stopped half way, a second run finishes without duplicates', async () => {
 })
 
 test('list names that are taken get the request number', async () => {
-  const t = await setup(); const again = await t.api.makeList('E | R | Ready', 9)
-  assert.notEqual(again, t.lists.ready); assert.equal(await t.api.makeList('E | R | Ready', 9), again)
+  const t = await setup(); const again = await t.api.makeList('E | R', 9)
+  assert.notEqual(again, t.lists); assert.equal(await t.api.makeList('E | R', 9), again)
 })
 
 test('owner, lifecycle, consent and email settings can never be mapped; a choice HubSpot does not have is not sent', () => {
@@ -103,15 +103,9 @@ test('a company HubSpot refuses stops only its own people, and a new company is 
   assert.equal(Object.keys(t.hs.state.companies).length, 1)
 })
 
-test('an old soft bounce stops nobody; when the most recent email bounced the person is sent, but as risky', async () => {
-  const t = await setup(), add = (n: string, bounce: string, delivered: string) => { const r = t.hs.add('contacts', { email: `${n}@bank.example`, hs_email_bounce: '1', hs_email_delivered: '99' }) as unknown as { id: string; properties: Record<string, string | null>; history: Record<string, unknown> }; r.history.hs_email_bounce = [{ value: '1', timestamp: bounce }]; r.history.hs_email_delivered = [{ value: '99', timestamp: delivered }]; return r }
-  const old = add('asha', '2025-12-16T12:00:00Z', '2026-12-14T09:00:00Z'), late = add('ravi', '2026-12-16T19:00:00Z', '2026-11-18T05:00:00Z')
-  const r = await t.send([person('asha'), person('ravi')]), l = t.hs.state.lists as never as Record<string, { ids: string[] }>
-  assert.deepEqual(r.map(x => [x.id, x.action, !!x.bounced]).sort(), [['asha', 'update', false], ['ravi', 'update', true]])
-  assert.deepEqual([l[t.lists.ready].ids, l[t.lists.risky].ids], [[old.id], [late.id]]); assert.deepEqual([old, late].map(x => x.properties.email_check_result), ['Good', 'Risky'])
-  assert.ok(!lastBounced({}) && !lastBounced(undefined) && !lastBounced({ hs_email_bounce: [{ value: '0', timestamp: '2026-12-16T19:00:00Z' }] }))
-  assert.ok(lastBounced({ hs_email_bounce: [{ value: '1', timestamp: '2026-12-16T19:00:00Z' }] }))   // never delivered
-  const same = '2025-12-16T12:36:06.146Z'; assert.ok(!lastBounced({ hs_email_bounce: [{ value: '1', timestamp: same }], hs_email_delivered: [{ value: '90', timestamp: same }] }))   // both counts copied in when the contact was made
+test('a soft bounce stops nobody and marks nobody: HubSpot looks after deliverability', async () => {
+  const t = await setup(), rec = t.hs.add('contacts', { email: 'asha@bank.example', hs_email_bounce: '1' }), r = await t.send([person('asha')])
+  assert.deepEqual(r.map(x => [x.action, x.why]), [['update', undefined]]); assert.deepEqual((t.hs.state.lists as never as Record<string, { ids: string[] }>)[t.lists].ids, [rec.id]); assert.equal(rec.properties.email_check_result ?? null, null)
 })
 
 test('a HubSpot company with a clearly different name is not touched, and its people wait for DRT', async () => {
@@ -135,4 +129,11 @@ test('DRT says HubSpot has no such company: one new company is made, once', asyn
 test('of several companies at one website, the one with our name is used', async () => {
   const t = await setup(); t.hs.add('companies', { name: 'Bank Resort Bali', domain: 'bank.example' }); t.hs.add('companies', { name: 'Somebody Else', domain: 'bank.example' }); const hit = t.hs.add('companies', { name: 'Zeta Ltd', domain: 'bank.example' }), p = person('asha')
   await t.send([{ ...p, company: { ...p.company, values: { name: 'Zeta' } } }]); assert.deepEqual((t.hs.state as never as { links: { to: string }[] }).links.map(l => l.to), [hit.id])
+})
+
+test('a HubSpot default field cannot be pointed at another field; our own fields can', () => {
+  const field = (k: string) => CONTACT_FIELDS.find(f => f.key === k)!
+  assert.equal(propertyFor('contact', field('jobTitle'), { 'contact.jobTitle': 'industry_field' }), 'jobtitle'); assert.equal(propertyFor('contact', field('phone'), { 'contact.phone': null }), 'phone')
+  assert.equal(propertyFor('contact', field('industry'), { 'contact.industry': 'other_field' }), 'other_field')
+  assert.deepEqual([...CONTACT_FIELDS, ...COMPANY_FIELDS].filter(f => f.native).map(f => f.property), ['firstname', 'lastname', 'jobtitle', 'company', 'website', 'country', 'city', 'hs_linkedin_url', 'hs_seniority', 'state', 'mobilephone', 'phone', 'name', 'domain', 'country', 'numberofemployees', 'state', 'city', 'linkedin_company_page', 'description', 'founded_year', 'annualrevenue'])
 })

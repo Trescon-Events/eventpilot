@@ -136,7 +136,7 @@ export default function LookupPage() {
                 {row('Job title', p.jobTitle)}
                 {row('Company', p.company?.name)}
                 {row('Country', p.country)}
-                {row('Email', p.email && <>{p.email.address} <Badge color={p.email.status === 'good' ? 'teal' : 'amber'}>{p.email.status === 'good' ? 'Good' : p.email.status === 'risky' ? 'Risky' : 'Not confirmed'}</Badge> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{p.email.source}{p.email.checkedAt ? `, checked ${new Date(p.email.checkedAt).toLocaleDateString()}` : ''}</span></>)}
+                {row('Email', p.email && <>{p.email.address} {p.email.status === 'unknown' && <Badge color="grey">Not confirmed yet</Badge>} <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{p.email.source}{p.email.checkedAt ? `, checked ${new Date(p.email.checkedAt).toLocaleDateString()}` : ''}</span></>)}
                 {p.phones.map(ph => <div key={ph.phone}>{row('Phone', <>{ph.phone} {ph.doNotCall && <Badge color="red">Do not call</Badge>} <span style={{ fontSize: 12, color: 'var(--ink3)' }}>{ph.kind}, {ph.source}</span></>)}</div>)}
                 {!p.phones.length && !result.phonePending && <div><button style={button(false, busy || !left?.phones)} disabled={busy || !left?.phones} onClick={() => void go(true)}>Get phone number</button> <span style={{ fontSize: 12, color: 'var(--ink3)' }}>Costs more: about 6 Lusha credits, or 6 Apollo credits. Uses one of today&apos;s phone lookups.</span></div>}
               </>}

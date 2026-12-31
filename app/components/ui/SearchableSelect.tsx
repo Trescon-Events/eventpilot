@@ -23,6 +23,11 @@ interface SearchableSelectProps {
   emptyOptionLabel?: string
   /** Smaller trigger height for inline table cells vs. a full modal form field. */
   compact?: boolean
+  /** Adds a last row that makes a new entry from what was typed. Not shown when an entry already has that name. */
+  onCreate?: (typed: string) => void
+  createLabel?: string
+  ariaLabel?: string
+  disabled?: boolean
 }
 
 /**
@@ -30,7 +35,7 @@ interface SearchableSelectProps {
  * and automatically sorts all options in ascending alphabetical order.
  * Keyboard: type to filter, ↑/↓ to navigate, Enter to select, Esc to close.
  */
-export function SearchableSelect({ options, value, onChange, placeholder = 'Search…', emptyOptionLabel, compact }: SearchableSelectProps) {
+export function SearchableSelect({ options, value, onChange, placeholder = 'Search…', emptyOptionLabel, compact, onCreate, createLabel = 'Create a new one', ariaLabel, disabled }: SearchableSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
@@ -69,6 +74,9 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
     return () => document.removeEventListener('mousedown', onMouseDown)
   }, [open])
 
+  const typed = query.trim(), canCreate = !!onCreate && !options.some(o => o.label.trim().toLowerCase() === typed.toLowerCase())
+  function create() { setOpen(false); setQuery(''); onCreate?.(typed) }
+
   function pick(option: ComboOption) {
     onChange(option.id)
     setOpen(false)
@@ -80,7 +88,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopPropagation()
       if (!open) setOpen(true)
-      setHighlight(h => Math.min(h + 1, Math.max(0, listItems.length - 1)))
+      setHighlight(h => Math.min(h + 1, Math.max(0, listItems.length - (canCreate ? 0 : 1))))
       return
     }
     if (e.key === 'ArrowUp') {
@@ -93,6 +101,9 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
       if (open && listItems[highlight]) {
         e.preventDefault(); e.stopPropagation()
         pick(listItems[highlight])
+      } else if (open && canCreate) {
+        e.preventDefault(); e.stopPropagation()
+        create()
       }
     }
   }
@@ -100,12 +111,15 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
   const displayValue = open ? query : (selected ? selected.label : '')
 
   return (
-    <div ref={containerRef} style={{ position: 'relative', width: compact ? 'auto' : '100%', minWidth: compact ? '160px' : 'auto' }}>
+    <div ref={containerRef} onBlur={e => { if (e.relatedTarget && !containerRef.current?.contains(e.relatedTarget as Node)) { setOpen(false); setQuery('') } }} style={{ position: 'relative', width: compact ? 'auto' : '100%', minWidth: compact ? '160px' : 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', position: 'relative', width: '100%' }}>
         <input
           ref={inputRef}
           type="text"
+          aria-label={ariaLabel}
+          disabled={disabled}
           value={displayValue}
+          onClick={() => { if (!open) { setOpen(true); setQuery(''); setHighlight(0) } }}
           onChange={e => {
             setQuery(e.target.value)
             if (!open) setOpen(true)
@@ -135,6 +149,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
         <button
           type="button"
           tabIndex={-1}
+          disabled={disabled}
           onClick={() => {
             if (open) {
               setOpen(false)
@@ -203,6 +218,9 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Sear
               </div>
             ))}
           </div>
+          {canCreate && (
+            <div onMouseDown={e => { e.preventDefault(); create() }} onMouseEnter={() => setHighlight(listItems.length)} style={{ padding: '10px 14px', cursor: 'pointer', fontSize: '13px', fontWeight: 700, color: 'var(--teal)', borderTop: '1px solid var(--border)', background: highlight >= listItems.length ? 'var(--card-hi)' : 'transparent' }}>+ {createLabel}{typed ? `: “${typed}”` : ''}</div>
+          )}
         </div>
       )}
     </div>

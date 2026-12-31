@@ -14,6 +14,7 @@ import { findOneWebsite, readSource, sourceFinished } from '@/app/lib/smart-data
 import { advance, leadId, loadRequest, sweepRequests } from '@/app/lib/smart-data/requests'
 import { tell } from '@/app/lib/smart-data/request-tell'
 import { nightlyFields } from '@/app/lib/smart-data/fields'
+import { weeklyProviderCheck } from '@/app/lib/smart-data/provider-check'
 import { suggestLinks } from '@/app/lib/smart-data/event-targets'
 import { proposeCleanup, runApproved } from '@/app/lib/smart-data/cleanup'
 
@@ -107,7 +108,7 @@ function every(ms: number, name: string, job: () => Promise<unknown>) {
   const go = () => { if (running || stopping) return; running = true; void job().catch(e => console.error(`[data-worker] ${name}:`, e instanceof Error ? e.message : e)).finally(() => { running = false }) }
   go(); setInterval(go, ms).unref()
 }
-if (!process.env.DATA_WORKER_ONCE) { every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep); every(3600_000, 'clean-up proposal', proposeCleanup); every(3600_000, 'dropdown values', async () => { await nightlyFields(); await suggestLinks() }); every(60_000, 'clean-up', () => runApproved(() => stopping)) }
+if (!process.env.DATA_WORKER_ONCE) { every(30_000, 'late phones', () => collectLatePhones()); every(60_000, 'requests', sweep); every(3600_000, 'clean-up proposal', proposeCleanup); every(3600_000, 'dropdown values', async () => { await nightlyFields(); await suggestLinks() }); every(3600_000, 'provider fields', () => weeklyProviderCheck()); every(60_000, 'clean-up', () => runApproved(() => stopping)) }
 
 console.log(`[data-worker] started (${CONCURRENCY} at a time)`)
 void Promise.all(Array.from({ length: CONCURRENCY }, loop)).then(() => { console.log('[data-worker] stopped cleanly'); process.exit(0) })

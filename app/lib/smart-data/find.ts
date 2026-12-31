@@ -100,7 +100,7 @@ export function apolloEngine(s: Pick<Scope, 'at' | 'not'>, post: typeof apolloPo
 /* ---------- HubSpot ---------- */
 const PROPS = ['firstname', 'lastname', 'email', 'jobtitle', 'company', 'country', 'linkedin', 'hs_linkedin_url', 'hs_email_optout', 'hs_email_hard_bounce_reason_enum']
 /* The same rule as `reachable`, as search conditions: people who can be emailed meet all of CLEAR, the others at least one of STOPPED. Checked with HubSpot
-   on 29 Dec 2026: NEQ includes people whose field is empty. Only a hard bounce stops someone; whether the most recent email bounced is checked when they are looked up. */
+   on 29 Dec 2026: NEQ includes people whose field is empty. Of the bounces, only a hard one stops someone. */
 const CLEAR = [{ propertyName: 'hs_email_optout', operator: 'NEQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'NOT_HAS_PROPERTY' }]
 const STOPPED = [{ propertyName: 'hs_email_optout', operator: 'EQ', value: 'true' }, { propertyName: 'hs_email_hard_bounce_reason_enum', operator: 'HAS_PROPERTY' }]
 const reachable = (p: Json) => p.hs_email_optout !== 'true' && !p.hs_email_hard_bounce_reason_enum

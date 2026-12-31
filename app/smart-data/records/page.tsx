@@ -26,7 +26,7 @@ export default function RecordsPage() {
           <thead><tr>{(kind === 'contacts' ? ['Name', 'Title', 'Company', 'Country', 'Email', 'Phone', 'Checked'] : ['Name', 'Website', 'Country', 'Industry', 'Employees', 'L2']).map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
           <tbody>{kind === 'contacts' ? (d.rows as Contact[]).map(c => <tr key={c.id}>
             <td style={td}>{c.linkedin_url ? <a href={c.linkedin_url} target="_blank" rel="noreferrer">{c.full_name}</a> : c.full_name}</td><td style={td}>{c.job_title}</td><td style={td}>{c.company?.name}</td><td style={td}>{c.country}</td>
-            <td style={td}>{c.emails.map(e => <div key={e.email}>{e.email} <Badge color={e.status === 'good' ? 'teal' : e.status === 'risky' ? 'amber' : e.status === 'invalid' ? 'red' : 'grey'}>{e.former ? 'former job' : e.status}</Badge></div>)}</td>
+            <td style={td}>{c.emails.map(e => <div key={e.email}>{e.email} {e.former ? <Badge color="grey">former job</Badge> : e.status === 'invalid' ? <Badge color="red">does not work</Badge> : e.status === 'unknown' && <Badge color="grey">not confirmed yet</Badge>}</div>)}</td>
             <td style={td}>{c.phones.map(p => <div key={p.phone}>{p.phone}{p.do_not_call && <Badge color="red">do not call</Badge>}</div>)}</td><td style={td}>{c.enriched_at?.slice(0, 10).split('-').reverse().join('/') ?? '—'}</td>
           </tr>) : (d.rows as Company[]).map(c => <tr key={c.id}><td style={td}>{c.name}</td><td style={td}>{c.domain}</td><td style={td}>{c.country}</td><td style={td}>{c.industry}</td><td style={td}>{c.size_range}</td><td style={td}>{c.l2?.join('; ')}</td></tr>)}</tbody>
         </table></div>}</Card>}

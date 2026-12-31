@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { enrich, type EngineDeps, type EnrichResult, type Person } from './engine'
 import { paidCall, Uncertain, OutOfCredits, NotCharged, Waiting, paidLater, type LedgerStore, type LedgerRow } from './ledger'
-import { verdict } from './email-rules'
+import { verdict, zbReusable } from './email-rules'
 import { linkedinKey, domainOf, sameCompany, samePersonName, companyKey } from './normalize'
 import { liveProviders, type Providers } from './providers'
 
@@ -347,8 +347,17 @@ test('in a job, a checker without credits costs only the suggestion, not the per
   assert.equal(r.person.jobTitle, 'CTO'); assert.equal(r.person.email ?? null, null); assert.ok(r.asked!.some(k => k.startsWith('apollo:email:')))
 })
 
-test('the most recent email to a good address bounced: it is shown as risky, and nobody is blocked', async () => {
-  const hit = (bounced?: string[]) => async () => ({ hubspotId: '1', person: { emails: [] }, phones: [], doNotContact: null, bounced }), held = async () => heldPerson({ email: { address: 'a@acme.com', status: 'good', source: 'x', checkedAt: ago(1) } })
-  const r = await run(deps({ hubspot: hit(['a@acme.com']), records: held })); assert.equal(r.blocked ?? null, null); assert.equal(r.person.email?.status, 'risky'); assert.match(r.notes.join(), /most recent email .* bounced/)
-  assert.equal((await run(deps({ hubspot: hit(['old@acme.com']), records: held }))).person.email?.status, 'good')
+test('a shared-style address such as md@ is used; one saved without its reason is asked again; other "do not mail" stays refused', () => {
+  const zb = (sub?: string) => ({ status: 'do_not_mail', ...(sub === undefined ? {} : { sub }) })
+  assert.deepEqual([zb('role_based'), zb('role_based_catch_all'), zb('disposable'), zb('toxic'), zb()].map(z => verdict(null, z)), ['good', 'risky', 'invalid', 'invalid', 'invalid'])
+  assert.deepEqual([zbReusable(zb(), 1), zbReusable(zb(''), 1e12), zbReusable({ status: 'valid' }, 1e12), zbReusable({ status: 'unknown' }, 864e5 + 1)], [false, true, true, false])
+})
+
+test('details from the field mapping: a new employer drops the old department, the same employer keeps it', async () => {
+  const old = new Date(Date.now() - 200 * 864e5).toISOString()
+  const held = (company: { name: string; domain: string }): Person => ({ id: 'c1', firstName: 'Asha', lastName: 'Rao', jobTitle: 'Head', linkedinUrl: 'https://www.linkedin.com/in/asha-rao', company: { ...company, kept: { founded: '1990' } }, kept: { department: 'Finance', state: 'Goa' }, detailsAt: old, email: { address: 'asha@old.com', status: 'good', source: 'x', checkedAt: old }, phones: [] })
+  const same = await run(deps({ records: async () => held({ name: 'Acme', domain: 'acme.com' }) }))
+  assert.deepEqual(same.person.kept, { department: 'Finance', state: 'Goa' }); assert.deepEqual(same.person.company!.kept, { founded: '1990' })
+  const moved = await run(deps({ records: async () => held({ name: 'Other Group', domain: 'other.com' }) }))
+  assert.equal(moved.person.company!.name, 'Acme'); assert.deepEqual(moved.person.kept, { state: 'Goa' }); assert.equal(moved.person.company!.kept, undefined)
 })

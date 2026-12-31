@@ -3,8 +3,10 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
 import { RateLimited, type LedgerStore } from './ledger'
 import type { EngineDeps, EnrichResult, HubSpotHit, Person } from './engine'
-import { BOUNCE_DATES, lastBounced } from './hubspot-bulk'
 import { liveProviders, type PersonQuery } from './providers'
+import { extraOf, JOB_EXTRA } from './source-fields'
+import { sourcesNow } from './mapping'
+import { sawFields } from './provider-check'
 import { linkedinKey, linkedinUrl, nameKey, companyKey, sameCompany, samePersonName, surelySame, emailOf, domainOf, phoneOf } from './normalize'
 
 const ok = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
@@ -82,16 +84,9 @@ async function hubspot(q: PersonQuery): Promise<HubSpotHit | null> {
   const p = hit.properties
   const stop = (p: Record<string, string | null>) => p.hs_email_optout === 'true' ? 'This person has unsubscribed (HubSpot).' : p.hs_email_hard_bounce_reason_enum ? 'Email to this person has hard bounced (HubSpot).' : null
   const doNotContact = hits.map(h => stop(h.properties)).find(Boolean) ?? null
-  const domain = domainOf(p.website), once = doNotContact ? [] : hits.filter(h => Number(h.properties.hs_email_bounce) > 0 && emailOf(h.properties.email))
-  let bounced: string[] = []
-  if (once.length) {   // the search does not say when, so the dates are read
-    const r = await fetch('https://api.hubapi.com/crm/v3/objects/contacts/batch/read', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ properties: ['email'], propertiesWithHistory: BOUNCE_DATES, inputs: once.map(h => ({ id: h.id })) }) })
-    if (r.status === 429) throw new RateLimited('HubSpot')
-    if (!r.ok) throw new Error(`HubSpot could not be read (${r.status})`)
-    bounced = (((await r.json()).results ?? []) as { properties: { email: string }; propertiesWithHistory: Parameters<typeof lastBounced>[0] }[]).filter(x => lastBounced(x.propertiesWithHistory)).map(x => emailOf(x.properties.email)!)
-  }
+  const domain = domainOf(p.website)
   return {
-    hubspotId: hit.id, doNotContact, bounced, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
+    hubspotId: hit.id, doNotContact, l2: (p.sub_industry_l2 ?? '').split(';').map(x => x.trim()).filter(Boolean), phones: [p.mobilephone, p.phone].map(phoneOf).filter((x): x is string => !!x),
     person: { firstName: p.firstname, lastName: p.lastname, jobTitle: p.jobtitle, country: p.country, city: p.city, linkedinUrl: linkedinKey(p.linkedin) ? p.linkedin : p.hs_linkedin_url, emails: emailOf(p.email) ? [emailOf(p.email)!] : [], company: p.company ? { name: p.company, domain, website: p.website } : null },
   }
 }
@@ -123,7 +118,7 @@ async function taken(email: string, p: Person) {
   return rows.some(({ contact: c }) => !surelySame({ firstName: c.first_name, lastName: c.last_name, linkedinUrl: c.linkedin_url }, p))
 }
 
-export const engineDeps = (): EngineDeps => ({ providers: liveProviders(), ledger: ledgerStore, records, hubspot, colleagues, taken })
+export const engineDeps = (): EngineDeps => ({ providers: liveProviders(process.env, fetch, { sources: sourcesNow, saw: sawFields }), ledger: ledgerStore, records, hubspot, colleagues, taken })
 
 /** A first purchase is logged before the person is saved. Tie it to them, so the clean-up can find the details in it. */
 export async function tieCalls(asked: string[] | undefined, contactId: string | null) {
@@ -143,6 +138,12 @@ export async function saveResult(r: EnrichResult, source: string): Promise<strin
 }
 
 const clash = (e: { code?: string } | null) => e?.code === '23505'
+/** `extra` with the new details added, or nothing when it would stay the same: other work writes to it too. */
+function extraNow(have: unknown, more: Record<string, string>, drop: string[] = []): { extra?: Record<string, unknown> } {
+  const old = (have ?? {}) as Record<string, unknown>, gone = drop.filter(k => k in old && !more[k])
+  if (!gone.length && Object.entries(more).every(([k, v]) => old[k] === v)) return {}
+  return { extra: { ...Object.fromEntries(Object.entries(old).filter(([k]) => !gone.includes(k))), ...more } }
+}
 const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''))
 
 async function saveCompany(c: NonNullable<Person['company']>, source: string, now: string, again = false): Promise<string | null> {
@@ -164,8 +165,12 @@ async function saveCompany(c: NonNullable<Person['company']>, source: string, no
     if (match) { ok(await table().update({ last_used_at: now }).eq('id', match.id)); return match.id }
   }
   const patch = clean({ website: c.website, country: c.country, industry: c.industry, size_range: c.size, domain })
-  if (id) { ok(await table().update({ ...patch, last_used_at: now, updated_at: now }).eq('id', id)); return id }
-  const r = await table().insert({ ...patch, name: c.name, name_key: nameKey(c.name), source, enriched_at: now }).select('id').single()
+  const more = extraOf(c.kept)
+  if (id) {
+    const extra = Object.keys(more).length ? extraNow(ok(await table().select('extra').eq('id', id).maybeSingle())?.extra, more) : {}
+    ok(await table().update({ ...patch, ...extra, last_used_at: now, updated_at: now }).eq('id', id)); return id
+  }
+  const r = await table().insert({ ...patch, ...extraNow({}, more), name: c.name, name_key: nameKey(c.name), source, enriched_at: now }).select('id').single()
   if (clash(r.error) && !again) return saveCompany(c, source, now, true)   // someone else added it a moment ago
   return ok(r)!.id
 }
@@ -173,7 +178,7 @@ async function saveCompany(c: NonNullable<Person['company']>, source: string, no
 /** Which record is this person? By LinkedIn link, then the record the lookup started from, then a shared email if the name fits
  *  and the links do not contradict each other (a mailbox such as info@ can belong to several people). */
 async function whichContact(p: Person, key: string | null) {
-  const get = () => supabaseAdmin.from('ld_contacts').select('id, first_name, last_name, linkedin_key, company_id')
+  const get = () => supabaseAdmin.from('ld_contacts').select('id, first_name, last_name, linkedin_key, company_id, extra')
   if (key) { const r = ok(await get().eq('linkedin_key', key).maybeSingle()); if (r) return r }
   if (p.id) { const r = ok(await get().eq('id', p.id).maybeSingle()); if (r && (!r.linkedin_key || !key)) return r }
   if (!p.email || !p.firstName || !p.lastName) return null
@@ -195,6 +200,7 @@ export async function savePerson(p: Person, source: string, again = false): Prom
   // A new employer replaces the whole job: the old title does not carry over.
   const moved = !!row?.company_id && !!companyId && companyId !== row.company_id && !p.company?.sameEmployer
   if (moved) { fields.job_title = p.jobTitle ?? null; fields.seniority = p.seniority ?? null }
+  Object.assign(fields, extraNow(row?.extra, extraOf(p.kept), moved ? [...JOB_EXTRA, ...Object.keys(row?.extra ?? {}).filter(k => k.startsWith('my_'))] : []))
   const w = row
     ? await supabaseAdmin.from('ld_contacts').update({ ...fields, ...(row.first_name && row.last_name ? {} : names), last_used_at: now, updated_at: now }).eq('id', row.id).select('id').single()
     : await supabaseAdmin.from('ld_contacts').insert({ ...names, ...fields, source }).select('id').single()
