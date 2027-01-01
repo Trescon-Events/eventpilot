@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Activity, Archive, BarChart3, Bell, ClipboardCheck, Code2, Globe, History, LayoutDashboard, List, Mail, Megaphone, PanelTop, Rocket, Search, ShieldCheck, TextCursorInput } from 'lucide-react'
+import { Activity, Archive, BarChart3, Bell, ClipboardCheck, Code2, Globe, History, LayoutDashboard, List, ListChecks, Mail, Megaphone, PanelTop, Rocket, Search, ShieldCheck, TextCursorInput } from 'lucide-react'
 import ModuleSidebar, { type SidebarGroup } from '@/app/components/ModuleSidebar'
 import { Select } from '@/app/components/ui'
 import { WEBSITES_COLOR } from '@/app/lib/registry/modules'
@@ -14,7 +14,7 @@ import { useSites } from './useSites'
    Counts show what waits for a person. Every page and API still enforces access on the server. */
 const ROOT = '/admin/websites'
 const ic = (I: React.ComponentType<{ size?: number }>) => <I size={16} />
-const ICON: Record<SectionSlug, React.ReactNode> = { 'traffic-alerts': ic(Bell), 'daily-summary': ic(Mail), 'content-check': ic(ClipboardCheck), seo: ic(Search), forms: ic(TextCursorInput), banners: ic(PanelTop), tracking: ic(BarChart3), ads: ic(Megaphone), access: ic(ShieldCheck), 'code-access': ic(Code2), activity: ic(Activity), history: ic(History) }
+const ICON: Record<SectionSlug, React.ReactNode> = { changes: ic(ListChecks), 'traffic-alerts': ic(Bell), 'daily-summary': ic(Mail), 'content-check': ic(ClipboardCheck), seo: ic(Search), forms: ic(TextCursorInput), banners: ic(PanelTop), tracking: ic(BarChart3), ads: ic(Megaphone), access: ic(ShieldCheck), 'code-access': ic(Code2), activity: ic(Activity), history: ic(History) }
 
 function useNarrow() {
   return useSyncExternalStore(

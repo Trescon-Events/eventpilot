@@ -6,6 +6,7 @@ import PageHeader from '@/app/components/PageHeader'
 import { sectionBySlug } from '@/app/components/websites/sections'
 import AdsPanel from '../AdsPanel'
 import BannersPanel from '../BannersPanel'
+import ChangesPanel from '../ChangesPanel'
 import CodeAccessPanel from '../CodeAccessPanel'
 import ContentCheck from '../ContentCheck'
 import CookieBannerPanel from '../CookieBannerPanel'
@@ -24,6 +25,7 @@ export default function SiteSection({ params }: { params: Promise<{ id: string; 
   if (!s) notFound()
   const body = () => {
     switch (s.slug) {
+      case 'changes': return <ChangesPanel eventId={id} />
       case 'seo': return <SeoPanel eventId={id} />
       case 'forms': return <FormsPanel eventId={id} />
       // A website on a series domain has the shared cookie banner; announcement bars and pop-ups need a website of its own that EventPilot can publish to.

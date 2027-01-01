@@ -5,6 +5,16 @@
 
 ---
 
+## Changes ("Check my change") (1 Jan 2027) — Claude Code with Madhu. NOT released: waits for Madhu's look at the screens
+
+- **What (`/admin/websites/<id>/changes`, every registered website):** after publishing, the team presses one button. EventPilot compares the website with its last look, works out the kind of change (new page, page removed, new section, key fact such as a price, date or venue, something new that matters for security, small change) and shows only the steps that kind needs. What it can check itself is ticked; clean small changes close by themselves. Madhu's aim: the team needs neither him nor Claude.
+- **Code:** `site-changes.ts` (pure, tested: snapshot of a page, comparison, steps, joining with open cards), `site-changes-store.ts` (reading, storage, answers, tasks), `api/events/website-admin/changes`, `ChangesPanel.tsx`.
+- **No SQL:** stored in `website_content_state` under `__pages__` (snapshot) and `__change__:<id>` (one card each). `content-scan.ts` now reads only real pages (paths starting with "/").
+- **Daily job:** `.github/workflows/website-changes.yml` calls `api/cron/website-changes`. People under Access > "Who is told" get one email per change that needs a person. Open for three days = one Web Dev task, in the person's own name (never the Super Admin's), which completes itself.
+- **Rules:** nothing on a website is changed here; titles and redirects go through the SEO editor and its approval. An unknown outside service, a risky file or form field needs an approver. A page counts as removed only after two "not found" answers; many at once = a failed publish and nothing is saved. Too early after publishing = "not visible yet", and it looks again by itself.
+- **Limits:** links to other websites are not tested; on websites drawn by scripts (Mumbai) text changes are mostly invisible, and the screen says so; menu, header and footer are compared on the home page only. The check comes after publishing, not before.
+
+---
 ## Websites in a folder of a shared domain (30 Dec 2026) — Claude Code with Madhu. Released 31 Dec 2026 on Madhu's "deploy"
 
 - **What:** Website Admin now recognises a site by domain AND folder (`worldaishow.com/philippines/`), so editions sharing one domain never mix pages, visits or searches. This is stage 1 of the World AI Show setup plan Madhu approved on 30 Dec 2026.

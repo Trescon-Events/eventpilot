@@ -1,5 +1,6 @@
 /* The pages of one website, in the order of the left panel. The slug is the last part of the address: /admin/websites/<id>/<slug>. */
 export const SITE_SECTIONS = [
+  { slug: 'changes', label: 'Changes', group: 'Monitor', help: 'After every change on the website: what EventPilot checked, and the steps that need you.' },
   { slug: 'traffic-alerts', label: 'Traffic alerts', group: 'Monitor', help: 'Tells the people under Access when visits or form leads change sharply.' },
   { slug: 'daily-summary', label: 'Daily summary', group: 'Monitor', help: 'One email a day with contacts and website visits.' },
   { slug: 'content-check', label: 'Content check', group: 'Monitor', help: 'Compares the words on the website with the event’s approved wording and figures.' },

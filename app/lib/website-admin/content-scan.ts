@@ -35,7 +35,7 @@ export async function scanSite(eventId: string, opts: { force?: boolean } = {}):
   if (!urls.length) return { error: 'No sitemap.xml found or it lists no current pages.' }
 
   const accepted = await loadAccepted(eventId)
-  const { data: prevRows } = await supabaseAdmin.from('website_content_state').select('path, content_hash, findings').eq('event_id', eventId)
+  const { data: prevRows } = await supabaseAdmin.from('website_content_state').select('path, content_hash, findings').eq('event_id', eventId).like('path', '/%')
   const prev = new Map((prevRows ?? []).map(r => [r.path as string, r as { path: string; content_hash: string; findings: (PageFinding & { numbers?: string[] })[] }]))
   const results: PageResult[] = []
   let i = 0, rechecked = 0

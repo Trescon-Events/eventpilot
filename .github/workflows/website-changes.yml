@@ -1,0 +1,20 @@
+name: Website changes (daily)
+
+# Calls /api/cron/website-changes once a day: compares each registered website with how it looked the day before, tells the website's chosen people about changes that
+# need a person, and turns a change left open for three days into a task. Uses the Railway direct URL (the primary host is behind Cloudflare, which challenges GitHub Actions IPs).
+on:
+  schedule:
+    - cron: '10 5 * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Call website-changes endpoint
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 400 \
+            -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "https://eventpilot-production-90c6.up.railway.app/api/cron/website-changes"
