@@ -78,6 +78,32 @@ export async function fetchDaily(eventId: string, leadEvent: string): Promise<Da
   } catch (e) { return { error: e instanceof Error ? e.message : 'Could not read Google Analytics.' } }
 }
 
+/* When may the comparison start? Google Analytics only counts visitors who accepted cookies, so the day a cookie banner goes on the figures drop for good. Comparing days after it with days before it
+   would raise a false "visits fell" every morning for four weeks. Yesterday and its comparison days reach 29 days back, so the first fair morning is 30 days after the day the banner went on. */
+export const FAIR_AFTER_DAYS = 30
+export type BannerChange = { on: boolean; at: string }
+/** Pure: since when has the banner been on without a break? Null = it is off, or never was on. */
+export function onSince(changes: BannerChange[]): string | null {
+  let since: string | null = null
+  for (const c of [...changes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) since = c.on ? since ?? c.at : null
+  return since
+}
+/** Pure: the first day (YYYY-MM-DD) the alerts compare like with like. */
+export const fairFrom = (since: string | null) => (since ? new Date(Date.parse(since) + FAIR_AFTER_DAYS * 86400000).toISOString().slice(0, 10) : null)
+export const REMIND = { everyDays: 7, times: 3 }
+/** Pure: is a reminder to switch the alerts on due? It stops when somebody decides (either way), and after three. */
+export function reminderDue(s: { decided: boolean; from: string | null; today: string; sent: number; lastSent: string | null }): boolean {
+  if (s.decided || !s.from || s.today < s.from || s.sent >= REMIND.times) return false
+  return !s.lastSent || Date.parse(s.today) - Date.parse(s.lastSent.slice(0, 10)) >= REMIND.everyDays * 86400000
+}
+
+/** What the person who gets an alert should do, in their own hands. */
+export const TODO: Record<string, string> = {
+  drop: 'Open the website on your phone and check that it loads. If it does, ask whether a campaign ended, then open Tracking and press "Check now" to see that Google Analytics still runs.',
+  spike: 'Open Ads & campaigns to see where the visits came from. If a campaign explains it, there is nothing to do. Many visits from one unknown source are usually robots: nothing to fix.',
+  leads: 'Open Forms and run the check, then open an enquiry form on the website and see that it appears and can be filled in. If it does not, tell the person who looks after the website today.',
+}
+
 export type Alert = { key: string; text: string }
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1)
 

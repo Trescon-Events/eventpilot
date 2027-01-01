@@ -4,8 +4,11 @@ import { scanSite } from '@/app/lib/website-admin/content-scan'
 import { notifyWebsiteAdmins } from '@/app/lib/website-admin/notify'
 import { compare, scanTracking } from '@/app/lib/website-admin/tracking'
 import { liveRegister } from '@/app/lib/website-admin/tracking-register'
-import { evaluate, fetchDaily } from '@/app/lib/website-admin/visit-alerts'
-import { liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
+import { DEFAULT_ALERTS, evaluate, fetchDaily, REMIND, reminderDue, TODO } from '@/app/lib/website-admin/visit-alerts'
+import { alertsStart, liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
+import { dubaiNow } from '@/app/lib/website-admin/daily-summary-time'
+import { siteProfile } from '@/app/lib/website-admin/profiles'
+import { siteUrl } from '@/app/lib/badges/client-approval'
 import { homeUrl, scopeOf } from '@/app/lib/website-admin/scope'
 
 /* GET /api/cron/website-content-check   Auth: Authorization: Bearer <CRON_SECRET>   Scheduled daily by .github/workflows/website-content-check.yml.
@@ -68,8 +71,10 @@ async function trackingDrift(eventId: string): Promise<string> {
 
 /* Web-visit alerts: yesterday vs the same weekday over the previous 4 weeks, against the thresholds the team saved (Traffic alerts tab). Once per day per site (last alerted date kept under the reserved path '__visits__'). */
 async function visitCheck(eventId: string): Promise<string> {
-  const a = await liveAlerts(eventId)
-  if (!a || !a.enabled) return 'switched off'
+  const [a, { from }] = await Promise.all([liveAlerts(eventId), alertsStart(eventId)]), { today } = dubaiNow()
+  if (!a) return remindToSwitchOn(eventId, from, today)
+  if (!a.enabled) return 'switched off'
+  if (from && today < from) return `starts on ${from}: the cookie banner went on less than 30 days ago`
   const d = await fetchDaily(eventId, a.leads.event_name)
   if ('error' in d) return `skipped: ${d.error}`      // a failed read never raises an alert
   const ev = evaluate(a, d.days)
@@ -82,8 +87,30 @@ async function visitCheck(eventId: string): Promise<string> {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   await notifyWebsiteAdmins(eventId, {
     subject: `Website visits: ${ev.alerts.length} alert(s) for ${d.host}`,
-    html: `<p>Yesterday's figures for <b>${esc(d.host)}</b> crossed a threshold set in Website &gt; Traffic alerts:</p><ul>${ev.alerts.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul><p>Figures come from Google Analytics and only count visitors who accepted cookies. Nothing was changed on the site.</p>`,
+    html: `<p>Yesterday's figures for <b>${esc(d.host)}</b> crossed a threshold set in Website &gt; Traffic alerts:</p><ul>${ev.alerts.map(x => `<li>${esc(x.text)}<br><b>What to do:</b> ${esc(TODO[x.key] ?? '')}</li>`).join('')}</ul><p><a href="${siteUrl()}/admin/websites/${eventId}">Open this website in EventPilot</a></p><p>Figures come from Google Analytics and only count visitors who accepted cookies. Nothing was changed on the site.</p>`,
     bellTitle: 'Website visits: alert', bellBody: ev.alerts[0].text, link: `/admin/websites/${eventId}`,
   })
   return `${day}: ${ev.alerts.length} alert(s) sent`
+}
+
+/* Nobody has decided about the alerts yet, and there are now four weeks of comparable visits: tell the people of this website, with the two buttons they can press. Weekly, three times at most
+   (kept under the reserved path '__visits_reminder__'); the to-do on the website's overview stays until somebody decides. */
+async function remindToSwitchOn(eventId: string, from: string | null, today: string): Promise<string> {
+  if (!from || today < from) return 'not set up'
+  const { data: prev, error } = await supabaseAdmin.from('website_content_state').select('content_hash, checked_at').eq('event_id', eventId).eq('path', '__visits_reminder__').maybeSingle()
+  if (error) return `skipped: ${error.message}`
+  const sent = Number(prev?.content_hash ?? 0) || 0
+  if (!reminderDue({ decided: false, from, today, sent, lastSent: (prev?.checked_at as string | null) ?? null })) return `not set up, reminded ${sent}x`
+  const d = await fetchDaily(eventId, DEFAULT_ALERTS.leads.event_name)
+  if ('error' in d) return `reminder skipped: ${d.error}`     // no figures to compare: asking people to switch it on would be pointless
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  const name = (await siteProfile(eventId).catch(() => null))?.name ?? d.host, link = `/admin/websites/${eventId}/traffic-alerts`
+  const reached = await notifyWebsiteAdmins(eventId, {
+    subject: `${name}: please switch on the traffic alerts`,
+    html: `<p>EventPilot now has four full weeks of visits for <b>${esc(name)}</b>, so it can warn you when visits or enquiries change sharply.</p><p><b>What to do (one minute):</b></p><ol><li><a href="${siteUrl()}${link}">Open Traffic alerts for this website</a>.</li><li>Press <b>Switch on</b>. The suggested settings are fine to start with.</li><li>If this website does not need alerts, press <b>Not needed</b> instead.</li></ol><p>Either way the reminder stops${sent + 1 < REMIND.times ? '; otherwise it comes again in a week' : '. This is the last one'}.</p>`,
+    bellTitle: 'Switch on the traffic alerts', bellBody: `${name}: EventPilot now has enough visits to compare with. Open Traffic alerts and press Switch on.`, link,
+  })
+  if (!reached) return 'reminder: nobody to tell'
+  await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path: '__visits_reminder__', content_hash: String(sent + 1), findings: [], checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
+  return `reminder ${sent + 1} sent`
 }

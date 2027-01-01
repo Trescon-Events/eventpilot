@@ -6,8 +6,9 @@ export type Overview = {
   site: null | { live_url: string | null; repo_url: string | null; preview_url: string | null; hosting_provider: string | null; commissioning_state: string | null }
   connections: { provider: string; status: string; property_ref: string | null; last_verified_at: string | null; last_error: string | null }[]
   health: { check_key: string; status: string; detail: string; checked_at: string }[]
-  waiting: { kind: string; created_at: string }[]; approvers: number; lastChange: { action: string; actor_name: string | null; created_at: string } | null
+  waiting: { kind: string; created_at: string }[]; approvers: number; told?: number | null; lastChange: { action: string; actor_name: string | null; created_at: string } | null
   seriesHome?: boolean; cookieBanner?: boolean | null   // the page of a series; the shared cookie banner (null = this website has none)
+  alertsWaiting?: boolean   // the traffic alerts can start, and nobody has decided yet
   forms?: { checked: boolean; fix: number } | null   // websites of a series only
 }
 export function useOverview(eventId: string): { ov: Overview | null; err: string } {

@@ -3,9 +3,10 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole } from '@/app/lib/website-admin/access'
 import { logWebsiteAudit } from '@/app/lib/website-admin/audit'
+import { dubaiNow } from '@/app/lib/website-admin/daily-summary-time'
 import { recordVersion, markPublished, listVersions } from '@/app/lib/website-admin/versions'
 import { DEFAULT_ALERTS, evaluate, fetchDaily, validateAlerts, type VisitAlerts } from '@/app/lib/website-admin/visit-alerts'
-import { liveAlerts, ALERTS_KIND } from '@/app/lib/website-admin/visit-alerts-store'
+import { alertsStart, liveAlerts, ALERTS_KIND } from '@/app/lib/website-admin/visit-alerts-store'
 
 /* Web-visit alerts settings. Low-risk, so anyone with Website Admin access saves directly (no approver); every save is a version that can be restored.
    GET  ?event_id=X                           -> live settings (defaults if none saved), versions.
@@ -17,8 +18,8 @@ export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get('event_id') ?? ''
   if (!ID.test(eventId)) return NextResponse.json({ error: 'event_id required' }, { status: 400 })
   if (!(await websiteRole(getSession(req), eventId))) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 })
-  const [live, versions] = await Promise.all([liveAlerts(eventId), listVersions(eventId, ALERTS_KIND, 20)])
-  return NextResponse.json({ saved: !!live, settings: live ?? DEFAULT_ALERTS, versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, restored_from: v.restored_from })) })
+  const [live, versions, start] = await Promise.all([liveAlerts(eventId), listVersions(eventId, ALERTS_KIND, 20), alertsStart(eventId)])
+  return NextResponse.json({ saved: !!live, settings: live ?? DEFAULT_ALERTS, start: start.from && start.from > dubaiNow().today ? start.from : null, versions: versions.map(v => ({ id: v.id, status: v.status, note: v.note, created_at: v.created_at, restored_from: v.restored_from })) })
 }
 
 export async function POST(req: NextRequest) {
@@ -43,14 +44,14 @@ export async function POST(req: NextRequest) {
     const ver = await recordVersion({ eventId, kind: ALERTS_KIND, snapshot: settings, note, createdBy: sid, status: 'pending', restoredFrom })
     if (!ver || !(await markPublished(ver.id, sid))) return NextResponse.json({ error: 'Could not save.' }, { status: 500 })
     await logWebsiteAudit(req, { eventId, action: auditAction, targetType: 'website_version', targetId: ver.id })
-    return NextResponse.json({ ok: true, message: settings.enabled ? 'Saved. The daily check now uses these thresholds.' : 'Saved. Alerts are switched off.' })
+    return NextResponse.json({ ok: true, message: settings.enabled ? 'Saved. The daily check now uses these thresholds.' : 'Saved. Alerts are switched off, and nobody is reminded.' })
   }
 
   if (b?.action === 'save') {
     const checked = validateAlerts(b.settings)
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
-    const before = (await liveAlerts(eventId)) ?? DEFAULT_ALERTS
-    if (JSON.stringify(before) === JSON.stringify(checked.value)) return NextResponse.json({ error: 'Nothing has changed.' }, { status: 400 })
+    const before = await liveAlerts(eventId)   // null = nobody decided yet: then "no alerts" is a decision too, and it ends the reminders
+    if (before && JSON.stringify(before) === JSON.stringify(checked.value)) return NextResponse.json({ error: 'Nothing has changed.' }, { status: 400 })
     return saveAndPublish(checked.value, (b.note ?? '').slice(0, 300) || undefined, null, 'visit_alerts_saved')
   }
   if (b?.action === 'restore' && b.version_id) {
