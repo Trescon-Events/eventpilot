@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Button from '@/app/components/ui/Button'
 import { Select, Textarea } from '@/app/components/ui/Field'
 import { EventLite, PRIORITIES, StaffLite, Task, TaskPriority, TaskSaveValues, TaskType, VendorContact, isBrandingStaff } from './types'
+import { noteParts } from '@/app/lib/task-notes'
 import { CUSTOM_SCROLLBAR_STYLE, SearchableSelect } from './ui'
 
 interface Props {
@@ -32,6 +33,7 @@ export default function TaskModal({ task, staff, events, taskTypes, counts, curr
   const [deadline, setDeadline] = useState(task?.deadline ?? '')
   const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? 'Medium')
   const [remarks, setRemarks] = useState(task?.remarks ?? '')
+  const [editNote, setEditNote] = useState(!task?.remarks?.trim())   // an existing note is read first, with working links; Edit opens the box
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showAllStaff, setShowAllStaff] = useState(false)
@@ -326,15 +328,28 @@ export default function TaskModal({ task, staff, events, taskTypes, counts, curr
             </Field>
           </div>
 
-          <Field label="Remarks / Note">
+          {!editNote && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>Remarks / Note</span>
+                <Button variant="ghost" onClick={() => setEditNote(true)}>Edit note</Button>
+              </div>
+              <div style={{ fontSize: '14px', lineHeight: 1.6, padding: '11px 16px', border: '1px solid var(--border-light)', borderRadius: '10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {noteParts(remarks).map((p, i) => p.href
+                  ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)', textDecoration: 'underline' }}>{p.text}</a>
+                  : <span key={i}>{p.text}</span>)}
+              </div>
+            </div>
+          )}
+          {editNote && <Field label="Remarks / Note">
             <Textarea
               value={remarks ?? ''}
               onChange={e => setRemarks(e.target.value)}
-              rows={2}
+              rows={remarks.length > 160 ? 9 : 2}
               style={{ fontSize: '14px', padding: '11px 16px' }}
               placeholder="Add any extra notes, assets links, or instructions..."
             />
-          </Field>
+          </Field>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '26px', paddingTop: '16px', borderTop: '1px solid var(--border-light)' }}>
