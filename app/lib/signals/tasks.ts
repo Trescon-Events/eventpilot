@@ -1,9 +1,9 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
-import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
 
 /* Each needs-human signal also gets ONE Task Manager task for its owner, so it shows up beside their other work.
    One-way and small on purpose: Signals owns the item; the task just mirrors it. Resolving the signal completes the task,
-   reopening it restarts the task. Nothing here touches Task Manager code, only its table, through the same columns its own API writes. */
+   reopening it restarts the task. The task is in its owner's own name: Task Manager reminds whoever assigned a task too, and that must not be the Super Admin
+   (Madhu, 1 Jan 2027). Nothing here touches Task Manager code, only its table, through the same columns its own API writes. */
 const BASE = 'https://eventpilot.tresconglobal.com/admin/signals'
 type Item = { id: string; section: string; title: string; summary: string | null; assignee_staff_id: string | null; deadline: string | null; kind: string; task_id: string | null; steps: { title: string; detail: string; link?: string }[] | null }
 
@@ -21,11 +21,10 @@ const HIGH = /billing|security|permission|legal|dns|expir/i
 export async function ensureTask(it: Item): Promise<boolean> {
   if (it.task_id || !it.assignee_staff_id) return false
   const tt = await signalsTypeId(); if (!tt) return false          // migration not run yet: skip quietly
-  const { data: sa } = await supabaseAdmin.from('staff_members').select('id').eq('email', SUPER_ADMIN_EMAIL).maybeSingle()
   const steps = (it.steps ?? []).map((s, i) => `${i + 1}. ${s.title}: ${s.detail}${s.link ? ` (${s.link})` : ''}`).join('\n')
   const due = it.deadline ? it.deadline.slice(0, 10) : new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
   const { data: t, error } = await supabaseAdmin.from('task_manager_tasks').insert({
-    description: `Signals: ${it.title}`.slice(0, 300), assigned_by: sa?.id ?? it.assignee_staff_id, assigned_to: it.assignee_staff_id, task_type_id: tt,
+    description: `Signals: ${it.title}`.slice(0, 300), assigned_by: it.assignee_staff_id, assigned_to: it.assignee_staff_id, task_type_id: tt,
     deadline: due, status: 'Not-Started', priority: HIGH.test(`${it.kind} ${it.title}`) ? 'High' : 'Medium',
     remarks: `${it.summary ?? ''}\n\nOpen in Signals: ${BASE}/${it.section}\n\nSteps:\n${steps}`.trim(),
   }).select('id').single()

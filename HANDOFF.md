@@ -5,7 +5,7 @@
 
 ---
 
-## Changes ("Check my change") (1 Jan 2027) — Claude Code with Madhu. NOT released: waits for Madhu's look at the screens
+## Changes ("Check my change") (1 Jan 2027) — Claude Code with Madhu. LIVE since 1 Jan 2027 (PR #51); first look saved for all four registered websites
 
 - **What (`/admin/websites/<id>/changes`, every registered website):** after publishing, the team presses one button. EventPilot compares the website with its last look, works out the kind of change (new page, page removed, new section, key fact such as a price, date or venue, something new that matters for security, small change) and shows only the steps that kind needs. What it can check itself is ticked; clean small changes close by themselves. Madhu's aim: the team needs neither him nor Claude.
 - **Code:** `site-changes.ts` (pure, tested: snapshot of a page, comparison, steps, joining with open cards), `site-changes-store.ts` (reading, storage, answers, tasks), `api/events/website-admin/changes`, `ChangesPanel.tsx`.
