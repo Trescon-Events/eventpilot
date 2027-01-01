@@ -37,8 +37,8 @@ export async function ownerOf(section: SectionKey, which: 'owner' | 'backup' = '
   return sa ? { id: sa.id, email: sa.email, name: sa.name ?? sa.email } : null
 }
 
-async function registeredDomains(): Promise<{ domains: Set<string>; byDomain: Map<string, string> }> {
-  const { data } = await supabaseAdmin.from('event_sites').select('event_id, live_url, registrable_domain')
+async function registeredDomains(): Promise<{ domains: Set<string>; byDomain: Map<string, string>; property: Map<string, string> }> {
+  const { data } = await supabaseAdmin.from('event_sites').select('id, event_id, live_url, registrable_domain')
   const domains = new Set<string>(); const byDomain = new Map<string, string>(), onDomain = new Map<string, { id: string; root: boolean }[]>()
   const { data: managed } = await supabaseAdmin.from('signal_managed_domains').select('domain')
   for (const m of managed ?? []) domains.add((m.domain as string).toLowerCase())
@@ -48,7 +48,14 @@ async function registeredDomains(): Promise<{ domains: Set<string>; byDomain: Ma
   }
   // Several editions can share one domain (worldaishow.com/philippines/ ...). An email names only the domain, so it is linked to the website at the root, or to no event when there is none.
   for (const [d, all] of onDomain) { const ids = new Set(all.map(x => x.id)), hit = ids.size === 1 ? all[0] : all.find(x => x.root); if (hit) byDomain.set(d, hit.id) }
-  return { domains, byDomain }
+  // Google names a property either https://site.com/ or sc-domain:site.com: only the saved one opens.
+  const property = new Map<string, string>()
+  const { data: conns } = await supabaseAdmin.from('site_connections').select('site_id, property_ref').eq('provider', 'search_console').not('property_ref', 'is', null)
+  for (const c of conns ?? []) {
+    const d = /^(?:sc-domain:|https?:\/\/(?:www\.)?)([^/]+)/i.exec(c.property_ref as string)?.[1]?.toLowerCase()
+    if (d && !property.has(d)) property.set(d, c.property_ref as string)
+  }
+  return { domains, byDomain, property }
 }
 
 async function playbookFlags(): Promise<(kind: string) => boolean> {
@@ -69,7 +76,7 @@ async function fileOne(mailbox: string, m: RawMail, ctx: { reg: Awaited<ReturnTy
   if (!c && ctx.aiLeft.n <= 0) return 'deferred'      // out of AI budget for this run: stop here and pick this email up next run
   if (!c) { ctx.aiLeft.n--; usedAi = true; c = await classifyWithAi(input).catch(() => null) }
   if (!c) return 'skipped'
-  const d = await decide(c, { registered: ctx.reg.domains, enabled: ctx.enabled, actions: { wwwRedirect: ensureWwwRedirect, canonicalFix: ensureCanonicalFix } })
+  const d = await decide(c, { registered: ctx.reg.domains, property: d => ctx.reg.property.get(d) ?? null, enabled: ctx.enabled, actions: { wwwRedirect: ensureWwwRedirect, canonicalFix: ensureCanonicalFix } })
   const assignee = d.status === 'needs_human' ? await ownerOf(c.section) : null
   const { data: row, error } = await supabaseAdmin.from('signal_items').insert({
     message_id: m.id, mailbox, section: c.section, source: c.source, kind: c.kind, level: d.level, status: d.status, title: c.title, summary: c.summary,
