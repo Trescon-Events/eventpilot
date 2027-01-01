@@ -63,9 +63,9 @@ export default function VisitAlertsPanel({ eventId }: { eventId: string }) {
       </Card>
 
       {(!saved || (live.enabled && start)) && <Card padded color={saved ? undefined : 'amber'}>
-        <div style={{ fontWeight: 700 }}>{saved ? `Switched on, first comparison on ${longDay(start!)}` : start ? 'Decide once, EventPilot does the rest' : 'Should EventPilot warn you about sharp changes?'}</div>
+        <div style={{ fontWeight: 700 }}>{saved ? `Switched on, first comparison on ${longDay(start!)}` : 'Should EventPilot warn you about sharp changes?'}</div>
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
-          {start ? <>The cookie banner went on recently, so visits before and after it cannot be compared fairly. The alerts start by themselves on <b>{longDay(start)}</b>.{!saved && <> If nobody decides, the people under Access are reminded that day.</>}</> : <>The suggested settings below are fine to start with. The people under Access get the alerts, each with what to do.</>}
+          {start ? <>The cookie banner went on recently, so visits before and after it cannot be compared fairly. {saved ? <>Until then no alerts are sent.</> : <>Press Switch on now and the alerts begin on <b>{longDay(start)}</b>, with nothing more to do. If nobody decides, the people under Access are reminded that day.</>}</> : <>The suggested settings below are fine to start with. The people under Access get the alerts, each with what to do.</>}
         </div>
         {!saved && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
           <Button variant="teal" disabled={busy} onClick={() => save({ action: 'save', settings: { ...draft, enabled: true }, note: 'Switched on' })}>Switch on</Button>
