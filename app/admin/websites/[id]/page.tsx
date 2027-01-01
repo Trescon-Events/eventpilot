@@ -25,6 +25,7 @@ export default function SiteOverview({ params }: { params: Promise<{ id: string 
   if (ov.cookieBanner === false && !ov.waiting.some(w => w.kind === 'site_banner')) items.push({ key: 'cb', tone: 'amber', title: 'The cookie banner is off', detail: 'Visitors are not asked about cookies yet.', href: `${R}/banners`, cta: 'Open Banners' })
   if (ov.alertsWaiting) items.push({ key: 'ta', tone: 'amber', title: 'Traffic alerts can be switched on', detail: 'EventPilot now has four full weeks of visits to compare with. Switch the alerts on, or say they are not needed.', href: `${R}/traffic-alerts`, cta: 'Open Traffic alerts' })
   if (!ov.approvers) items.push({ key: 'ap', tone: 'amber', title: 'Nobody can approve changes yet', detail: 'Only administrators can publish until an approver is chosen.', href: `${R}/access`, cta: 'Open Access' })
+  if (ov.told === 0) items.push({ key: 'told', tone: 'amber', title: 'Nobody is told about problems yet', detail: 'The daily checks and alerts of this website run only for the people chosen under Access.', href: `${R}/access`, cta: 'Open Access' })
   for (const h of warn) items.push({ key: h.check_key, tone: 'teal', title: label(h.check_key), detail: h.detail, href: '#checks', cta: 'See checks' })
   return (
     <div style={{ padding: 24, maxWidth: 1100 }}>

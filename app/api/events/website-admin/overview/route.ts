@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const { data: site } = await supabaseAdmin.from('event_sites').select('id, live_url, repo_url, preview_url, hosting_provider, commissioning_state').eq('event_id', eventId).maybeSingle()
   if (!site) return NextResponse.json({ role, title: null, site: null, connections: [], health: [], waiting: [], approvers: 0, lastChange: null })
 
-  const [{ data: connections }, { data: checks }, { data: waiting }, { count: approvers }, { data: last }, profile, { data: ev }] = await Promise.all([
+  const [{ data: connections }, { data: checks }, { data: waiting }, { count: approvers }, { data: last }, profile, { data: ev }, { count: told }] = await Promise.all([
     supabaseAdmin.from('site_connections').select('provider, status, property_ref, last_verified_at, last_error').eq('site_id', site.id),
     supabaseAdmin.from('site_health_checks').select('check_key, status, detail, checked_at').eq('site_id', site.id).order('checked_at', { ascending: false }).limit(200),
     supabaseAdmin.from('website_versions').select('kind, created_at').eq('event_id', eventId).eq('status', 'pending'),
@@ -27,9 +27,10 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from('website_admin_audit').select('action, actor_name, created_at').eq('event_id', eventId).order('created_at', { ascending: false }).limit(1),
     siteProfile(eventId).catch(() => null),
     supabaseAdmin.from('events').select('name').eq('id', eventId).maybeSingle(),
+    supabaseAdmin.from('website_admin_recipients').select('staff_id', { count: 'exact', head: true }).eq('event_id', eventId),
   ])
   const [forms, banner, alerts] = await Promise.all([profile?.series ? formsState(eventId) : null, hasSharedBanner(site.live_url as string | null) ? liveBanner(eventId) : null, site.commissioning_state !== 'archived' && alertsWaiting(eventId).catch(() => false)])
   const latest = new Map<string, { check_key: string; status: string; detail: string; checked_at: string }>()
   for (const c of (checks ?? [])) if (!latest.has(c.check_key as string)) latest.set(c.check_key as string, c as never)
-  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, lastChange: last?.[0] ?? null, forms, seriesHome: !!profile?.seriesHome, cookieBanner: banner ? banner.on : null, alertsWaiting: alerts })
+  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, told, lastChange: last?.[0] ?? null, forms, seriesHome: !!profile?.seriesHome, cookieBanner: banner ? banner.on : null, alertsWaiting: alerts })
 }
