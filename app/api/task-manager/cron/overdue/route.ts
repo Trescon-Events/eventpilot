@@ -5,6 +5,8 @@ import { OverdueTaskDigestItem, StaffWithTimezone, Task, isCoreBrandingOrVendor 
 import { sendTaskManagerFollowupDigest } from '../../_lib/followup-email'
 import { canAccessTaskManagerAdmin } from '../../_lib/access'
 import { getSession } from '@/app/lib/access/session'
+import { isSuperAdminEmail } from '@/app/lib/access/super-admin'
+import { followupCc } from '../../_lib/followup-cc'
 
 export const runtime = 'nodejs'
 
@@ -199,24 +201,19 @@ async function handleSweep(req: NextRequest) {
 
       if (userDigestItems.length === 0) continue
 
-      // Resolve Team Manager CC:
-      // - Always CC Branding Head (khalifa@tresconglobal.com) for Branding team & Vendors
-      // - Also CC the recipient's configured manager_id email (if any)
-      const ccSet = new Set<string>()
-      const recipientIsBrandingOrVendor = isCoreBrandingOrVendor(staff)
+      // Who is copied: see followup-cc.ts
       const hasBrandingOrVendorTask = userDigestItems.some(item => {
         const assignee = staffById.get(item.task.assigned_to)
         return assignee ? isCoreBrandingOrVendor(assignee) : false
       })
-      if (recipientIsBrandingOrVendor || hasBrandingOrVendorTask) {
-        ccSet.add(BRANDING_HEAD_EMAIL)
-      }
-      if (staff.manager_id) {
-        const mgrEmail = staffById.get(staff.manager_id)?.email?.trim()
-        if (mgrEmail) ccSet.add(mgrEmail)
-      }
-      const recipientEmailLower = (staff.email ?? '').trim().toLowerCase()
-      const ccEmails = [...ccSet].filter(e => e.toLowerCase() !== recipientEmailLower)
+      const ccEmails = followupCc({
+        recipientEmail: staff.email,
+        isSuperAdmin: isSuperAdminEmail(staff.email),
+        mustDoATask: userDigestItems.some(item => item.isAssignee),
+        brandingInvolved: isCoreBrandingOrVendor(staff) || hasBrandingOrVendorTask,
+        brandingHeadEmail: BRANDING_HEAD_EMAIL,
+        managerEmail: staff.manager_id ? staffById.get(staff.manager_id)?.email : null,
+      })
 
       const errors: string[] = []
       let emailSent = false
