@@ -23,6 +23,7 @@ export default function SiteOverview({ params }: { params: Promise<{ id: string 
   if (ov.forms && !ov.forms.checked) items.push({ key: 'forms', tone: 'amber', title: 'The forms have not been checked yet', detail: 'EventPilot compares the forms on the website with the approved setup. It takes up to a minute.', href: `${R}/forms`, cta: 'Open Forms' })
   else if (ov.forms?.fix) items.push({ key: 'forms', tone: 'red', title: `Forms: ${ov.forms.fix} ${ov.forms.fix > 1 ? 'things' : 'thing'} to fix`, detail: 'Contacts may be missing or counted for another edition.', href: `${R}/forms`, cta: 'Open Forms' })
   if (ov.cookieBanner === false && !ov.waiting.some(w => w.kind === 'site_banner')) items.push({ key: 'cb', tone: 'amber', title: 'The cookie banner is off', detail: 'Visitors are not asked about cookies yet.', href: `${R}/banners`, cta: 'Open Banners' })
+  if (ov.alertsWaiting) items.push({ key: 'ta', tone: 'amber', title: 'Traffic alerts can be switched on', detail: 'EventPilot now has four full weeks of visits to compare with. Switch the alerts on, or say they are not needed.', href: `${R}/traffic-alerts`, cta: 'Open Traffic alerts' })
   if (!ov.approvers) items.push({ key: 'ap', tone: 'amber', title: 'Nobody can approve changes yet', detail: 'Only administrators can publish until an approver is chosen.', href: `${R}/access`, cta: 'Open Access' })
   for (const h of warn) items.push({ key: h.check_key, tone: 'teal', title: label(h.check_key), detail: h.detail, href: '#checks', cta: 'See checks' })
   return (

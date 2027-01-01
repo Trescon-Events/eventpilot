@@ -11,12 +11,14 @@ type Preview = { host: string; days: { date: string; sessions: number; leads: nu
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const day = (d: string) => `${d.slice(6, 8)}/${d.slice(4, 6)}`
+const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const inp: React.CSSProperties = { width: '90px', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
 const DEFAULTS: Settings = { enabled: false, min_avg_sessions: 30, drop: { on: true, below_percent: 50 }, spike: { on: true, above_percent: 300 }, leads: { on: true, event_name: 'generate_lead', below_percent: 30, min_avg: 2 } }
 
 export default function VisitAlertsPanel({ eventId }: { eventId: string }) {
   const [live, setLive] = useState<Settings | null>(null)
   const [saved, setSaved] = useState(false)
+  const [start, setStart] = useState<string | null>(null)   // the alerts hold until this day: the cookie banner went on less than 30 days ago
   const [versions, setVersions] = useState<Ver[]>([])
   const [draft, setDraft] = useState<Settings>(DEFAULTS)
   const [note, setNote] = useState('')
@@ -28,7 +30,7 @@ export default function VisitAlertsPanel({ eventId }: { eventId: string }) {
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/events/website-admin/visit-alerts?event_id=${eventId}`).then(r => r.json()).then(d => { if (!alive || d.error) return; setLive(d.settings); setSaved(d.saved); setVersions(d.versions ?? []); setDraft(JSON.parse(JSON.stringify(d.settings))) }).catch(() => {})
+    fetch(`/api/events/website-admin/visit-alerts?event_id=${eventId}`).then(r => r.json()).then(d => { if (!alive || d.error) return; setLive(d.settings); setSaved(d.saved); setStart(d.start ?? null); setVersions(d.versions ?? []); setDraft(JSON.parse(JSON.stringify(d.settings))) }).catch(() => {})
     return () => { alive = false }
   }, [eventId, reload])
 
@@ -59,6 +61,17 @@ export default function VisitAlertsPanel({ eventId }: { eventId: string }) {
           Every morning EventPilot compares <b>yesterday&apos;s visits</b> (and form leads) with the <b>average of the same weekday over the previous 4 weeks</b> (so a quiet Sunday isn&apos;t judged against busy weekdays) and tells the people chosen under Access if a threshold below is crossed. Figures come from Google Analytics and only count visitors who accepted cookies, so they are lower than real traffic, but the comparison with the site&apos;s own average still holds. Nothing here changes the website.
         </div>
       </Card>
+
+      {(!saved || (live.enabled && start)) && <Card padded color={saved ? undefined : 'amber'}>
+        <div style={{ fontWeight: 700 }}>{saved ? `Switched on, first comparison on ${longDay(start!)}` : start ? 'Decide once, EventPilot does the rest' : 'Should EventPilot warn you about sharp changes?'}</div>
+        <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
+          {start ? <>The cookie banner went on recently, so visits before and after it cannot be compared fairly. The alerts start by themselves on <b>{longDay(start)}</b>.{!saved && <> If nobody decides, the people under Access are reminded that day.</>}</> : <>The suggested settings below are fine to start with. The people under Access get the alerts, each with what to do.</>}
+        </div>
+        {!saved && <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+          <Button variant="teal" disabled={busy} onClick={() => save({ action: 'save', settings: { ...draft, enabled: true }, note: 'Switched on' })}>Switch on</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => save({ action: 'save', settings: { ...draft, enabled: false }, note: 'Not needed for this website' })}>Not needed</Button>
+        </div>}
+      </Card>}
 
       <Card padded>
         <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', fontWeight: 600 }}>
