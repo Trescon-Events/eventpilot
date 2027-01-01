@@ -328,9 +328,11 @@ export async function runStaffPortalSync() {
     })
     .filter((t): t is NonNullable<typeof t> => t !== null)
 
-  if (tsRows.length > 0) {
+  // In parts: one write of every row (22,000 and growing) hit the database's statement timeout on 2026-12-31, and the steps after it never ran.
+  const TS_BATCH = 1000
+  for (let i = 0; i < tsRows.length; i += TS_BATCH) {
     const { error: tsErr } = await supabaseAdmin.from('staff_timesheets')
-      .upsert(tsRows, { onConflict: 'hrms_entry_id', ignoreDuplicates: false })
+      .upsert(tsRows.slice(i, i + TS_BATCH), { onConflict: 'hrms_entry_id', ignoreDuplicates: false })
     if (tsErr) throw new Error(`Timesheets upsert failed: ${tsErr.message}`)
   }
 
