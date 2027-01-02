@@ -5,9 +5,9 @@ import { DELETE, GET, POST } from '@/app/api/events/website-admin/code-access/ro
 import { encodeSession } from '@/app/lib/access/session'
 import { encryptToken } from '@/app/lib/security/token-crypto'
 import { fakeSupabase } from './testing/fake-supabase'
-import { isWebsiteRepo, readShow, rowsOf, type CodeView } from './website-code'
+import { isWebsiteRepo, readChanges, readShow, rowsOf, type CodeView } from './website-code'
 import rules from './website-code-rules.json'
-import { checkCodeLock, MISSED, whereIsCode } from './website-code-store'
+import { checkCodeChanges, checkCodeLock, MISSED, whereIsCode } from './website-code-store'
 
 /* A simulated Worker (show, give, take), a simulated Cloudflare with its projects, and the websites they publish. Nothing outside is reached. */
 Object.assign(process.env, { SESSION_SECRET: 'unit-test', OAUTH_TOKEN_ENCRYPTION_KEY: 'a'.repeat(64) })
@@ -28,6 +28,7 @@ function world(more: { give?: boolean } = {}) {
   const web: Record<string, string> = { 'https://worldaishow.com/indonesia/': page('indonesia'), 'https://00000001.wais-indonesia.pages.dev/': page('indonesia').replace('<title>indonesia', '<title>Another title'), 'https://00000002.wais-malaysia.pages.dev/': page('malaysia') }
   const cf = { status: 200, list: [project('wais-indonesia', 1, 'worldaishow-indonesia'), project('wais-malaysia', 2, 'worldaishow-malaysia')] as object[] }
   const gh = { private: true, locked: false, branch: 'main', passSeen: true, accounts: [{ login: 'khalifa-branding', level: 'view' }, { login: 'Bclohith', level: 'full' }, { login: 'tresconevents', level: 'full' }, { login: 'somebody-new', level: 'edit' }] as Acc[], invited: [] as (Acc & { at: string; expired: boolean })[] }
+  const changed = { old: false, complete: true, found: [] as object[] }
   const w = { mode: 'ok' as 'ok' | 'silent' | 'wrong key' | 'odd' | 'not_locked' | 'github' | 'gives, then silence', asked: [] as Record<string, string>[], auth: '' }, inner = globalThis.fetch, json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status })
   globalThis.fetch = (async (i: RequestInfo | URL, n?: RequestInit) => {
     const url = String(i instanceof Request ? i.url : i)
@@ -37,6 +38,7 @@ function world(more: { give?: boolean } = {}) {
     const b = JSON.parse(String(n?.body)); w.asked.push(b); w.auth = String((n?.headers as Record<string, string>).Authorization)
     if (w.mode === 'silent') throw new Error('timeout'); if (w.mode === 'wrong key') return json({ error: 'no' }, 401); if (w.mode === 'odd') return json({ ok: true, private: true, accounts: [], invited: [], locked: false })
     if (b.op === 'show') return json({ ok: true, ...gh })
+    if (b.op === 'changes') return changed.old ? json({ ok: false, code: 'not_allowed', text: 'Unknown request.' }, 400) : json({ ok: true, complete: changed.complete, found: changed.found })
     if (b.op === 'give' && (w.mode === 'not_locked' || w.mode === 'github')) return json({ ok: false, code: w.mode, text: 'internal text' })
     gh.invited = gh.invited.filter(x => x.login !== 'trescon-marketing'); const had = gh.accounts.find(x => x.login === 'trescon-marketing')
     if (b.op === 'take') { gh.accounts = gh.accounts.filter(x => x !== had); return json({ ok: true }) }
@@ -45,7 +47,7 @@ function world(more: { give?: boolean } = {}) {
     if (w.mode === 'gives, then silence') { w.mode = 'ok'; throw new Error('timeout') }
     return json({ ok: true, state: had ? 'given' : 'invited', locked: gh.locked })
   }) as typeof fetch
-  return { f, cf, gh, w, web, project, audit: () => f.db.website_admin_audit.map(a => a.action) }
+  return { f, cf, gh, w, web, changed, project, audit: () => f.db.website_admin_audit.map(a => a.action) }
 }
 const call = async (fn: typeof GET, who: string, body?: object, extra = '') => { const r = await fn(new NextRequest(`http://localhost/x?event_id=${IDN}${extra}`, { method: fn === GET ? 'GET' : fn === POST ? 'POST' : 'DELETE', headers: { cookie: `tcs_session=${encodeSession({ sid: who, adm: who === ADMIN })}` }, ...(body ? { body: JSON.stringify(body) } : {}) })); return { status: r.status, data: await r.json() as CodeView & { error: string; message: string } } }
 const words = (v: CodeView) => v.access!.rows.map(r => `${r.who}: ${r.state}`), writes = (w: { asked: Record<string, string>[] }) => w.asked.filter(a => a.op !== 'show')
@@ -120,4 +122,11 @@ test('a search without a result is not repeated with every look at the page, onl
 })
 test('a lock on another branch than the live one counts as no lock; a lock nobody could check fully says so', async () => {
   const x = world(); Object.assign(x.gh, { locked: true, branch: 'old' }); assert.equal((await call(GET, LOHITH)).data.access!.locked, false); Object.assign(x.gh, { branch: 'main', passSeen: false }); const { data } = await call(GET, LOHITH); assert.equal(data.access!.locked, true); assert.equal(data.access!.passSeen, false)
+})
+test('daily check: protected files that changed without an administrator are told once each; an older Worker, silence or half an answer is no "nothing found"', async () => {
+  const x = world(), run = () => checkCodeChanges(IDN, 'https://ep.test'), one = (id: string, more = {}) => ({ id, at: '2027-01-02T09:30:00Z', by: 'trescon-marketing', count: 1, files: ['next.config.ts'], ...more })
+  assert.equal(await run(), 'nothing found'); x.changed.old = true; assert.equal(await run(), 'skipped: not_allowed'); x.changed.old = false; x.w.mode = 'silent'; assert.equal(await run(), 'skipped: unread'); x.w.mode = 'ok'; x.changed.found = [{ id: 'x' }]; assert.equal(await run(), 'skipped: unread')
+  x.changed.found = [one('c1')]; assert.equal(await run(), '1 found, 1 told'); assert.equal(await run(), 'already told'); x.changed.found = [one('c2', { by: null, at: null }), one('c1')]; x.changed.complete = false; assert.match(await run(), /^1 found, 1 told \(only the newest/); assert.match(await run(), /^already told/)
+  assert.equal(x.f.db.notifications.length, 2); assert.equal(readChanges({ ok: true, found: [] }), null)
+  x.f.fail('website_content_state'); x.changed.found = [one('c3')]; assert.ok(!/told$/.test(await run()))
 })
