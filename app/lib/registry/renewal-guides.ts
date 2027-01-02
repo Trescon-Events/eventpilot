@@ -4,7 +4,8 @@ import type { Credential } from './credentials'
 import { pasteTargets } from './credential-paste'
 import { managedKey } from '@/app/lib/integrations/managed-keys'
 
-export type CopyItem = { label?: string; value: string }
+/** show = only to read: copying it would replace what was just copied. */
+export type CopyItem = { label?: string; value: string; show?: boolean }
 export type PasteStep =
   | { kind: 'managed' }
   | { kind: 'signals-gh'; account: 'trescon' | 'difc' }
@@ -49,13 +50,18 @@ const G: Record<string, Guide> = {
       choose: ['Expires: 24 months (the maximum)', 'Click Add, then copy the VALUE column (not the Secret ID)'] },
     paste: { kind: 'link', url: 'https://dash.cloudflare.com/?to=/:account/workers/services/view/dfs-daily-summary/production/settings', label: 'Cloudflare (DIFC) > Worker dfs-daily-summary > Variables and secrets', how: 'Edit the secret MS_CLIENT_SECRET and paste the new value, then deploy.', copy: [{ label: 'Secret name', value: 'MS_CLIENT_SECRET' }] },
     expiry: { mode: 'manual', hint: 'The expiry date is shown in the Entra secrets table next to the new secret. Type it below.' }, finish: ['Test the daily summary from the Website Admin page', 'Then delete the OLD secret in Entra'] },
+  'github-app-website-code': {
+    create: { where: 'GitHub > Trescon-Events > Settings > GitHub Apps > eventpilot-website-code > Credentials > Key pairs', copy: [],
+      choose: ['Click New key. A file ending in .pem is downloaded.', 'Don’t delete the old key yet.', 'In Terminal on a Mac, run the line of the next step. It copies the content of the file and shows nothing.'] },
+    paste: { kind: 'link', url: 'https://dash.cloudflare.com/?to=/:account/workers/services/view/website-code-access/production/settings', label: 'Cloudflare (Trescon) > website-code-access > Variables and secrets', how: 'Replace the secret GITHUB_PRIVATE_KEY with the content of the file and deploy.', copy: [{ label: 'Copies the newest file', value: 'pbcopy < "$(ls -t ~/Downloads/eventpilot-website-code*.pem | head -1)"' }, { label: 'Secret name', value: 'GITHUB_PRIVATE_KEY', show: true }] },
+    expiry: { mode: 'manual', hint: 'A key of a GitHub App does not expire. Tick the box.' }, finish: ['Open Websites > a World AI Show website > Code access. It has to show the accounts.', 'Only then delete the old key in GitHub, and the downloaded file.'] },
   'microsoft-graph-domains': {
     create: { where: 'Entra > App registrations > EventPilot domains > Certificates & secrets > New client secret', copy: [{ label: 'Description', value: 'EventPilot domains' }], choose: ['Expires: 24 months (the maximum)', 'Click Add, then copy the VALUE column (not the Secret ID)'] },
     paste: { kind: 'link', url: '/admin/domains/settings', label: 'Domains > Settings > Microsoft 365 > Replace', how: 'Open Domains > Settings, find the Microsoft 365 card, click Replace and paste.' },
     expiry: { mode: 'manual', hint: 'The expiry date is shown in the Entra secrets table next to the new secret. Type it below.' }, finish: ['Check Domains still connects', 'Then delete the OLD secret in Entra'] },
 }
 
-const API_KEY_HOWTO: Record<string, { where: string; choose: string[] }> = {
+const API_KEY_HOWTO: Record<string, { where: string; choose: string[]; copy?: CopyItem[] }> = {
   gemini: { where: 'Google AI Studio > Get API key > Create API key', choose: ['Pick the same Google Cloud project as the old key', 'Copy the key'] },
   openai: { where: 'OpenAI platform > API keys > Create new secret key', choose: ['Permissions: All (or the same as the old key)', 'Copy the key (shown once)'] },
   resend: { where: 'Resend > API Keys > Create API Key', choose: ['Permission: Sending access', 'Domain: eventpilot.tresconglobal.com', 'Copy the key (shown once)'] },
@@ -64,7 +70,9 @@ const API_KEY_HOWTO: Record<string, { where: string; choose: string[] }> = {
   photoroom: { where: 'PhotoRoom > API dashboard > API keys', choose: ['Create a new key', 'Copy the key'] },
   cloudconvert: { where: 'CloudConvert > Dashboard > API > API v2 Keys > Create API Key', choose: ['Scopes: the same as the old key (task.read, task.write)', 'Copy the key (shown once)'] },
   fal: { where: 'fal.ai > Dashboard > Keys > Add key', choose: ['Scope: API', 'Copy the key (shown once)'] },
-  'website-code': { where: 'Cloudflare (Trescon account) > Workers & Pages > the website code Worker > Settings > Variables and secrets', choose: ['Make a new random value of at least 40 letters and numbers', 'Save it as the secret of the Worker', 'Copy the same value'] },
+  'website-code': { where: 'Cloudflare (Trescon account) > Workers & Pages > website-code-access > Settings > Variables and secrets',
+    copy: [{ label: 'Makes and copies a new value (Terminal on a Mac)', value: "openssl rand -hex 32 | tr -d '\\n' | pbcopy" }, { label: 'Secret name', value: 'WEBSITE_CODE_KEY', show: true }],
+    choose: ['Run the line above. It copies the new value and shows nothing.', 'In Cloudflare, paste it as the new value of the secret and deploy.', 'Copy nothing else, then click Next and paste the same value here.'] },
   audo: { where: 'Audo AI > Keys', choose: ['Create a new key', 'Copy the key'] },
 }
 
@@ -73,7 +81,7 @@ export function guideFor(c: Credential): Guide {
   const k = managedKey(c.id)
   if (k) {
     const h = API_KEY_HOWTO[c.id]
-    return { create: { where: h.where, copy: [{ label: 'Key name', value: `EventPilot ${k.label}` }], choose: h.choose }, paste: { kind: 'managed' }, expiry: { mode: 'manual', hint: NO_EXPIRY_HINT } }
+    return { create: { where: h.where, copy: h.copy ?? [{ label: 'Key name', value: `EventPilot ${k.label}` }], choose: h.choose }, paste: { kind: 'managed' }, expiry: { mode: 'manual', hint: NO_EXPIRY_HINT } }
   }
   const t = pasteTargets(c)[0]
   return {

@@ -184,6 +184,8 @@ const I = {
 export const MARKETING_COLOR = '#0291DB'
 /** Same for the Websites area. */
 export const WEBSITES_COLOR = '#009C89'
+/** Same for Keys & Credentials. */
+export const KEYS_COLOR = MARKETING_COLOR
 
 export function getModuleRegistry(): ModuleDef[] {
   return [
@@ -505,6 +507,46 @@ export function getModuleRegistry(): ModuleDef[] {
       access: { kind: 'admin_only' },
       breadcrumbParent: 'admin',
       sidebar: { section: 'admin', parent: 'admin', order: 9 },
+    },
+    {
+      key: 'admin-keys-all', label: 'All Keys',
+      description: 'The full list of keys and accounts: what each is for, when it expires and who owns it.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/settings/keys/all',
+      breadcrumbPattern: '/admin/settings/keys/all', breadcrumbParent: 'admin-keys',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'admin-keys-one', label: 'Key Details',
+      description: 'One key: when it expires, who owns the account, where it is kept and how to renew it.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/settings/keys/all/:id',
+      breadcrumbPattern: '/admin/settings/keys/all/:id', breadcrumbParent: 'admin-keys-all',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'admin-keys-subscriptions', label: 'Paid Subscriptions',
+      description: 'What EventPilot pays for, how often, and with which account.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/settings/keys/subscriptions',
+      breadcrumbPattern: '/admin/settings/keys/subscriptions', breadcrumbParent: 'admin-keys',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'admin-keys-guide', label: 'How to Renew a Key',
+      description: 'The right order for renewing a key, and what the labels mean.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/settings/keys/guide',
+      breadcrumbPattern: '/admin/settings/keys/guide', breadcrumbParent: 'admin-keys',
+      access: { kind: 'admin_only' },
+    },
+    {
+      key: 'admin-keys-retired', label: 'Retired Key Names',
+      description: 'Variables EventPilot no longer uses and that can be deleted from Railway.',
+      icon: I.gear, color: '#E55F5F',
+      href: '/admin/settings/keys/retired',
+      breadcrumbPattern: '/admin/settings/keys/retired', breadcrumbParent: 'admin-keys',
+      access: { kind: 'admin_only' },
     },
     {
       key: 'credits', label: 'Credits',
