@@ -74,14 +74,14 @@ async function sharedRedirects(anchorId: string, home: string): Promise<string[]
   return ((data?.snapshot as { redirects?: { from: string }[] } | undefined)?.redirects ?? []).map(r => r.from)
 }
 
-async function collect(scope: SiteScope, siteId: string, anchorId: string, edition: Edition): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
-  const { origin, host, base } = scope, home = homeUrl(scope), past = (path: string) => isArchivePath(relPath(base, path)), visit = client(host, Date.now() + BUDGET_MS)
+async function collect(scope: SiteScope, siteId: string, anchorId: string, edition: Edition, budget: number): Promise<{ error: string } | { input: AuditInput; opportunities: Opportunity[]; opportunitiesWhy: string }> {
+  const { origin, host, base } = scope, home = homeUrl(scope), past = (path: string) => isArchivePath(relPath(base, path)), stop = Date.now() + budget, visit = client(host, stop)
   const probe = async (path: string): Promise<Probe> => { const r = await visit(origin + path); return { path, status: r.status, finalPath: r.external ? r.url : new URL(r.url).pathname, external: r.external } }
 
   const [homeNow, mapNow, robots, missing] = await Promise.all([visit(home), visit(home + 'sitemap.xml'), visit(origin + '/robots.txt', { body: true }), visit(`${home}eventpilot-check-${Date.now().toString(36)}/`)])
   if (homeNow.status !== 200) return { error: `The website's home page did not open (${homeNow.status || 'no answer'}), so nothing was checked. Try again in a few minutes.` }
   if (mapNow.status !== 200 && mapNow.status !== 404 && mapNow.status !== 410) return { error: `The sitemap could not be read (${mapNow.status || 'no answer'}), so nothing was checked. Try again in a few minutes.` }
-  const listed = [...new Set((mapNow.status === 200 || base !== '/' ? await sitemapUrls(scope) : []).map(u => new URL(u).pathname))]
+  const listed = [...new Set((mapNow.status === 200 || base !== '/' ? await sitemapUrls(scope, stop) : []).map(u => new URL(u).pathname))]
 
   const read = async (path: string, inSitemap: boolean): Promise<AuditPage> => {
     const r = await visit(origin + path, { body: true }); const at = r.external ? r.url : new URL(r.url).pathname
@@ -160,7 +160,8 @@ export async function lastAudit(anchorId: string): Promise<AuditReport | null> {
   return s ? present(anchorId, s) : null
 }
 
-export async function runAudit(anchorId: string): Promise<AuditReport | { error: string }> {
+/** read = gets everything the check read, for suggestions that need the pages themselves (setup-look.ts). */
+export async function runAudit(anchorId: string, read?: (input: AuditInput) => void, budget = BUDGET_MS): Promise<AuditReport | { error: string }> {
   if (running.has(anchorId)) return { error: 'This check is already running. Give it a minute.' }
   running.add(anchorId)
   try {
@@ -170,8 +171,9 @@ export async function runAudit(anchorId: string): Promise<AuditReport | { error:
     const t0 = Date.now(), series = !!profileForUrl(homeUrl(scope))?.seriesHome
     // The page of a series is not about one event, so it is not measured against the event it happens to be registered under.
     const edition: Edition = series ? { name: profileForUrl(homeUrl(scope))!.name, year: null, start: null, end: null, publicDates: null, ended: false, series: true } : await editionOf(site?.currentEventId ?? anchorId)
-    const got = await collect(scope, row!.id as string, anchorId, edition)
+    const got = await collect(scope, row!.id as string, anchorId, edition, budget)
     if ('error' in got) return got
+    read?.(got.input)
     const checks = runChecks(got.input), at = new Date().toISOString()
     const stored: Stored = { at, seconds: Math.round((Date.now() - t0) / 1000), pages: got.input.pages.filter(p => p.facts).length, edition: edition.name, checks, previous: old?.checks ?? null, opportunities: got.opportunities, opportunitiesWhy: got.opportunitiesWhy,
       history: [...(old?.history ?? []), { at, ...tally(applyAccepted(checks, await loadAccepted(anchorId))) }].slice(-20) }

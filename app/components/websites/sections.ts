@@ -9,7 +9,7 @@ export const SITE_SECTIONS = [
   { slug: 'banners', label: 'Banners & pop-ups', group: 'Website', help: 'Announcements on the website, and when they appear.' },
   { slug: 'tracking', label: 'Tracking', group: 'Website', help: 'Which tracking tags may run on the website.' },
   { slug: 'ads', label: 'Ads & campaigns', group: 'Website', help: 'Campaign links and what the ads brought in.' },
-  { slug: 'access', label: 'Access', group: 'Governance', help: 'Who approves changes, and who is told about problems.' },
+  { slug: 'access', label: 'Access', group: 'Governance', help: 'Who puts changes live, and who is told about problems.' },
   { slug: 'code-access', label: 'Code access', group: 'Governance', help: 'Who can edit the website’s code.' },
   { slug: 'activity', label: 'Activity', group: 'Governance', help: 'Every change, with who made it and when.' },
   { slug: 'history', label: 'History', group: 'Governance', help: 'Every version that was published, and the ones waiting.' },

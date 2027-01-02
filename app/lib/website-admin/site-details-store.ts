@@ -25,7 +25,7 @@ export async function seriesHome(series: Series): Promise<SiteRow | null> {
 /** Puts an approved edition into EventPilot: the website, the Google connections of its series, and the same approvers and alert recipients. Safe to run again after a failure part-way:
     nothing is duplicated, and choices already made for this website are kept. Throws with a message for the user. */
 export async function registerEdition(eventId: string, d: SiteDetails, homeAnchorId: string, addedBy: string | null): Promise<void> {
-  const fail = (what: string) => { throw new Error(`${what} Nothing is lost: approve it again.`) }
+  const fail = (what: string) => { throw new Error(`${what} Nothing is lost: try again.`) }
   const now = new Date().toISOString(), site = { live_url: d.live_url, registrable_domain: d.series, updated_at: now }
   const { data: old, error: readError } = await supabaseAdmin.from('event_sites').select('id').eq('event_id', eventId).maybeSingle()
   if (readError) fail('The website list could not be read.')

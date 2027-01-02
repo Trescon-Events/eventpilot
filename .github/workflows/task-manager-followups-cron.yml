@@ -1,15 +1,11 @@
 name: Task Manager Follow-Up Reminders
 
-# Fires /api/cron/task-manager-followups hourly on working days (Mon–Fri).
-# Lives under /api/cron/* so middleware.ts passes it through to CRON_SECRET auth.
-# The endpoint evaluates each recipient's local office timezone and dispatches
-# Email + MS Teams digests 3 times daily (morning, midday, late afternoon) for
-# overdue and 3+ days untouched tasks, with a 3-hour cooldown.
+# Runs by hand only. The Cloudflare timer `eventpilot-timer` (Trescon account) calls /api/cron/task-manager-followups every hour,
+# Monday to Friday; the endpoint emails each person once, at 9 am Dubai time. GitHub's schedules run late or not at all, so a
+# 9 am window would often be missed here. If Cloudflare ever fails, put back: schedule: - cron: '0 * * * 1-5'
 # Uses the Railway direct URL: the primary host is behind Cloudflare.
 
 on:
-  schedule:
-    - cron: '0 * * * 1-5'
   workflow_dispatch:
 
 jobs:

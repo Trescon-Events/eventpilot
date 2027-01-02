@@ -26,7 +26,8 @@ export async function websiteRole(session: TcsSession | null, eventId: string): 
 }
 
 export const canApprove = (role: WebsiteRole | null) => role === 'admin' || role === 'approver'
-export const canManageAccess = (role: WebsiteRole | null) => role === 'admin'
+/* Who approves and who is told: admins and this site's approvers, so the two people who look after the websites can hand their role over themselves (Madhu, 1 Jan 2027). The last approver can never be removed: access-store.ts. */
+export const canManageAccess = (role: WebsiteRole | null) => role === 'admin' || role === 'approver'
 
 /* Code access (who may edit the site's GitHub repo): admins and this site's approvers. Lohith and Madhu use it; nobody needs to open GitHub. */
 export const canManageCodeAccess = (role: WebsiteRole | null) => role === 'admin' || role === 'approver'

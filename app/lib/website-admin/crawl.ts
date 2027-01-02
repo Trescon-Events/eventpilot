@@ -11,10 +11,10 @@ export async function getUrl(url: string, ms = 10000) {
 }
 
 /** The website's own sitemap; a website in a folder may also be listed in the sitemap of the whole domain. Only its own pages are returned. */
-export async function sitemapUrls(scope: SiteScope): Promise<string[]> {
+export async function sitemapUrls(scope: SiteScope, stop = Infinity): Promise<string[]> {
   const seen = new Set<string>(), out: string[] = [], had = new Set<string>()
   const queue = [...new Set([`${scope.origin}${scope.base}sitemap.xml`, `${scope.origin}/sitemap.xml`])]
-  while (queue.length && out.length < MAX_PAGES && seen.size < 20) {
+  while (queue.length && out.length < MAX_PAGES && seen.size < 20 && Date.now() < stop) {
     const u = queue.shift()!; if (seen.has(u)) continue; seen.add(u)
     try {
       const r = await getUrl(u); if (!r.ok) continue

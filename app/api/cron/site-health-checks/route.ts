@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { runHealthChecks } from '@/app/lib/site-ops/health-checks'
+import { quietWebsites } from '@/app/lib/website-admin/site-in-setup'
 import { sendAlert } from '@/app/lib/alerts/send'
 
 /*
@@ -23,13 +24,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
   }
 
-  const { data: sites, error } = await supabaseAdmin
+  const { data: all, error } = await supabaseAdmin
     .from('event_sites')
     .select('id, live_url, event_id')
     .neq('commissioning_state', 'archived')
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!sites || sites.length === 0) return NextResponse.json({ ok: true, sitesChecked: 0 })
+  const inSetup = await quietWebsites(), sites = (all ?? []).filter(s => !inSetup.has(s.event_id as string))      // a website that is still being set up would be reported as broken
+  if (sites.length === 0) return NextResponse.json({ ok: true, sitesChecked: 0 })
 
   let sitesChecked = 0
   const failures: { siteId: string; error: string }[] = []

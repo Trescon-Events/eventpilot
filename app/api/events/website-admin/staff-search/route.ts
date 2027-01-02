@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole, canManageAccess } from '@/app/lib/website-admin/access'
 
-/* GET /api/events/website-admin/staff-search?event_id=X&q=fou — type-ahead for choosing approvers. Admins only. Returns just name, email and department
+/* GET /api/events/website-admin/staff-search?event_id=X&q=fou — type-ahead for choosing approvers and people to tell. Admins and this site's approvers. Returns just name, email and department
    (deliberately NOT the full staff record that /api/staff-list returns). */
 export async function GET(req: NextRequest) {
   const eventId = req.nextUrl.searchParams.get('event_id') ?? ''

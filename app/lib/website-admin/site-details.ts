@@ -5,7 +5,8 @@ import { scopeOf, siteKey } from './scope'
 /* What the team chooses when it adds an edition of a series on the "Set up a website" screen: the website's folder, the name of the edition and its country. An approver approves it; from then on the
    edition has its own figures and its own section in the daily series email. No code change and no deploy. Pure; the database part is site-details-store.ts. */
 
-export type SiteDetails = { series: string; live_url: string; place: string; country: string }
+/** google_place = where the event takes place, as Google is told while the event has no venue in EventPilot yet ('Jakarta, Indonesia'). Kept here and never written to the event: its venue is also used in emails, announcements and the event page. */
+export type SiteDetails = { series: string; live_url: string; place: string; country: string; google_place?: string }
 
 /** HubSpot forms write a few countries differently from the standard list. The value must match form_event_country exactly, or the edition's contacts are not found. */
 const HUBSPOT_SPELLING: Record<string, string> = { 'United Arab Emirates': 'UAE' }
@@ -46,7 +47,22 @@ export function checkDetails(x: unknown): { ok: true; value: SiteDetails } | { o
   const place = String(d.place ?? '').trim().replace(/\s+/g, ' ')
   if (!/^[\p{L}\p{N}][\p{L}\p{N} &,.'()-]{1,59}$/u.test(place)) return { ok: false, error: 'Give the edition a name of 2 to 60 letters, for example Vietnam.' }
   if (typeof d.country !== 'string' || !EVENT_COUNTRIES.includes(d.country)) return { ok: false, error: 'Choose the country from the list.' }
-  return { ok: true, value: { series: series.key, live_url: editionUrl(series, folder), place, country: d.country } }
+  const where = String(d.google_place ?? '').trim().replace(/\s+/g, ' ')
+  if (where && !/^[\p{L}\p{N}][\p{L}\p{N} &,.'’()\/-]{1,118}$/u.test(where)) return { ok: false, error: 'Write where the event takes place as city and country, for example Jakarta, Indonesia.' }
+  return { ok: true, value: { series: series.key, live_url: editionUrl(series, folder), place, country: d.country, ...(where ? { google_place: where } : {}) } }
+}
+
+/** The usual cities of Trescon's event countries, most likely first. Only for suggestions: a person confirms the place. */
+const EVENT_CITIES: Record<string, string[]> = {
+  UAE: ['Dubai', 'Abu Dhabi', 'Sharjah'], India: ['Mumbai', 'Bengaluru', 'New Delhi', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'], 'Saudi Arabia': ['Riyadh', 'Jeddah'], Indonesia: ['Jakarta', 'Bali'], Philippines: ['Manila', 'Cebu'], Malaysia: ['Kuala Lumpur'],
+  Singapore: ['Singapore'], Vietnam: ['Ho Chi Minh City', 'Hanoi'], Thailand: ['Bangkok'], Egypt: ['Cairo'], Kenya: ['Nairobi'], Qatar: ['Doha'], Bahrain: ['Manama'], Oman: ['Muscat'], Kuwait: ['Kuwait City'], 'United Kingdom': ['London'], 'South Africa': ['Johannesburg', 'Cape Town'], Turkey: ['Istanbul'], Nigeria: ['Lagos'],
+}
+/** City and country for Google, read from the event's name and the website's own words. `sure` = the city was really found there. */
+export function suggestPlace(country: string, texts: string[]): { place: string; sure: boolean } {
+  const cities = EVENT_CITIES[country] ?? [], text = texts.join(' \n ')
+  const found = cities.map(c => ({ c, n: [...text.matchAll(new RegExp(`(^|[^\\p{L}])${c}(?![\\p{L}])`, 'giu'))].length })).filter(x => x.n).sort((a, b) => b.n - a.n)[0]?.c
+  const city = found ?? cities[0]
+  return { place: !country ? '' : !city ? country : city === country ? city : `${city}, ${country}`, sure: !!found }
 }
 
 /** The settings of an approved edition. Only for the address that was approved: if the registered address is changed elsewhere, the edition has no settings until that is approved too. */

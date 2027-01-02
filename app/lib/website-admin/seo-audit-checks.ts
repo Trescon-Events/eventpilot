@@ -93,7 +93,7 @@ export function runChecks(i: AuditInput): Check[] {
 
   // ---- Old addresses ----
   const G2 = 'Old addresses and links'
-  const mSlash: Meta = { key: 'redirect_slash', group: G2, label: 'Redirects work with and without the last "/"', severity: 'high', fix: 'Add the missing form under Redirects below (needs an approver). People often type or paste the address without the last "/".' }
+  const mSlash: Meta = { key: 'redirect_slash', group: G2, label: 'Redirects work with and without the last "/"', severity: 'high', fix: 'Add the missing form under Redirects below. People often type or paste the address without the last "/".' }
   const mTarget: Meta = { key: 'redirect_target', group: G2, label: 'Redirects end on a page that opens', severity: 'high', fix: 'Point the redirect at the page that replaced it.' }
   if (!i.redirects) { set(mSlash, 'unknown', i.redirectsWhy); set(mTarget, 'unknown', i.redirectsWhy) }
   else if (!i.redirects.sources.length) { set(mSlash, 'na', 'The site has no redirects.'); set(mTarget, 'na', 'The site has no redirects.') }
@@ -101,7 +101,7 @@ export function runChecks(i: AuditInput): Check[] {
     judge(mSlash, i.redirects.toggled.filter(p => GONE(p.status)).map(p => f(p.path, `not found, although ${p.path.endsWith('/') ? p.path.slice(0, -1) : p.path + '/'} redirects`, 'no redirect')), `All ${i.redirects.toggled.length} work both ways.`, i.redirects.toggled.filter(p => UNREAD(p.status)).length)
     judge(mTarget, i.redirects.sources.filter(p => p.status >= 300 && !UNREAD(p.status)).map(p => f(p.path, `ends at ${p.finalPath ?? 'nowhere'}, which answers ${p.status}`, 'bad target')), `All ${i.redirects.sources.length} end on a working page.`, i.redirects.sources.filter(p => UNREAD(p.status) && !p.external).length)
   }
-  const mGoogle: Meta = { key: 'google_dead', group: G2, label: 'No dead address is still showing in Google', severity: 'high', fix: 'Add a redirect to the closest current page under Redirects below (needs an approver).' }
+  const mGoogle: Meta = { key: 'google_dead', group: G2, label: 'No dead address is still showing in Google', severity: 'high', fix: 'Add a redirect to the closest current page under Redirects below.' }
   if (!i.google) set(mGoogle, 'unknown', i.googleWhy)
   else judge(mGoogle, i.google.filter(g => GONE(g.probe.status)).sort((a, b) => b.impressions - a.impressions).map(g => f(g.path, `not found, but shown ${plural(g.impressions, 'time')} in Google in the last 90 days`, 'dead')), i.google.length ? `All ${i.google.length} older addresses Google showed in the last 90 days still lead somewhere.` : 'Google showed no old addresses in the last 90 days.', i.google.filter(g => UNREAD(g.probe.status)).length)
 
@@ -154,7 +154,7 @@ export function runChecks(i: AuditInput): Check[] {
   else if (!ed.start) set(mEvent, 'na', 'Not yet: EventPilot has no confirmed event days, and this data needs exact days.')
   else if (!daysOnSite && !soon) set(mEvent, 'na', `Not yet: the home page does not give the exact days (${ed.publicDates ?? ed.start}). Add this data when they are announced on the site.`)
   else judge(mEvent, [f(i.base, 'no Event structured data', 'missing')], '')
-  const mOrg: Meta = { key: 'org_data', group: G3, label: 'Google is told who runs the site', severity: 'medium', fix: 'Fill in Organization data below (needs an approver).' }
+  const mOrg: Meta = { key: 'org_data', group: G3, label: 'Google is told who runs the site', severity: 'medium', fix: 'Fill in Organization data below.' }
   if (!home) set(mOrg, 'unknown', 'The home page could not be read.')
   else judge(mOrg, home.facts.ldTypes.some(t => /Organization$/.test(t)) ? [] : [f(i.base, 'no Organization structured data on the home page', 'missing')], 'Present on the home page.')
   const mLd: Meta = { key: 'data_broken', group: G3, label: 'Structured data can be read', severity: 'medium', fix: 'Web team: correct the JSON-LD block; Google ignores one with an error.' }

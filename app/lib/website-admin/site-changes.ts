@@ -242,7 +242,7 @@ export function stepsFor(card: Pick<Card, 'kind' | 'pages' | 'facts' | 'adds' | 
       const id = `${t.type}:${t.id}`
       if (t.type === 'danger') {
         const [what, x] = t.id.split(/:(.*)/)
-        items.push(what === 'secret' ? { id, page, fixed: true, text: `Something that looks like ${x} can be read by anybody${where}.`, fix: 'Urgent. Tell the web team now: take it off the website and replace the key, because it must be treated as stolen.' }
+        items.push(what === 'secret' ? { id, page, fixed: true, text: `Something that looks like ${x} can be read by anybody${where}.`, fix: 'Urgent, today: take it off the website and replace the key, because it must be treated as stolen.' }
           : what === 'password' ? { id, page, approver: true, text: `A field that asks for a password${where}.`, fix: 'Event websites should never ask for passwords. Ask the web team to remove it, unless an approver knows why it is there.' }
           : what === 'card' ? { id, page, approver: true, text: `A field that asks for card details${where}.`, fix: 'Card details may only be typed on the payment provider’s own page. Ask the web team to remove it.' }
           : what === 'http' ? { id, page, text: `A part of the page is loaded over an unprotected address (http)${where}.`, fix: 'Web team: change the address to https.' }

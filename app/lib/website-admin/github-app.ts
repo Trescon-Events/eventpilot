@@ -35,7 +35,7 @@ async function installationToken(): Promise<string> {
 
 async function gh(target: Repo, path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}/repos/${target.owner}/${target.repo}${path}`, {
-    ...init, headers: { Authorization: `Bearer ${await installationToken()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'eventpilot-website-admin', 'Content-Type': 'application/json', ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(20_000), cache: 'no-store', ...init, headers: { Authorization: `Bearer ${await installationToken()}`, Accept: 'application/vnd.github+json', 'User-Agent': 'eventpilot-website-admin', 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   })
   const j = await res.json().catch(() => ({})) as Record<string, unknown>
   return { ok: res.ok, status: res.status, json: j }
@@ -52,9 +52,9 @@ export async function readRepoFile(target: Repo, path: string, ref = 'main'): Pr
   return { text: Buffer.from(String(r.json.content ?? ''), 'base64').toString('utf8'), sha: String(r.json.sha) }
 }
 
-/* Commits one file to a branch (the file is created or replaced). Returns the commit SHA. */
-export async function commitRepoFile(target: Repo, opts: { path: string; text: string; message: string; branch: string }): Promise<string> {
-  const existing = await readRepoFile(target, opts.path, opts.branch)
+/* Commits one file to a branch (the file is created or replaced). Returns the commit SHA. sha = the file as the caller read it (null = there was none): GitHub refuses when somebody changed it since. */
+export async function commitRepoFile(target: Repo, opts: { path: string; text: string; message: string; branch: string; sha?: string | null }): Promise<string> {
+  const existing = opts.sha !== undefined ? opts.sha && { sha: opts.sha } : await readRepoFile(target, opts.path, opts.branch)
   const r = await gh(target, `/contents/${encodeURI(opts.path)}`, { method: 'PUT', body: JSON.stringify({
     message: opts.message, content: Buffer.from(opts.text, 'utf8').toString('base64'), branch: opts.branch, ...(existing ? { sha: existing.sha } : {}),
   }) })

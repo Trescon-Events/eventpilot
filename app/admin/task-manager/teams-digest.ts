@@ -13,13 +13,13 @@ export interface TeamsActionPayload {
   newDeadline?: string
 }
 
-// 2-hour windows per slot absorb GitHub Actions cron jitter; the 3-hour cooldown
-// in cron/overdue/route.ts ensures each task still notifies at most 3x per working day.
-export const FOLLOWUP_LOCAL_HOURS = [9, 10, 13, 14, 17, 18] as const
+// One reminder per person each working morning (Madhu, 1 Jan 2027; it was up to 3 a day). The Cloudflare timer `eventpilot-timer`
+// calls the sweep on the hour, so exactly one run falls into this hour.
+export const FOLLOWUP_LOCAL_HOURS = [9] as const
 
 /**
- * Calculates if a given staff member's local office time is within one of the 3 daily
- * follow-up windows (09:00, 13:00, 17:00) and whether today is a configured working day (Mon–Fri).
+ * Calculates if a given staff member's local office time is within the daily
+ * follow-up hour (09:00 to 09:59) and whether today is a configured working day (Mon–Fri).
  */
 export function isStaffMorningWindow(
   timezone: string = 'Asia/Dubai',

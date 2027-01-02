@@ -5,6 +5,20 @@
 
 ---
 
+## Guided website setup, no approval step for approvers, one task reminder a day (2 Jan 2027) — Claude Code with Madhu. LIVE since 2 Jan 2027 (branch `feat/website-setup-flow`)
+
+- **Setup (`/admin/websites/new`):** seven steps (Website, Cookies, Forms, Google, Ads, People, Go live) for an edition of a series whose website is already published. No approval: an approver does all of it; an editor can only ask. Nothing changes on the website before the last step. The finish page says "Confirmed" only for what was read back from the live pages.
+- **Code:** `app/lib/website-admin/setup-*.ts` (`flow` = steps and blockers, `look` = reading, `actions` = save, register, stop, `launch` = jobs and proofs, `store` = state), `site-in-setup.ts` (mark that keeps a website out of daily email and checks; ignored after 14 days, or 1 day once launch started), `app/components/websites/setup/`, `api/events/website-admin/setup`. State lives in `website_content_state` under a reserved path: no SQL.
+- **Approvers and admins put changes live themselves** (tracking list, cookie banner on/off, redirects, Organization data): `direct.ts`, `setting-changes.ts`, `PutLive.tsx`. Editors send to an approver. Decided by role on the server. A waiting change must be decided first; a save from an outdated page is refused. Policy redirects are for admins only; the wording of the banner and the policies cannot be changed in EventPilot.
+- **Approvers manage approvers** and can hand over their role, on every website they approve (Madhu, 1 Jan 2027). The last active approver cannot be removed. Approvers see the Websites menu without a separate grant.
+- **SEO saves** merge only the changed part (`seo-merge.ts`). `versions.ts` publishes the new version first and only then sets older ones aside.
+- **Fuller tool scan** (tools written straight into a page) runs daily only for websites launched through this setup, so older websites get no new alerts.
+- **Task reminders:** one per person each working morning, 9 am Dubai. Its GitHub schedule is removed. The Cloudflare Worker `eventpilot-timer` (Trescon account) calls it instead, switched on right after this release; if nobody gets reminders, look there first (its README has the steps).
+- **Timer:** since 1 Jan 2027 `eventpilot-timer` also calls eight frequent jobs every 10 to 180 minutes. Their GitHub schedules still run; remove them (keep the manual start) after a good day.
+- **Not proven yet:** a real launch (live database, router, HubSpot, Google), and publishing an approver's direct change to the DFS and DFWS repos. The launch needs the page open and continues when reopened.
+- **Next:** SEO pages, new left menu, "Who can change what"; sample accepted by Madhu on 1 Jan 2027.
+
+---
 ## Changes ("Check my change") (1 Jan 2027) — Claude Code with Madhu. LIVE since 1 Jan 2027 (PR #51); first look saved for all four registered websites
 
 - **What (`/admin/websites/<id>/changes`, every registered website):** after publishing, the team presses one button. EventPilot compares the website with its last look, works out the kind of change (new page, page removed, new section, key fact such as a price, date or venue, something new that matters for security, small change) and shows only the steps that kind needs. What it can check itself is ticked; clean small changes close by themselves. Madhu's aim: the team needs neither him nor Claude.
