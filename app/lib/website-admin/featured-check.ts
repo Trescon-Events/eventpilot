@@ -14,7 +14,9 @@ export async function checkLinks(origin: string, items: FeaturedItem[]): Promise
     while (idx < todo.length) {
       const it = todo[idx++]; const p = it.path as string
       try {
-        const r = await getUrl(new URL(p, origin).toString(), 8000)
+        const at = new URL(p, origin)
+        if (!p.startsWith('/') || at.origin !== origin) { out[p] = { status: 'unknown' }; continue }      // never opens an address outside the website
+        const r = await getUrl(at.toString(), 8000)
         if (r.status === 404 || r.status === 410) out[p] = { status: 'missing' }
         else if (!r.ok) out[p] = { status: 'unknown' }
         else { const fin = new URL(r.url); out[p] = fin.origin === origin && fin.pathname.replace(/\/?$/, '/') !== p.replace(/\/?$/, '/') ? { status: 'moved', to: fin.pathname } : { status: 'ok' } }

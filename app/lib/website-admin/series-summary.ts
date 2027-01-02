@@ -7,6 +7,7 @@ import { profileForUrl, siteProfile, type SiteProfile } from './profiles'
 import { editionProfile } from './site-details'
 import { liveDetails } from './site-details-store'
 import { sourceForms } from './site-forms-store'
+import { quietWebsites } from './site-in-setup'
 import { liveBanner } from './site-setup-store'
 import { allSites } from './sites'
 
@@ -24,10 +25,10 @@ type Member = { id: string; site: SiteProfile; start: string | null }
 /** Editions by event date (no date yet: after the dated ones, by name), the series page last. */
 export const memberOrder = (a: Member, b: Member) => Number(!!a.site.seriesHome) - Number(!!b.site.seriesHome) || (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.site.name.localeCompare(b.site.name)
 
-/** Every current website of a series: the ones the team set up, without the archived ones. */
+/** Every current website of a series: the ones the team set up, without the archived ones and the ones that are still being set up. */
 export async function seriesMembers(series: string): Promise<Member[]> {
-  const [sites, details] = await Promise.all([allSites(), liveDetails()])
-  const found = sites.filter(x => !x.archived).map(x => ({ row: x, site: profileForUrl(x.siteUrl) ?? editionProfile(details.get(x.anchorId), x.siteUrl) })).filter((x): x is { row: typeof x.row; site: SiteProfile } => x.site?.series === series)
+  const [sites, details, inSetup] = await Promise.all([allSites(), liveDetails(), quietWebsites()])
+  const found = sites.filter(x => !x.archived && !inSetup.has(x.anchorId)).map(x => ({ row: x, site: profileForUrl(x.siteUrl) ?? editionProfile(details.get(x.anchorId), x.siteUrl) })).filter((x): x is { row: typeof x.row; site: SiteProfile } => x.site?.series === series)
   if (!found.length) return []
   const { data } = await supabaseAdmin.from('events').select('id, actual_start_date, actual_end_date, event_date, end_date').in('id', found.map(x => x.row.currentEventId))
   const start = new Map((data ?? []).map(e => [e.id as string, eventDays(e).start]))

@@ -37,7 +37,7 @@ export default function WebsitesShell({ children }: { children: React.ReactNode 
     ...SITE_SECTIONS.filter(s => s.group === g && (s.slug !== 'forms' || !site || site.series)).map(s => ({ label: s.label, href: `${ROOT}/${at.id}/${s.slug}`, icon: ICON[s.slug] })),
   ] })) : [
     { label: 'Portfolio', items: [{ label: 'Overview', href: ROOT, icon: ic(LayoutDashboard) }, { label: 'All websites', href: `${ROOT}/all`, icon: ic(List), count: count(data?.sites.filter(s => !s.archived).length) }] },
-    { label: 'Editions', items: [{ label: 'Set up a website', href: `${ROOT}/new`, icon: ic(Rocket), count: count(data?.setupWaiting) }, { label: 'Post-event', href: `${ROOT}/post-event`, icon: ic(Archive), count: count(data?.sites.filter(s => s.toArchive).length) }] },
+    { label: 'Editions', items: [{ label: 'Set up a website', href: `${ROOT}/new`, icon: ic(Rocket), count: count((data?.setupWaiting ?? 0) + (data?.sites.filter(s => s.setup && !s.archived).length ?? 0)) }, { label: 'Post-event', href: `${ROOT}/post-event`, icon: ic(Archive), count: count(data?.sites.filter(s => s.toArchive).length) }] },
   ]
   const top = at && (
     <div style={{ display: 'grid', gap: 8, margin: '12px 12px 0' }}>

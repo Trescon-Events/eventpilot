@@ -25,15 +25,16 @@ export async function sharedPages(liveUrl: string | null | undefined): Promise<(
 
 type EventRow = { id: string; name: string | null; actual_start_date: string | null; actual_end_date: string | null; public_venue_display: string | null; timezone: string | null }
 /** The event as Google may be told about it. Null while the exact days or the place are not known, and once it is over: a guess would be shown to people as a fact. */
-export function eventFacts(e: EventRow | undefined, country: string | null, now = new Date()): EventFacts | null {
+export function eventFacts(e: EventRow | undefined, where: { country: string | null; place?: string | null }, now = new Date()): EventFacts | null {
   if (!e?.name) return null
-  const { start, end } = strictEventDays(e), venue = e.public_venue_display?.trim() || ''
+  const { start, end } = strictEventDays(e), { country } = where, venue = e.public_venue_display?.trim() || where.place?.trim() || ''      // the event's own venue always wins over the place from the website setup
   if (!start || !end || eventEnded(end, now, e.timezone)) return null
   const place = venue && country && !venue.toLowerCase().includes(country.toLowerCase()) ? `${venue}, ${country}` : venue || country
   return place ? { name: e.name.trim(), place, start, end } : null
 }
 const EVENT_COLUMNS = 'id, name, actual_start_date, actual_end_date, public_venue_display, timezone'
-const countryOf = (snapshot: unknown) => { const c = (snapshot as { country?: unknown } | null)?.country; return typeof c === 'string' ? c : null }
+/** From the approved details of a website: its country, and the place the team gave for Google. */
+export const whereOf = (snapshot: unknown) => { const d = snapshot as { country?: unknown; google_place?: unknown } | null, text = (x: unknown) => (typeof x === 'string' ? x : null); return { country: text(d?.country), place: text(d?.google_place) } }
 export async function eventFactsFor(anchorId: string): Promise<EventFacts | null> {
   const { data: site } = await supabaseAdmin.from('event_sites').select('*').eq('event_id', anchorId).maybeSingle()
   const id = (site as { current_event_id?: string | null } | null)?.current_event_id ?? anchorId
@@ -41,7 +42,7 @@ export async function eventFactsFor(anchorId: string): Promise<EventFacts | null
     supabaseAdmin.from('events').select(EVENT_COLUMNS).eq('id', id).maybeSingle(),
     supabaseAdmin.from('website_versions').select('snapshot').eq('event_id', anchorId).eq('kind', DETAILS_KIND).eq('status', 'published').order('published_at', { ascending: false }).limit(1).maybeSingle(),
   ])
-  return eventFacts((e ?? undefined) as EventRow | undefined, countryOf(d?.snapshot))
+  return eventFacts((e ?? undefined) as EventRow | undefined, whereOf(d?.snapshot))
 }
 
 /** Null = not a domain we manage. Throws when the database cannot be read: the router then keeps its last good answer instead of switching everything off. */
@@ -65,6 +66,6 @@ export async function domainSetup(host: string): Promise<SetupAnswer | null> {
   }
   return setupAnswer(host, rows.map(r => ({
     liveUrl: r.liveUrl, archives: archives.get(r.anchor), on: !r.archived && (asSwitch(banner.get(r.anchor))?.on ?? false),
-    seo: r.archived ? null : settings(r.anchor), event: eventFacts(events.get(r.current), countryOf(details.get(r.anchor))),
+    seo: r.archived ? null : settings(r.anchor), event: eventFacts(events.get(r.current), whereOf(details.get(r.anchor))),
   })))
 }

@@ -1,7 +1,8 @@
-/* The SEO settings Website Admin manages for a site. Stored as a version snapshot (kind 'seo') and published as website-admin-overrides.json in the DFS repo, where
-   apply_website_admin_overrides.py applies it to the static site (titles, descriptions, manual redirects, Organization schema). Validation is strict on purpose:
+/* The SEO settings Website Admin manages for a site. Stored as a version snapshot (kind 'seo') and published as website-admin-overrides.json in the website's own repo (own-site.ts), where
+   the next build applies it (titles, descriptions, manual redirects, Organization schema, link lists, bars and pop-ups). Validation is strict on purpose:
    the file is written to a production repo, so anything unexpected is rejected rather than cleaned up silently. */
 
+import { sameJson } from './same-json'
 import { SLOT_IDS, DFS_SLOTS, type FeaturedItem } from './featured-slots'
 
 export type Banner = {
@@ -25,7 +26,7 @@ export type SeoOverrides = {
 export const EMPTY_OVERRIDES: SeoOverrides = { pages: {}, redirects: [], organization: null, featured: {}, banners: [] }
 export const OVERRIDES_FILE = 'website-admin-overrides.json'
 
-const PATH_RE = /^\/[A-Za-z0-9\-_./]*$/
+const PATH_RE = /^\/(?!\/)[A-Za-z0-9\-_./]*$/      // not “//…”: a browser reads that as another website
 const isHttps = (u: unknown) => { try { return typeof u === 'string' && new URL(u).protocol === 'https:' && u.length < 300 } catch { return false } }
 const clean = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
@@ -124,7 +125,21 @@ export function validateOverrides(input: unknown, mine?: (path: string) => boole
   return { ok: true, value: { pages, redirects, organization, featured, banners } }
 }
 
-/* Marketing may publish text-only changes directly; redirects, structured data, event details and the menu/footer link lists (which can break links, navigation or search listings) need an approver. */
+/** Pages with the policies, terms and cookie information. Their wording stays with Madhu, so where such an address leads is not for approvers either: a redirect would show visitors another text.
+    Looked at part by part (/general-terms-conditions/). Rather one address too many than one too few: the only consequence is that an administrator sets the redirect. */
+export const isPolicyPath = (p: string) => p.toLowerCase().split('/').some(part => {
+  const s = part.replace(/\.[a-z]+$/, ''), w = s.split(/[-_.]+/).filter(Boolean), has = (...xs: string[]) => xs.some(x => w.includes(x)), only = (...xs: string[]) => xs.includes(w.join('-'))
+  return /privacy|cookie|gdpr|disclaimer|imprint|impressum|datenschutz|privasi|data-?protection|(policy|policies)$|terms-?and-?cond|terms-?of-?(use|service|sale)/.test(s)
+    || (has('terms') && (w.length <= 4 || has('conditions'))) || has('tnc', 'tncs') || only('conditions', 't-c', 't-and-c', 't-and-cs', 'legal', 'consent', 'refund', 'refunds', 'cancellation', 'cancellations')
+    || (has('legal') && has('notice', 'notices', 'info', 'information', 'statement', 'conditions', 'page')) || (has('consent') && has('form', 'notice', 'settings', 'preferences'))
+})
+/** Policy addresses whose redirect this change adds, changes or removes. */
+export function policyRedirects(before: SeoOverrides, after: SeoOverrides): string[] {
+  const at = (s: SeoOverrides, from: string) => JSON.stringify(s.redirects.filter(r => r.from === from).map(r => [r.to, r.code]))
+  return [...new Set([...before.redirects, ...after.redirects].map(r => r.from))].filter(p => isPolicyPath(p) && at(before, p) !== at(after, p)).sort()
+}
+
+/* Marketing may publish text-only changes directly; redirects, structured data, event details and the menu/footer link lists (which can break links, navigation or search listings) need an approver. An approver puts them live without asking anybody else. */
 export function needsApproval(before: SeoOverrides, after: SeoOverrides): boolean {
-  return JSON.stringify(before.redirects) !== JSON.stringify(after.redirects) || JSON.stringify(before.organization) !== JSON.stringify(after.organization) || JSON.stringify(before.featured ?? {}) !== JSON.stringify(after.featured ?? {}) || !!before.event !== !!after.event
+  return !sameJson(before.redirects, after.redirects) || !sameJson(before.organization ?? null, after.organization ?? null) || !sameJson(before.featured ?? {}, after.featured ?? {}) || !!before.event !== !!after.event
 }

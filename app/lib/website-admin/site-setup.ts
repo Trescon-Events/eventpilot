@@ -5,9 +5,9 @@ import type { SeoOverrides } from './seo-overrides'
 /* The switch for the shared cookie banner, tracking and visit counts of websites that share a domain. The banner itself lives in the domain's router Worker (repo worldaishow-router, site-setup.js);
    the Worker asks EventPilot which websites are switched on and which Tag Manager container to load after a visitor accepts. Pure part; the database part is site-setup-store.ts. */
 
-/** Domains whose router can add the banner, with the shared Tag Manager container. */
-export const SHARED_DOMAINS: Record<string, { gtm: string }> = {
-  'worldaishow.com': { gtm: 'GTM-TXVM3FKK' },
+/** Domains whose router can add the banner, with the shared Tag Manager container and the name of the router in Cloudflare. */
+export const SHARED_DOMAINS: Record<string, { gtm: string; router: string }> = {
+  'worldaishow.com': { gtm: 'GTM-TXVM3FKK', router: 'worldaishow-router' },
 }
 export type BannerSwitch = { on: boolean }
 export const asSwitch = (x: unknown): BannerSwitch | null => (x && typeof x === 'object' && typeof (x as BannerSwitch).on === 'boolean' ? { on: (x as BannerSwitch).on } : null)

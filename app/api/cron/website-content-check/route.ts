@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/app/lib/supabase'
 import { scanSite } from '@/app/lib/website-admin/content-scan'
 import { notifyWebsiteAdmins } from '@/app/lib/website-admin/notify'
-import { compare, scanTracking } from '@/app/lib/website-admin/tracking'
+import { quietWebsites } from '@/app/lib/website-admin/site-in-setup'
+import { knownTools, setupTools } from '@/app/lib/website-admin/setup-store'
+import { compare, scanTracking, scanWebsite } from '@/app/lib/website-admin/tracking'
 import { liveRegister } from '@/app/lib/website-admin/tracking-register'
 import { DEFAULT_ALERTS, evaluate, fetchDaily, REMIND, reminderDue, TODO } from '@/app/lib/website-admin/visit-alerts'
 import { alertsStart, liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
@@ -20,7 +22,7 @@ export const maxDuration = 300
 export async function GET(req: NextRequest) {
   if (req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
   const { data: recips } = await supabaseAdmin.from('website_admin_recipients').select('event_id')
-  const eventIds = [...new Set((recips ?? []).map(r => r.event_id as string))]
+  const inSetup = await quietWebsites(), eventIds = [...new Set((recips ?? []).map(r => r.event_id as string))].filter(id => !inSetup.has(id))      // a website that is still being set up is not checked yet
   const out: Record<string, string> = {}
   for (const eventId of eventIds) {
     const { data: site } = await supabaseAdmin.from('event_sites').select('commissioning_state').eq('event_id', eventId).maybeSingle()
@@ -50,12 +52,12 @@ async function trackingDrift(eventId: string): Promise<string> {
   const { data: site } = await supabaseAdmin.from('event_sites').select('live_url').eq('event_id', eventId).maybeSingle()
   const scope = scopeOf(site?.live_url as string | undefined)
   if (!scope) return 'no website'
-  const scan = await scanTracking(homeUrl(scope))
+  const full = await setupTools(eventId).catch(() => null), scan = await (full ? scanWebsite : scanTracking)(homeUrl(scope))
   if (scan.error || !scan.found.length) return `scan problem: ${scan.error ?? 'nothing found'}`   // never alert on a scan that failed
   const bad = compare(reg.register, scan).filter(v => v.status === 'unapproved')
   const keys = bad.map(v => v.key).sort()
-  const { data: prev } = await supabaseAdmin.from('website_content_state').select('findings').eq('event_id', eventId).eq('path', '__tracking__').maybeSingle()
-  const before = new Set(((prev?.findings ?? []) as { key: string }[]).map(f => f.key))
+  const { data: prev } = await supabaseAdmin.from('website_content_state').select('findings, checked_at').eq('event_id', eventId).eq('path', '__tracking__').maybeSingle()
+  const before = knownTools(prev ? { keys: ((prev.findings ?? []) as { key: string }[]).map(f => f.key), at: String(prev.checked_at) } : null, full)
   const fresh = bad.filter(v => !before.has(v.key))
   await supabaseAdmin.from('website_content_state').upsert({ event_id: eventId, path: '__tracking__', content_hash: keys.join(','), findings: keys.map(key => ({ key })), checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
   if (fresh.length) {

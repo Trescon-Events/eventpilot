@@ -36,7 +36,7 @@ export default function SiteSection({ params }: { params: Promise<{ id: string; 
       case 'daily-summary': return <DailySummaryPanel eventId={id} />
       case 'content-check': return <ContentCheck eventId={id} />
       case 'code-access': return <CodeAccessPanel eventId={id} />
-      case 'access': case 'activity': case 'history': return <Governance eventId={id} isAdmin={ov?.role === 'admin'} show={s.slug} />
+      case 'access': case 'activity': case 'history': return <Governance eventId={id} mayManage={ov?.role === 'admin' || ov?.role === 'approver'} show={s.slug} />
     }
   }
   return (

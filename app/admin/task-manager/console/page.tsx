@@ -288,7 +288,7 @@ export default function TaskManagerConsolePage() {
               <span>💬</span> Automated Follow-Up Reminders (Email + MS Teams)
             </div>
             <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '2px' }}>
-              Sends 3x daily digests (09:00, 13:00, 17:00 local time, Mon–Fri) to both Assigned To &amp; Assigned By (including vendors) for overdue or 3+ days untouched tasks.
+              Sends one reminder each working morning (Mon to Fri, 9 am) to both Assigned To &amp; Assigned By (including vendors) for overdue or 3+ days untouched tasks.
             </div>
           </div>
           <Button
@@ -320,7 +320,7 @@ export default function TaskManagerConsolePage() {
             tasks eligible for follow-up.
           </div>
           <span style={{ fontSize: '11px', color: 'var(--ink4)' }}>
-            Schedule: Mon–Fri @ 09:00, 13:00, 17:00 recipient local time
+            Schedule: Mon to Fri, 9 am Dubai time
           </span>
         </div>
       </Card>

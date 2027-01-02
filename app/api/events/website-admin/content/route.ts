@@ -13,7 +13,7 @@ import { getUrl, visibleText } from '@/app/lib/website-admin/crawl'
    POST {event_id, action:'generate', kind, path, current, instruction?}   -> three options written from the reference docs, each already checked.
    Anyone with Website Admin access for the event may use it. */
 
-const PATH_RE = /^\/[A-Za-z0-9\-_./]*$/
+const PATH_RE = /^\/(?!\/)[A-Za-z0-9\-_./]*$/
 // The study of a page is reused for its title and its description (same page, same text) for 10 minutes.
 const analysisCache = new Map<string, { at: number; a: PageAnalysis }>()
 

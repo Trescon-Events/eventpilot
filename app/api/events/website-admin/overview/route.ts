@@ -3,6 +3,9 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { getSession } from '@/app/lib/access/session'
 import { websiteRole } from '@/app/lib/website-admin/access'
 import { siteProfile } from '@/app/lib/website-admin/profiles'
+import { finished } from '@/app/lib/website-admin/setup-flow'
+import { loadSetup } from '@/app/lib/website-admin/setup-store'
+import { marksInSetup } from '@/app/lib/website-admin/site-in-setup'
 import { openCount } from '@/app/lib/website-admin/site-changes-store'
 import { formsState } from '@/app/lib/website-admin/site-forms-store'
 import { hasSharedBanner } from '@/app/lib/website-admin/site-setup'
@@ -30,8 +33,8 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from('events').select('name').eq('id', eventId).maybeSingle(),
     supabaseAdmin.from('website_admin_recipients').select('staff_id', { count: 'exact', head: true }).eq('event_id', eventId),
   ])
-  const [changes, forms, banner, alerts] = await Promise.all([openCount(eventId).catch(() => 0), profile?.series ? formsState(eventId) : null, hasSharedBanner(site.live_url as string | null) ? liveBanner(eventId) : null, site.commissioning_state !== 'archived' && alertsWaiting(eventId).catch(() => false)])
+  const [setup, mark, changes, forms, banner, alerts] = await Promise.all([loadSetup(eventId).catch(() => null), marksInSetup().then(m => m.get(eventId), () => undefined), openCount(eventId).catch(() => 0), profile?.series ? formsState(eventId) : null, hasSharedBanner(site.live_url as string | null) ? liveBanner(eventId) : null, site.commissioning_state !== 'archived' && alertsWaiting(eventId).catch(() => false)])
   const latest = new Map<string, { check_key: string; status: string; detail: string; checked_at: string }>()
   for (const c of (checks ?? [])) if (!latest.has(c.check_key as string)) latest.set(c.check_key as string, c as never)
-  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, told, lastChange: last?.[0] ?? null, changes, forms, seriesHome: !!profile?.seriesHome, cookieBanner: banner ? banner.on : null, alertsWaiting: alerts })
+  return NextResponse.json({ role, title: profile?.name ?? ev?.name ?? null, site, connections: connections ?? [], health: [...latest.values()], waiting: waiting ?? [], approvers: approvers ?? 0, told, lastChange: last?.[0] ?? null, changes, forms, seriesHome: !!profile?.seriesHome, cookieBanner: banner ? banner.on : null, alertsWaiting: alerts, setup: mark || (setup && !finished(setup.state)) ? { by: setup?.state.startedBy || mark?.by || null } : null, canSetUp: !!profile?.series && !profile.seriesHome })
 }

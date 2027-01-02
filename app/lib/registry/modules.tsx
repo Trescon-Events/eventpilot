@@ -21,7 +21,7 @@ export type ModuleAccess =
   | { kind: 'always' }                                        // any authenticated user
   | { kind: 'admin_only'; grantKey?: string; moduleAccessKey?: string }
   | { kind: 'module_access'; moduleKey: string; minTier: 'user' | 'admin' }
-  | { kind: 'tool_grant'; grantKey: string | null; moduleAccessKey?: string }
+  | { kind: 'tool_grant'; grantKey: string | null; moduleAccessKey?: string; orWebsiteApprover?: true }
     // null grantKey = admin-only, no grant key (matches TOOL_GRANT_KEY convention).
     // moduleAccessKey, when set, is the module_access.module_key this tool ALSO
     // accepts as sufficient for entry — i.e. granting someone a tier (user or
@@ -29,6 +29,8 @@ export type ModuleAccess =
     // just the People-module tool_grants toggle. Not always equal to `key`
     // (docuhub's module_access rows use 'dochub', a pre-existing DB naming
     // mismatch) — set explicitly per module, never derived from `key`.
+    // orWebsiteApprover: anyone who approves at least one website gets in too (website_admin_approvers), and no longer when the last one ends.
+    // Only for the Websites entries; what a person may do on a website is decided per website by websiteRole().
   | { kind: 'role_or_admin'; roles: string[] }                 // e.g. hr access_roles
   | { kind: 'dept_or_admin'; dept: string; grantKey?: string }  // e.g. Marketing dept
   | { kind: 'role_or_dept_or_admin'; roles: string[]; dept: string; grantKey?: string }  // e.g. finance role OR Finance dept OR admin
@@ -1310,17 +1312,17 @@ export function getModuleRegistry(): ModuleDef[] {
       href: '/admin/websites',
       breadcrumbPattern: '/admin/websites', breadcrumbParent: 'admin',
       // Real gate is websites/[id]/layout.tsx (admin, this site's approver, or module_access 'website-admin'); the list only shows sites the person can open.
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
       sidebar: { section: 'home', order: 9.6 },
     },
     {
       key: 'website-setup', label: 'Set up a website',
-      description: 'Add an edition of an event series (World AI Show): choose the event, the website folder and the country, then an approver approves. The edition gets its own figures and its own section in the daily series email.',
+      description: 'Guided setup of an event website (World AI Show) in seven steps: website, cookie banner, forms, Google, ads, people, go live. An approver does it alone; EventPilot checks the live website at the end.',
       icon: I.browser, color: '#009C89',
       href: '/admin/websites/new',
       breadcrumbPattern: '/admin/websites/new', breadcrumbParent: 'websites',
       // Real gate is websites/new/layout.tsx: anyone who may use Website Admin, and the approvers of the series page.
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
     },
     {
       key: 'websites-all', label: 'All websites',
@@ -1328,7 +1330,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.browser, color: '#009C89',
       href: '/admin/websites/all',
       breadcrumbPattern: '/admin/websites/all', breadcrumbParent: 'websites',
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
     },
     {
       key: 'websites-post-event', label: 'Post-event',
@@ -1336,7 +1338,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.browser, color: '#009C89',
       href: '/admin/websites/post-event',
       breadcrumbPattern: '/admin/websites/post-event', breadcrumbParent: 'websites',
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
     },
     {
       key: 'website-workspace', label: 'Website',
@@ -1344,7 +1346,7 @@ export function getModuleRegistry(): ModuleDef[] {
       icon: I.browser, color: '#009C89',
       href: ctx => `/admin/websites/${ctx.siteId}`,
       breadcrumbPattern: '/admin/websites/:siteId', breadcrumbParent: 'websites',
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
     },
     {
       key: 'website-tool', label: 'Website tool',
@@ -1353,7 +1355,7 @@ export function getModuleRegistry(): ModuleDef[] {
       href: ctx => `/admin/websites/${ctx.siteId}/${ctx.section}`,
       breadcrumbPattern: '/admin/websites/:siteId/:section', breadcrumbParent: 'website-workspace',
       crumbLabel: p => sectionBySlug(p.section)?.label,
-      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin' },
+      access: { kind: 'tool_grant', grantKey: 'website_admin', moduleAccessKey: 'website-admin', orWebsiteApprover: true },
     },
     {
       key: 'marketing', label: 'Marketing',

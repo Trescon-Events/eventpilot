@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/app/lib/supabase'
 import { hasModuleAccess } from '@/app/lib/access/module-access'
 import { hasToolGrant } from '@/app/lib/access/tool-grants'
 import { hasEventPermission, hasAnyModulePermission } from '@/app/lib/access/event-access'
+import { approvesAny } from '@/app/lib/website-admin/access-store'
 import { decodeSession, type TcsSession } from '@/app/lib/access/session'
 import { getModuleRegistry, type ModuleAccess, type ModuleDef } from './modules'
 
@@ -80,8 +81,8 @@ export async function checkAccess(access: ModuleAccess, session: TcsSession, ctx
       // A tool's own Settings→Access grant (any tier) is also sufficient for
       // entry — otherwise granting someone there looks like it worked but
       // doesn't, since that write goes to a different table than tool_grants.
-      if (access.moduleAccessKey) return hasModuleAccess(session.sid, access.moduleAccessKey, 'user')
-      return false
+      if (access.moduleAccessKey && (await hasModuleAccess(session.sid, access.moduleAccessKey, 'user'))) return true
+      return !!access.orWebsiteApprover && approvesAny(session.sid)
     }
     case 'role_or_admin':
       return isAdmin || access.roles.some(r => roles.includes(r))

@@ -9,6 +9,7 @@ export type Overview = {
   waiting: { kind: string; created_at: string }[]; approvers: number; told?: number | null; lastChange: { action: string; actor_name: string | null; created_at: string } | null
   seriesHome?: boolean; cookieBanner?: boolean | null   // the page of a series; the shared cookie banner (null = this website has none)
   alertsWaiting?: boolean   // the traffic alerts can start, and nobody has decided yet
+  setup?: { by: string | null } | null; canSetUp?: boolean   // a guided setup that is not finished; canSetUp = this website is set up on the "Set up a website" page
   changes?: number   // changes on the website that still need a person
   forms?: { checked: boolean; fix: number } | null   // websites of a series only
 }

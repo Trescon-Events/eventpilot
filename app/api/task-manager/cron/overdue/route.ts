@@ -11,7 +11,8 @@ import { followupCc } from '../../_lib/followup-cc'
 export const runtime = 'nodejs'
 
 const STALE_DAYS_THRESHOLD = 3
-const COOLDOWN_HOURS = 3
+/* Only stops a second run within the same hour. It is counted per task, so it must stay under an hour: otherwise a reminder sent in one time zone would silence the same task for a colleague whose morning starts an hour later. */
+const COOLDOWN_MINUTES = 45
 const BRANDING_HEAD_EMAIL = 'khalifa@tresconglobal.com'
 
 type StaffWithManager = StaffWithTimezone & {
@@ -49,7 +50,7 @@ async function handleSweep(req: NextRequest) {
 
     const nowMs = Date.now()
     const todayStr = new Date(nowMs).toISOString().slice(0, 10)
-    const cooldownCutoffIso = new Date(nowMs - COOLDOWN_HOURS * 60 * 60 * 1000).toISOString()
+    const cooldownCutoffIso = new Date(nowMs - COOLDOWN_MINUTES * 60 * 1000).toISOString()
     const webhookUrl = process.env.TEAMS_TASK_ALERTS_WEBHOOK_URL || ''
 
     // 0. Auto-archive completed tasks from previous days ("next day" threshold)
@@ -179,7 +180,7 @@ async function handleSweep(req: NextRequest) {
 
       const { isMorning: isInWindow, isWorkingDay, localHour } = isStaffMorningWindow(timezone, workingDays)
 
-      // Only sweep during the 3 working-day windows (09:00, 13:00, 17:00 local time) unless forceAll
+      // Only sweep in the morning hour of a working day (09:00 local time) unless forceAll
       if (!forceAll && (!isInWindow || !isWorkingDay)) {
         continue
       }

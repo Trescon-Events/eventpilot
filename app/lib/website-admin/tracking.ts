@@ -41,7 +41,7 @@ export function validateRegister(input: unknown): { ok: true; value: Register } 
   return { ok: true, value: { tags } }
 }
 
-export type Found = { type: TagType; id: string; detail: string }
+export type Found = { type: TagType; id: string; detail: string; direct?: true }      // direct = written straight into the page (scanWebsite only)
 export type Scan = { scannedAt: string; containers: string[]; found: Found[]; customHtml: number; customHosts: string[]; paused: number; legacy: number; version: string | null; error?: string }
 
 /** The object after `"resource":` in gtm.js (valid JSON); found by matching braces while skipping strings. */
@@ -109,6 +109,22 @@ export async function scanTracking(home: string): Promise<Scan> {
   const hs = page.match(/js\.hs-scripts\.com\/(\d{5,10})\.js/); if (hs) add('hubspot', hs[1], 'HubSpot tracking script on the page')
   out.customHosts = [...hosts].filter(h => !/googletagmanager\.com|google-analytics\.com|doubleclick\.net/.test(h)).sort().slice(0, 25)
   return out
+}
+
+/** Known tools written straight into a page, outside the container. They run before a visitor has chosen anything, so the website setup asks about them. Pure. */
+export function pageTools(html: string): { type: TagType; id: string }[] {
+  const q = `\\\\*["']`, find: [TagType, RegExp][] = [
+    ['meta', new RegExp(`fbq\\(\\s*${q}init${q}\\s*,\\s*${q}?(\\d{10,20})`, 'g')], ['meta', /facebook\.com\/tr\?id=(\d{10,20})/g], ['ga4', /gtag\/js\?id=(G-[A-Z0-9]{8,12})/g], ['google_ads', /gtag\/js\?id=(AW-\d{6,12})/g],
+    ['linkedin', new RegExp(`_linkedin_partner_id\\s*=\\s*${q}(\\d{5,10})`, 'g')], ['clarity', /clarity\.ms\/tag\/([a-z0-9]{8,12})/g], ['clarity', new RegExp(`${q}clarity${q}\\s*,\\s*${q}script${q}\\s*,\\s*${q}([a-z0-9]{8,12})`, 'g')], ['hubspot', /hs-scripts\.com\/(\d{5,10})\.js/g],
+    ['gtm', /googletagmanager\.com\/(?:gtm\.js|ns\.html)\?id=(GTM-[A-Z0-9]{4,10})/g], ['gtm', new RegExp(`${q}dataLayer${q}\\s*,\\s*${q}(GTM-[A-Z0-9]{4,10})`, 'g')],
+  ]
+  return [...new Map(find.flatMap(([type, re]) => [...html.matchAll(re)].map(m => [`${type}|${m[1]}`, { type, id: m[1] }] as const))).values()]
+}
+export const DIRECT = 'Written straight into the page, so it runs before the visitor has agreed'
+/** For websites that went through the guided setup: the container, and the home page itself. Other websites keep scanTracking, so nobody gets alerts about tools that were there before. */
+export async function scanWebsite(home: string): Promise<Scan> {
+  const [scan, html] = await Promise.all([scanTracking(home), getUrl(home, 12000).then(r => (r.ok ? r.text() : '')).catch(() => '')]), direct = pageTools(html), is = (a: { type: TagType; id: string }) => (b: { type: TagType; id: string }) => a.type === b.type && a.id === b.id
+  return { ...scan, found: [...scan.found.map((f): Found => (direct.some(is(f)) ? { ...f, detail: DIRECT, direct: true } : f)), ...direct.filter(t => !scan.found.some(is(t))).map((t): Found => ({ ...t, detail: DIRECT, direct: true }))] }
 }
 
 export type Verdict = { key: string; type: TagType; id: string; status: 'approved' | 'unapproved' | 'not_seen'; detail: string; label?: string; consent?: Consent }

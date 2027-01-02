@@ -156,7 +156,7 @@ export async function sendTaskManagerFollowupDigest({
           </div>
 
           <div style="padding:16px 32px;background:rgb(248, 250, 252);border-top:1px solid rgb(226, 232, 240);text-align:center;font-size:11px;color:rgb(148, 163, 184);">
-            Automated reminder from EventPilot Task Manager (Mon&ndash;Fri, 3x daily). Updates stop automatically once the deadline is revised or the task is marked Completed.
+            Automated reminder from EventPilot Task Manager (once each working morning). Updates stop automatically once the deadline is revised or the task is marked Completed.
           </div>
         </div>
       </body>

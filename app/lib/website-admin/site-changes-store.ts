@@ -112,6 +112,8 @@ async function loadSnapshot(anchorId: string): Promise<Snapshot | null> {
   if (error) throw new Error('The last check could not be loaded.')
   return (data?.findings as Snapshot | undefined)?.pages ? data!.findings as Snapshot : null
 }
+/** Forgets how the website looked, so the next check only remembers it again and reports nothing. Open cards stay. */
+export async function forgetStart(anchorId: string): Promise<boolean> { return !(await table().delete().eq('event_id', anchorId).eq('path', PAGES)).error }
 async function loadCards(anchorId: string): Promise<Stored[]> {
   const { data, error } = await table().select('findings').eq('event_id', anchorId).like('path', `\\_\\_change\\_\\_:%`).order('checked_at', { ascending: false }).limit(60)
   if (error) throw new Error('The changes could not be loaded.')
@@ -185,7 +187,7 @@ export async function checkChanges(anchorId: string, o: { by?: string | null; ex
     }
     const got = await readSite(site.scope, visit, old, extra); if ('error' in got) return got
     const lost = got.gone.filter(g => !g.movedTo).length, before = Object.keys(old?.pages ?? {}).length
-    if (!o.sure && lost > 5 && lost > before * 0.3) return { broken: true, lost, error: `${lost} of ${before} pages do not open. This looks like a failed publish, so nothing was saved. Tell the web team now, then check again.` }
+    if (!o.sure && lost > 5 && lost > before * 0.3) return { broken: true, lost, error: `${lost} of ${before} pages do not open. This looks like a failed publish, so EventPilot kept its last look. Open the website in a private window. If pages are missing there too, undo the last publish of its code, then check again.` }
     const unseen = new Set(old ? old.unseen ?? [] : got.unread.map(keyOf))
     if (old) for (const k of [...unseen]) if (got.pages[k]) { old.pages[k] ??= got.pages[k]; unseen.delete(k) }       // it was there from the start, only unread: not a new page
 

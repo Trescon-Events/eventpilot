@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Card, Button, Toast } from '@/app/components/ui'
 
-/* Website admins who are told about problems on THIS site (new guideline issues from the daily content check). Several people per site; admins choose them by name. */
+/* Website admins who are told about problems on THIS site (new guideline issues from the daily content check). Several people per site; its approvers choose them by name. */
 type Person = { id: string; name: string; email: string; department: string | null }
 type Rec = { id: string; staff_id: string; staff: { name: string; email: string; department: string | null } | null }
 
-export default function Recipients({ eventId, isAdmin }: { eventId: string; isAdmin: boolean }) {
+export default function Recipients({ eventId, mayManage }: { eventId: string; mayManage: boolean }) {
   const [list, setList] = useState<Rec[]>([])
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Person[]>([])
@@ -33,7 +33,8 @@ export default function Recipients({ eventId, isAdmin }: { eventId: string; isAd
   }
   async function remove(r0: Rec) {
     const r = await fetch(`/api/events/website-admin/recipients?event_id=${eventId}&staff_id=${r0.staff_id}`, { method: 'DELETE' })
-    setToast({ text: r.ok ? `${r0.staff?.name ?? 'Person'} removed.` : 'Failed.', type: r.ok ? 'success' : 'error' }); if (r.ok) refresh()
+    const d = await r.json().catch(() => ({}))
+    setToast({ text: r.ok ? `${r0.staff?.name ?? 'Person'} removed.` : (d.error ?? 'Could not remove. Try again.'), type: r.ok ? 'success' : 'error' }); if (r.ok) refresh()
   }
   return (
     <Card padded>
@@ -44,9 +45,9 @@ export default function Recipients({ eventId, isAdmin }: { eventId: string; isAd
       {list.map(r => (
         <div key={r.id} style={{ display: 'flex', gap: '10px', alignItems: 'center', fontSize: '13px', padding: '4px 0' }}>
           <strong>{r.staff?.name ?? 'Unknown'}</strong><span style={{ color: 'var(--ink3)' }}>{r.staff?.email} · {r.staff?.department ?? ''}</span>
-          {isAdmin && <Button variant="ghost" onClick={() => remove(r)}>Remove</Button>}
+          {mayManage && <Button variant="ghost" onClick={() => remove(r)}>Remove</Button>}
         </div>))}
-      {isAdmin && <>
+      {mayManage && <>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search staff by name or email…" style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px', marginTop: '8px' }} />
         {found.map(p => <div key={p.id} style={{ display: 'flex', gap: '10px', alignItems: 'center', fontSize: '13px', padding: '6px 0' }}><span><strong>{p.name}</strong> <span style={{ color: 'var(--ink3)' }}>{p.email} · {p.department ?? ''}</span></span><Button variant="teal" onClick={() => add(p)}>Add</Button></div>)}
       </>}

@@ -1,6 +1,8 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Card, Button, Badge, Toast } from '@/app/components/ui'
+import { previewSeo, PutLiveDialog, Refused, WaitingCard, type Preview, type Waits } from '@/app/components/websites/PutLive'
+import type { SeoOverrides } from '@/app/lib/website-admin/seo-overrides'
 import GuardedText from './GuardedText'
 
 /* Banners & pop-ups tab: announcement bars and pop-ups shown on the current-edition pages, with start/end dates (Dubai time), chosen pages and a "hide for N days" memory.
@@ -9,7 +11,7 @@ import GuardedText from './GuardedText'
 
 type Banner = { id: string; name: string; type: 'bar' | 'popup'; enabled: boolean; title?: string; text: string; button?: string; link?: string; starts?: string; ends?: string; pages: 'all' | 'home' | string[]; dismiss_days: number; delay_s?: number }
 type Live = Record<string, unknown> & { banners?: Banner[] }
-type State = { live: Live; pending: null | { id: string }; publishReady: boolean }
+type State = { canApprove: boolean; approvers: string[]; live: Live; liveId: string | null; pending: null | Waits; publishReady: boolean }
 type SitePage = { path: string; title: string }
 
 const inp: React.CSSProperties = { padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px', width: '100%' }
@@ -31,12 +33,14 @@ export default function BannersPanel({ eventId }: { eventId: string }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
+  const [err, setErr] = useState('')
+  const [asking, setAsking] = useState<Preview | null>(null), [looking, setLooking] = useState(false), [refused, setRefused] = useState('')
   const [reload, setReload] = useState(0)
   const refresh = useCallback(() => setReload(n => n + 1), [])
 
   useEffect(() => {
     let alive = true
-    fetch(`/api/events/website-admin/seo-editor?event_id=${eventId}`).then(r => r.json()).then(d => { if (!alive || d.error) return; setSt(d); setDraft(JSON.parse(JSON.stringify(d.live?.banners ?? []))) }).catch(() => {})
+    fetch(`/api/events/website-admin/seo-editor?event_id=${eventId}`).then(r => r.json()).then(d => { if (!alive) return; if (d.error) return setErr(d.error); setSt(d); setDraft(JSON.parse(JSON.stringify(d.live?.banners ?? []))) }).catch(() => { if (alive) setErr('Could not load. Reload the page to try again.') })
     return () => { alive = false }
   }, [eventId, reload])
   useEffect(() => {
@@ -48,27 +52,30 @@ export default function BannersPanel({ eventId }: { eventId: string }) {
   const dirty = useMemo(() => !!st && JSON.stringify(st.live.banners ?? []) !== JSON.stringify(draft), [st, draft])
   const set = (i: number, patch: Partial<Banner>) => setDraft(d => d.map((b, j) => j === i ? { ...b, ...patch } : b))
 
-  async function save() {
-    if (!st) return
-    setBusy(true)
-    const r = await fetch('/api/events/website-admin/seo-editor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, action: 'submit', settings: { ...st.live, banners: draft }, note: note || 'Banners & pop-ups' }) })
-    const d = await r.json().catch(() => ({}))
+  const full = (banners: unknown[]) => ({ pages: {}, redirects: [], organization: null, featured: {}, ...st!.live, banners }) as unknown as SeoOverrides
+  /** What somebody typed stays on the page unless it was saved, or a newer version went live. */
+  async function keepDraft() { const d = await fetch(`/api/events/website-admin/seo-editor?event_id=${eventId}`).then(r => r.json()).catch(() => null) as (State & { error?: string }) | null; if (d && !d.error) setSt(s => (s ? { ...s, pending: d.pending } : d)) }
+  async function post(body: object, ok: string, keep = false) {
+    setAsking(null); setBusy(true); setRefused('')
+    const r = await fetch('/api/events/website-admin/seo-editor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_id: eventId, ...body }) }).catch(() => null)
+    const d = await r?.json().catch(() => ({})) ?? {}
     setBusy(false)
-    setToast({ text: r.ok ? (d.message ?? 'Saved.') : (d.error ?? 'Something went wrong.'), type: r.ok ? 'success' : 'error' })
-    if (r.ok) setNote('')
-    refresh()
+    if (r?.ok) setToast({ text: d.message ?? ok, type: 'success' }); else setRefused(d.error ?? 'Something went wrong. Try again.')
+    if (r?.ok && (!keep || d.message)) { setNote(''); refresh() } else await keepDraft()
   }
+  async function ask() { setLooking(true); setRefused(''); const p = await previewSeo(eventId, { base: st!.liveId, settings: full(draft) }); setLooking(false); if ('error' in p) { setRefused(p.error); return void keepDraft() } setAsking(p) }
+  const save = () => post({ action: 'submit', base: st!.liveId, settings: full(draft), note: note || 'Banners & pop-ups', live: st!.canApprove }, 'Saved.')
 
-  if (!st) return <Card padded>Loading…</Card>
+  if (!st) return <Card padded>{err || 'Loading…'}</Card>
   return (
     <div style={{ display: 'grid', gap: '16px' }}>
       {toast && <Toast message={toast.text} type={toast.type} onClose={() => setToast(null)} />}
+      {st.pending && <WaitingCard waits={st.pending} canApprove={st.canApprove} approvers={st.approvers} busy={busy} dirty={dirty} onApprove={() => post({ action: 'publish', version_id: st.pending!.id }, 'Done.')} onReject={() => post({ action: 'reject', version_id: st.pending!.id }, 'Rejected.', true)} />}
       <Card padded>
         <div style={{ fontWeight: 700 }}>Banners &amp; pop-ups</div>
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
           An <b>announcement bar</b> sits along the bottom of the page; a <b>pop-up</b> appears in the middle after a few seconds. Both appear only after the visitor has answered the cookie banner, can be closed (and then stay hidden for the number of days you choose), and switch on and off by themselves on the dates you set (Dubai time). Plain text only. They never show on the 2026 archive pages.
           {!st.publishReady && <div style={{ marginTop: '6px' }}><Badge color="amber">publishing off</Badge> The website connection is not switched on on the server yet, so changes are saved but can&apos;t go live.</div>}
-          {st.pending && <div style={{ marginTop: '6px' }}><Badge color="amber">change waiting</Badge> A change is waiting for approval in the SEO tab; an approver must settle it before banners can be saved.</div>}
         </div>
       </Card>
 
@@ -115,11 +122,13 @@ export default function BannersPanel({ eventId }: { eventId: string }) {
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <Button variant="ghost" disabled={draft.length >= 10} onClick={() => { const name = 'New announcement'; setDraft(d => [...d, { id: newId(name), name, type: 'bar', enabled: false, text: '', pages: 'all', dismiss_days: 7 }]) }}>Add a banner or pop-up</Button>
           <input style={{ ...inp, flex: 1, minWidth: '200px', width: 'auto' }} placeholder="What did you change? (optional note)" value={note} onChange={e => setNote(e.target.value)} />
-          <Button variant="teal" disabled={busy || !dirty || !!st.pending} onClick={save}>{busy ? 'Saving…' : 'Save'}</Button>
+          <Button variant="teal" disabled={busy || looking || !dirty || !!st.pending} onClick={() => void ask()}>{looking ? 'Checking…' : busy ? 'Saving…' : 'Save and put live'}</Button>
           {dirty && <Button variant="ghost" onClick={() => setDraft(JSON.parse(JSON.stringify(st.live.banners ?? [])))}>Discard edits</Button>}
         </div>
-        <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>New items start switched off, so you can finish writing before anything shows. Earlier versions (and Restore) are in the SEO tab&apos;s version list.</div>
+        <div style={{ fontSize: '12px', color: 'var(--ink3)', marginTop: '8px' }}>You see what changes before it goes live. New items start switched off, so you can finish writing before anything shows. Earlier versions (and Restore) are in the SEO tab&apos;s version list.</div>
+        <Refused text={refused} />
       </Card>
+      {asking && <PutLiveDialog title="Put this live?" changes={asking.changes} notes={asking.notes} note="It is handed over to the website and appears with its next build, usually in 2 to 3 minutes. You can restore the settings of today in the SEO tab." onConfirm={() => void save()} onCancel={() => setAsking(null)} />}
     </div>
   )
 }

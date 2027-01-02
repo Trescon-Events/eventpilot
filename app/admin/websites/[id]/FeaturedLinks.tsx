@@ -4,13 +4,13 @@ import { Card, Button, Badge } from '@/app/components/ui'
 import GuardedText from './GuardedText'
 
 /* Featured links: the lists of links shown in the site's menu and footer. The team picks from the site's CURRENT pages (the list is read from the live site, so new pages appear
-   and deleted ones disappear on their own), gives each a name, and orders them. A slot left alone keeps the site's own list. Saving/approval/versions are the SEO editor's. */
+   and deleted ones disappear on their own), gives each a name, and orders them. A list whose links cannot be read from the website is locked, because a saved list replaces all of them. A slot left alone keeps the site's own list. Saving/approval/versions are the SEO editor's. */
 
 export type Item = { path?: string; url?: string; label: string }
-type Slot = { id: string; label: string; where: string; max: number; now: Item[] }
+type Slot = { id: string; label: string; where: string; max: number; now: Item[]; why: string | null }
 type SitePage = { path: string; title: string; description: string }
 type Health = Record<string, { status: 'ok' | 'missing' | 'moved' | 'external' | 'unknown'; to?: string }>
-type Props = { eventId: string; value: Record<string, Item[]>; onChange: (slot: string, items: Item[]) => void; pages: SitePage[] | null }
+type Props = { eventId: string; value: Record<string, Item[]>; onChange: (slot: string, items: Item[]) => void; pages: SitePage[] | null; canApprove: boolean }
 
 const inp: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--line, #2a3a44)', background: 'transparent', color: 'inherit', fontSize: '13px' }
 const keyOf = (i: Item) => i.path ?? i.url ?? ''
@@ -46,6 +46,12 @@ function SlotEditor({ eventId, slot, items, onChange, pages }: { eventId: string
   const base = custom ? list : slot.now.slice(0, slot.max)
   const full = base.length >= slot.max
 
+  if (slot.why) return (
+    <Card padded>
+      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><div style={{ fontWeight: 700 }}>{slot.label}</div><Badge color="amber">can&apos;t be changed now</Badge></div>
+      <div style={{ fontSize: '13px', color: 'var(--ink2)', marginTop: '6px', lineHeight: 1.6, overflowWrap: 'anywhere' }}>EventPilot could not read which links the website shows here today: {slot.why}. A saved list replaces every link there, so this list is locked until EventPilot can read all of them. The website stays as it is. Reload the page to try again. If it stays like this, the menu or footer of the website was rebuilt, and its list has to be connected to EventPilot again in the code.</div>
+      {custom && <div style={{ marginTop: '8px' }}><Button variant="ghost" onClick={() => onChange([])}>Go back to the site&apos;s own list</Button></div>}
+    </Card>)
   return (
     <Card padded>
       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -105,25 +111,25 @@ function SlotEditor({ eventId, slot, items, onChange, pages }: { eventId: string
   )
 }
 
-export default function FeaturedLinks({ eventId, value, onChange, pages }: Props) {
+export default function FeaturedLinks({ eventId, value, onChange, pages, canApprove }: Props) {
   const [slots, setSlots] = useState<Slot[] | null>(null)
-  const [siteRead, setSiteRead] = useState(true)
+  const [err, setErr] = useState(false)
   useEffect(() => {
     let live = true
-    fetch(`/api/events/website-admin/featured?event_id=${eventId}`).then(r => r.json()).then(d => { if (live && d.slots) { setSlots(d.slots.map((x: { current: Item[] }) => ({ ...x, now: x.current }))); setSiteRead(!!d.siteRead) } }).catch(() => { if (live) setSlots([]) })
+    fetch(`/api/events/website-admin/featured?event_id=${eventId}`).then(r => r.json()).then(d => { if (!live) return; if (!d.slots) return setErr(true); setSlots(d.slots.map((x: { current: Item[] }) => ({ ...x, now: x.current }))) }).catch(() => { if (live) setErr(true) })
     return () => { live = false }
   }, [eventId])
 
+  if (slots && !slots.length) return null      // this website has no such lists
   return (
     <div style={{ display: 'grid', gap: '12px' }}>
       <Card padded>
         <div style={{ fontWeight: 700 }}>Featured links</div>
         <div style={{ fontSize: '13px', color: 'var(--ink3)', marginTop: '4px', lineHeight: 1.6 }}>
-          Choose which pages the site&apos;s menu and footer point to. The pages you can pick are read from the live site, so a new page appears here once it is on the site, and a page that is deleted is flagged and can&apos;t be added. Google uses these links, and the names you give them, to decide the quick links it shows under your site in search results. Changes to these lists need an approver.
-          {!siteRead && <div style={{ marginTop: '6px' }}><Badge color="amber">site not read</Badge> The live site could not be read just now, so &quot;start from what the site shows now&quot; is unavailable.</div>}
+          Choose which pages the site&apos;s menu and footer point to. The pages you can pick are read from the live site, so a new page appears here once it is on the site, and a page that is deleted is flagged and can&apos;t be added. Google uses these links, and the names you give them, to decide the quick links it shows under your site in search results. {canApprove ? 'You see every link that is added or removed before a list goes live.' : 'A change to these lists goes to an approver first.'}
         </div>
       </Card>
-      {slots === null ? <Card padded>Loading…</Card> : slots.map(s => (
+      {slots === null ? <Card padded>{err ? 'The link lists could not be loaded. Reload the page to try again.' : 'Reading the links from the website…'}</Card> : slots.map(s => (
         <SlotEditor key={s.id} eventId={eventId} slot={s} items={value[s.id]} pages={pages} onChange={items => onChange(s.id, items)} />))}
     </div>
   )

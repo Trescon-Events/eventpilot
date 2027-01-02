@@ -4,6 +4,7 @@ import { Badge, Button, Card, Input, Select, Toast } from '@/app/components/ui'
 import { CardHead, dim, row } from '@/app/components/websites/Attention'
 import type { Card as Change, Item, Step } from '@/app/lib/website-admin/site-changes'
 import type { ChangesView } from '@/app/lib/website-admin/site-changes-store'
+import { previewSeo, PutLiveDialog, Refused, type Preview } from '@/app/components/websites/PutLive'
 import GuardedText from './GuardedText'
 
 /* Changes: "Check my change". EventPilot compares the website with its last look, works out what kind of change it was and shows only the steps that kind needs, one at a time.
@@ -151,7 +152,7 @@ function Point({ i, n, eventId, approver, said, busy, fine }: { i: Item; n: numb
 function Out({ href, children }: { href: string; children: React.ReactNode }) { return <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal)', fontWeight: 700, fontSize: 13, overflowWrap: 'anywhere' }}>{children} ↗</a> }
 
 type Settings = { pages: Record<string, { title?: string; description?: string }>; redirects: { from: string; to: string; code: number }[] }
-type SeoState = { live: Settings; pending: null | { id: string }; canApprove: boolean; publishReady: boolean; error?: string }
+type SeoState = { live: Settings; liveId: string | null; pending: null | { id: string }; canApprove: boolean; publishReady: boolean; error?: string }
 const seoState = async (eventId: string): Promise<SeoState | null> => { try { const r = await fetch(`${SEO}?event_id=${eventId}`); return r.ok ? await r.json() : null } catch { return null } }
 const NOT_READ = 'The SEO settings of this website could not be read. Try again.'
 
@@ -161,9 +162,9 @@ function MetaTool({ eventId, path, now, say, tell }: { eventId: string; path: st
     setBusy(true)
     const st = await seoState(eventId); if (!st) { setBusy(false); tell(NOT_READ, false); return }
     const own = { ...st.live.pages[path], ...(t.trim() ? { title: t.trim() } : {}), ...(d.trim() ? { description: d.trim() } : {}) }
-    const r = await post(SEO, { event_id: eventId, action: 'submit', settings: { ...st.live, pages: { ...st.live.pages, [path]: own } }, note: `Title and description of ${path}` })
+    const r = await post(SEO, { event_id: eventId, action: 'submit', base: st.liveId, settings: { ...st.live, pages: { ...st.live.pages, [path]: own } }, note: `Title and description of ${path}` })
     if (r.ok) await say('meta', 'yes', { meta: { title: t.trim() || now.title, description: d.trim() || now.description } })
-    setBusy(false); tell(r.ok ? r.d.message ?? 'Published.' : r.error, r.ok)
+    setBusy(false); tell(r.ok ? r.d.message ?? 'Saved.' : r.error, r.ok)
   }
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -172,30 +173,36 @@ function MetaTool({ eventId, path, now, say, tell }: { eventId: string; path: st
         <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
           <GuardedText eventId={eventId} kind="page_title" path={path} current={now.title} value={t} onChange={setT} limit={65} />
           <GuardedText eventId={eventId} kind="page_description" path={path} current={now.description} value={d} onChange={setD} limit={165} multiline />
-          <div><Button variant="teal" disabled={busy || !changed} onClick={() => void publish()}>{busy ? 'Publishing…' : 'Publish the new text'}</Button></div>
+          <div><Button variant="teal" disabled={busy || !changed} onClick={() => void publish()}>{busy ? 'Saving…' : 'Put the new text live'}</Button></div>
         </div></details>
     </div>)
 }
 
 function RedirectTool({ eventId, from, paths, suggest, approver, say, tell }: { eventId: string; from: string; paths: string[]; suggest?: string; approver: boolean; say: Say; tell: (t: string, ok: boolean) => void }) {
-  const [to, setTo] = useState(suggest ?? ''), [busy, setBusy] = useState(false)
-  async function send() {
-    setBusy(true)
-    const st = await seoState(eventId); if (!st) { setBusy(false); tell(NOT_READ, false); return }
+  const [to, setTo] = useState(suggest ?? ''), [busy, setBusy] = useState(false), [asking, setAsking] = useState<null | (Preview & { base: string | null; settings: Settings })>(null), [refused, setRefused] = useState('')
+  async function ask() {
+    setBusy(true); setRefused('')
+    const st = await seoState(eventId); if (!st) { setBusy(false); return setRefused(NOT_READ) }
     // Both spellings of the old address, and nothing may lead to it any more.
     const both = [...new Set([from, from.endsWith('/') ? from.slice(0, -1) : `${from}/`])].filter(p => p.length > 1)
     const redirects = [...st.live.redirects.filter(r => !both.includes(r.from) && !both.some(f => r.from === to && r.to === f)).map(r => (both.includes(r.to) ? { ...r, to } : r)), ...both.map(f => ({ from: f, to, code: 301 }))]
-    let r = await post(SEO, { event_id: eventId, action: 'submit', settings: { ...st.live, redirects }, note: `Old page ${from} leads to ${to}` })
-    if (r.ok && r.d.pending && approver) { const p = await seoState(eventId); if (p?.pending) r = await post(SEO, { event_id: eventId, action: 'publish', version_id: p.pending.id }) }
+    const settings = { ...st.live, redirects }, p = await previewSeo(eventId, { base: st.liveId, settings }); setBusy(false)
+    if ('error' in p) setRefused(p.error); else setAsking({ ...p, base: st.liveId, settings })
+  }
+  async function send() {
+    const a = asking!; setAsking(null); setBusy(true)
+    const r = await post(SEO, { event_id: eventId, action: 'submit', base: a.base, settings: a.settings, live: approver, note: `Old page ${from} leads to ${to}` })
     if (r.ok) await say('gone', 'moved', { to })
-    setBusy(false); tell(r.ok ? r.d.message ?? 'Sent.' : r.error, r.ok)
+    setBusy(false); if (r.ok) tell(r.d.message ?? 'Sent.', true); else setRefused(r.error)
   }
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <div style={{ fontWeight: 700, fontSize: 14 }}>What should happen with the old address? Lead people to this page:</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><div style={{ flex: '1 1 260px' }}><Select aria-label="New page" value={to} onChange={e => setTo(e.target.value)}><option value="">Choose a page…</option>{paths.filter(p => p !== from).map(p => <option key={p} value={p}>{p}{p === suggest ? ' (suggested)' : ''}</option>)}</Select></div>
-        <Button variant="teal" disabled={busy || !to} onClick={() => void send()}>{busy ? 'Sending…' : approver ? 'Approve and publish' : 'Send for approval'}</Button></div>
-      {!approver && <div style={dim}>An approver of this website publishes it under SEO.</div>}
+        <Button variant="teal" disabled={busy || !to} onClick={() => void ask()}>{busy ? 'One moment…' : approver ? 'Save and put live' : 'Send to an approver'}</Button></div>
+      <Refused text={refused} />
+      {!approver && <div style={dim}>An approver of this website decides about it under SEO.</div>}
       <div style={dim}>Or, if no other page fits:</div>
+      {asking && <PutLiveDialog live={asking.direct} title={asking.direct ? 'Put this redirect live?' : 'Send this to an approver?'} changes={asking.changes} notes={asking.notes} note={asking.direct ? 'You can take it back at any time under SEO.' : 'Nothing changes until an approver decides. EventPilot does not message them.'} onConfirm={() => void send()} onCancel={() => setAsking(null)} />}
     </div>)
 }
