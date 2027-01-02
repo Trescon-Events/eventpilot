@@ -85,5 +85,5 @@ export const SUBSCRIPTIONS: Subscription[] = [
 
 /** Open problems with how subscriptions are paid, shown above the list. */
 export const BILLING_WARNINGS: string[] = [
-  'Cloudflare billing: the saved card (ending 2001) was shown with an expiry of 12/2024 on 5 Nov 2026, and the billing email was still the removed colleague\'s address. Not confirmed since: is a valid card, and md@tresconglobal.com as billing email, on the account now? The R2 subscription was re-added on 6 Nov using this card, so check whether the expiry was only a stale display.',
+  'Cloudflare billing: a valid card is on the account (confirmed on 2 Jan 2027). Still to check there: the billing email was the address of a removed colleague on 5 Nov 2026 and should be md@tresconglobal.com.',
 ]
