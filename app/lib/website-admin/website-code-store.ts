@@ -139,19 +139,24 @@ const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export async function checkCodeChanges(eventId: string, websiteUrl: string): Promise<string> {
   const site = await siteByAnchor(eventId); if (!site?.siteUrl || !codeSeries(site.siteUrl)) return 'not checked here'
   const w = await whereIsCode(eventId, site.siteUrl); if (w.state !== 'found') return `where the code is: ${w.state}`
-  const a = await ask({ op: 'changes', repo: w.code.repo }), r = a.state === 'ok' ? readChanges(a.data) : null
-  if (!r) return `skipped: ${a.state === 'refused' ? a.code : a.state === 'ok' ? 'unread' : a.state}`
-  const part = r.complete ? '' : ' (only the newest changes were looked at)'; if (!r.found.length) return `nothing found${part}`
   const key = { event_id: eventId, path: '__code_changes__' }, table = () => supabaseAdmin.from('website_content_state')
-  const { data: kept, error } = await table().select('findings').eq('event_id', eventId).eq('path', key.path).maybeSingle(); if (error) return 'skipped: what was told before could not be read'
-  const told = Array.isArray(kept?.findings) ? kept.findings as string[] : [], fresh = r.found.filter(c => !told.includes(c.id)); if (!fresh.length) return `already told${part}`
+  const { data: kept, error } = await table().select('content_hash, findings').eq('event_id', eventId).eq('path', key.path).maybeSingle(); if (error) return 'skipped: the last check could not be read'
+  const before = kept?.content_hash === w.code.repo ? (kept.findings as { head?: string } | null)?.head : undefined      // the live version of the last check: only what came after it is new
+  const a = await ask({ op: 'changes', repo: w.code.repo, ...(before ? { since: before } : {}) }), r = a.state === 'ok' ? readChanges(a.data) : null
+  if (!r) return `skipped: ${a.state === 'refused' ? a.code : a.state === 'ok' ? 'unread' : a.state}`
+  const keep = () => table().upsert({ ...key, content_hash: w.code.repo, findings: { head: r.head }, checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
+  if (!r.found.length && r.complete) { await keep(); return 'nothing found' }
   const name = site.siteUrl.replace(/^https?:\/\/|\/$/g, ''), open = `/admin/websites/${eventId}/code-access`, owner = await ownerName(), admin = personOf('bclohith').who, when = (at: string | null) => at && !Number.isNaN(Date.parse(at)) ? new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' Dubai time' : 'time not known'
   const line = (c: Changed) => `<li><b>${esc(when(c.at))}</b>, by ${c.by ? esc(personOf(c.by).who) : 'an account GitHub does not name'}: ${c.files.slice(0, 8).map(esc).join(', ')}${c.count > Math.min(c.files.length, 8) ? ` and ${c.count - Math.min(c.files.length, 8)} more` : ''}. <a href="https://github.com/${CODE_ORG}/${w.code.repo}/commit/${encodeURIComponent(c.id)}">See it in GitHub</a></li>`
-  const n = await notifyWebsiteAdmins(eventId, {
+  const rest = r.complete ? '' : '<p>There were more changes than EventPilot can compare in one day, so the older ones were not checked.</p>'
+  const n = await notifyWebsiteAdmins(eventId, !r.found.length ? {
+    subject: `${name}: not every change to the code could be checked`, html: `<p>EventPilot checks every day whether locked files of <b>${esc(name)}</b> were changed by somebody who is not an administrator. The newest changes are fine.</p>${rest}<p><b>What to do:</b> ask ${esc(admin)} to look through <a href="https://github.com/${CODE_ORG}/${w.code.repo}/commits">the changes of the last day in GitHub</a>.</p>`,
+    bellTitle: 'Website code: not every change was checked', bellBody: `${name}: there were more changes than EventPilot can compare in one day.`, link: open,
+  } : {
     subject: `${name}: protected parts of the website were changed`,
-    html: `<p>On <b>${esc(name)}</b>, files were changed that only an administrator may change. GitHub normally refuses this, so please look at it today. The change is already live.</p><ul>${fresh.slice(0, 10).map(line).join('')}</ul><p><b>What to do:</b> ask who made the change and why. If nobody can explain it, <a href="${websiteUrl}${open}">open Code access for this website</a>${codeLink().give ? ' and press “Take the access away”' : ` and ask ${esc(owner)} to take the access away`}. Then ask ${esc(admin)} or ${esc(owner)} to put the files back in GitHub.</p>`,
+    html: `<p>On <b>${esc(name)}</b>, files were changed that only an administrator may change. GitHub normally refuses this, so please look at it today. The change is already live.</p><ul>${r.found.slice(0, 10).map(line).join('')}</ul><p><b>What to do:</b> ask who made the change and why. If nobody can explain it, <a href="${websiteUrl}${open}">open Code access for this website</a>${codeLink().give ? ' and press “Take the access away”' : ` and ask ${esc(owner)} to take the access away`}. Then ask ${esc(admin)} or ${esc(owner)} to put the files back in GitHub.</p>${rest}`,
     bellTitle: 'Website code: protected parts were changed', bellBody: `${name}: files were changed that only an administrator may change.`, link: open,
   })
-  if (n) await table().upsert({ ...key, content_hash: w.code.repo, findings: [...fresh.map(c => c.id), ...told].slice(0, 200), checked_at: new Date().toISOString() }, { onConflict: 'event_id,path' })
-  return `${fresh.length} found, ${n} told${part}`
+  if (n) await keep()      // told nobody: look at the same changes again tomorrow
+  return `${r.found.length} found, ${n} told${r.complete ? '' : ', not everything was checked'}`
 }

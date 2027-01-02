@@ -38,10 +38,10 @@ export function readShow(x: unknown): Show | null {
 
 export type Changed = { id: string; at: string | null; by: string | null; count: number; files: string[] }
 /** Protected files that came into the live website without an administrator, from GitHub's own record. Half an answer is no answer. */
-export function readChanges(x: unknown): { complete: boolean; found: Changed[] } | null {
+export function readChanges(x: unknown): { head: string; complete: boolean; found: Changed[] } | null {
   const d = x as Record<string, unknown> | null, ok = (c: Record<string, unknown>) => typeof c?.id === 'string' && !!c.id && typeof c.count === 'number' && Array.isArray(c.files) && c.files.every(f => typeof f === 'string')
-  if (d?.ok !== true || typeof d.complete !== 'boolean' || !Array.isArray(d.found) || !d.found.every(ok)) return null
-  return { complete: d.complete, found: d.found.map(c => ({ id: c.id, at: typeof c.at === 'string' ? c.at : null, by: typeof c.by === 'string' ? c.by : null, count: c.count, files: c.files })) }
+  if (d?.ok !== true || typeof d.head !== 'string' || !d.head || typeof d.complete !== 'boolean' || !Array.isArray(d.found) || !d.found.every(ok)) return null
+  return { head: d.head, complete: d.complete, found: d.found.map(c => ({ id: c.id, at: typeof c.at === 'string' ? c.at : null, by: typeof c.by === 'string' ? c.by : null, count: c.count, files: c.files })) }
 }
 
 export type Row = { login: string; who: string; note: string; state: Level | 'invited' | 'expired' | 'none'; wanted: Level | null; shared: boolean }
