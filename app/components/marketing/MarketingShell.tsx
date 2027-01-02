@@ -33,7 +33,7 @@ function useCount(url: string, pick: (j: Record<string, unknown>) => number, ena
 }
 
 /* True on a narrow screen (a phone or a small window), where a fixed 252px panel would squeeze the page: the panel then folds behind a Menu button. */
-function useNarrow() {
+export function useNarrow() {
   return useSyncExternalStore(
     cb => { const m = window.matchMedia('(max-width: 900px)'); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb) },
     () => window.matchMedia('(max-width: 900px)').matches,

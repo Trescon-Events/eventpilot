@@ -61,6 +61,13 @@ export const SUBSCRIPTIONS: Subscription[] = [
     note: 'Appeared on 4 Nov 2026 at the same time as Workers Paid. Not known to be used by EventPilot — confirm whether it is wanted before 4 Dec.',
   },
   {
+    id: 'github-team', platform: 'GitHub', plan: 'Team, 4 seats (Trescon-Events)',
+    cost: 'confirm', frequency: 'confirm', renews: 'confirm',
+    payWith: 'confirm', login: 'GitHub account tresconevents',
+    billingUrl: 'https://github.com/organizations/Trescon-Events/settings/billing', status: 'check',
+    note: 'Paid since 2 Jan 2027. Needed to lock parts of the code of private websites. All 4 seats are used; one more person on private code needs one more seat.',
+  },
+  {
     id: 'railway', platform: 'Railway', plan: 'Pro',
     cost: 'confirm', frequency: 'Monthly', renews: 'confirm',
     payWith: 'confirm', login: 'webadmin@tresconglobal.com (sign in with GitHub)',
@@ -78,5 +85,5 @@ export const SUBSCRIPTIONS: Subscription[] = [
 
 /** Open problems with how subscriptions are paid, shown above the list. */
 export const BILLING_WARNINGS: string[] = [
-  'Cloudflare billing: the saved card (ending 2001) was shown with an expiry of 12/2024 on 5 Nov 2026, and the billing email was still the removed colleague\'s address. Put a valid card and md@tresconglobal.com on the account before the 4 Dec renewals. The R2 subscription was re-added on 6 Nov using this card, so check whether the expiry was only a stale display.',
+  'Cloudflare billing: the saved card (ending 2001) was shown with an expiry of 12/2024 on 5 Nov 2026, and the billing email was still the removed colleague\'s address. Not confirmed since: is a valid card, and md@tresconglobal.com as billing email, on the account now? The R2 subscription was re-added on 6 Nov using this card, so check whether the expiry was only a stale display.',
 ]

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button, Input } from '@/app/components/ui'
 import type { Credential } from '@/app/lib/registry/credentials'
 import { guideFor, type CopyItem } from '@/app/lib/registry/renewal-guides'
+import { MODE } from '@/app/lib/registry/keys-view'
 
 /* Renew wizard: Create the new key > Paste it > Set the expiry > Finish. Steps are forced in order: Next unlocks only when the step is done.
    Everything the person has to type or pick is a copy-able line. Never shows or stores a secret except what is pasted into the one paste box,
@@ -14,6 +15,14 @@ function LinkBtn({ href, onClick, variant = 'teal', children }: { href: string; 
   return <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={`tbtn tbtn-${variant}`} style={{ display: 'inline-block' }}>{children}</a>
 }
 
+/** A plain instruction is read, not copied; only "Label: value" lines and names get a Copy button. */
+function Warn({ children }: { children: React.ReactNode }) { return <div style={{ fontSize: 13, color: 'var(--amber)', lineHeight: 1.6, marginTop: 6 }}>{children}</div> }
+
+function Choose({ line }: { line: string }) {
+  const item = asItem(line)
+  return item.label ? <Copy item={item} /> : <div style={{ fontSize: 13.5, color: 'var(--ink)', lineHeight: 1.6, marginTop: 6 }}>• {line}</div>
+}
+
 function Copy({ item }: { item: CopyItem }) {
   const [done, setDone] = useState(false)
   return (
@@ -21,7 +30,7 @@ function Copy({ item }: { item: CopyItem }) {
       <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: 'var(--ink)', wordBreak: 'break-word' }}>
         {item.label && <span style={{ color: 'var(--ink4)', fontWeight: 700 }}>{item.label}: </span>}<code style={{ fontSize: 13 }}>{item.value}</code>
       </div>
-      <Button variant="ghost" onClick={() => { navigator.clipboard?.writeText(item.value); setDone(true); setTimeout(() => setDone(false), 1500) }}>{done ? 'Copied' : 'Copy'}</Button>
+      {!item.show && <Button variant="ghost" onClick={() => { navigator.clipboard?.writeText(item.value); setDone(true); setTimeout(() => setDone(false), 1500) }}>{done ? 'Copied' : 'Copy'}</Button>}
     </div>
   )
 }
@@ -81,7 +90,7 @@ export default function RenewWizard({ c, startAt = 0, expiresOn, onClose, onDone
     setBusy(true); setMsg(null)
     const r = await post('/api/admin/credentials', 'POST', { id: c.id, note: 'Renewed with the Renew wizard' })
     setBusy(false)
-    if (!r.ok) return setMsg({ ok: false, text: (r.data.error as string) || 'Could not mark it rotated.' })
+    if (!r.ok) return setMsg({ ok: false, text: (r.data.error as string) || 'Could not be recorded. Try again.' })
     onDone({ expiresOn: expiryOk ?? null, never: expiryOk === null })
   }
 
@@ -90,33 +99,39 @@ export default function RenewWizard({ c, startAt = 0, expiresOn, onClose, onDone
   const expiryText = expiryOk === undefined ? '' : expiryOk ? `Expires ${expiryOk}` : 'Never expires'
 
   return (
-    <div role="dialog" aria-modal="true" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, black 60%, transparent)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: 'min(640px, 100%)', maxHeight: '90vh', overflowY: 'auto', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 22 }}>
+    <div role="dialog" aria-modal="true" aria-label={`${startAt === 2 ? 'Set the expiry date of' : 'Renew'} ${c.platform}`} style={{ position: 'fixed', inset: 0, background: 'color-mix(in srgb, black 60%, transparent)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ width: 'min(640px, 100%)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+        {/* The title, the steps and the buttons stay in place; only the middle scrolls. A click beside the window does not close it: a half-finished renewal would be lost. */}
+        <div style={{ padding: '18px 22px 0', borderBottom: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--ink4)', fontWeight: 700 }}>Renew</div>
+            <div style={{ fontSize: 12, color: 'var(--ink4)', fontWeight: 700 }}>{startAt === 2 ? 'Set the expiry date' : 'Renew'}</div>
             <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--ink)' }}>{c.platform}</div>
           </div>
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
-        <div style={{ fontSize: 12.5, color: 'var(--ink3)', lineHeight: 1.6, margin: '6px 0 12px' }}>{c.what}</div>
-
-        <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+        {startAt === 2 ? <div style={{ height: 14 }} /> : <div style={{ display: 'flex', gap: 6, margin: '14px 0' }}>
           {STEPS.map((s, i) => (
             <div key={s} style={{ flex: 1, textAlign: 'center', padding: '6px 0', fontSize: 12, fontWeight: 700, borderRadius: 8, border: '1px solid var(--border)', background: i === step ? 'var(--teal)' : 'transparent', color: i === step ? 'var(--surface)' : i < step ? 'var(--teal)' : 'var(--ink4)' }}>
               {i < step ? '✓ ' : `${i + 1}. `}{s}
             </div>
           ))}
+        </div>}
         </div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 22px' }}>
 
         {step === 0 && (
           <div>
             <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Step 1. Create the new key</div>
+            <div style={{ fontSize: 13, color: 'var(--ink3)', lineHeight: 1.6, marginTop: 4 }}>{c.what}</div>
+            {(c.mode === 'old-dies' || c.mode === 'must-match') && <Warn><strong>{MODE[c.mode].label}.</strong> {MODE[c.mode].hint}</Warn>}
+            {c.alsoSet && <Warn><strong>Also change it here:</strong> {c.alsoSet}</Warn>}
+            {c.note && <Warn><strong>Note:</strong> {c.note}</Warn>}
             <div style={{ fontSize: 13, color: 'var(--ink2)', margin: '6px 0' }}>Go to: {g.create.where}</div>
             <LinkBtn href={c.consoleUrl} onClick={() => setOpened(true)}>Open {c.platform.split(':')[0].split(' (')[0]} ↗</LinkBtn>
             {g.create.copy.map(i => <Copy key={i.value} item={i} />)}
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginTop: 12 }}>Then choose:</div>
-            {g.create.choose.map(l => <Copy key={l} item={asItem(l)} />)}
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginTop: 12 }}>Then:</div>
+            {g.create.choose.map(l => <Choose key={l} line={l} />)}
             {!opened && <div style={{ fontSize: 12, color: 'var(--ink4)', marginTop: 10 }}>Open the page above to unlock Next.</div>}
           </div>
         )}
@@ -145,7 +160,7 @@ export default function RenewWizard({ c, startAt = 0, expiresOn, onClose, onDone
 
         {step === 2 && (
           <div>
-            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Step 3. Set the expiry date</div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>{startAt === 2 ? 'When does it expire?' : 'Step 3. Set the expiry date'}</div>
             {g.expiry.mode === 'auto' ? (
               <>
                 <div style={{ fontSize: 13, color: 'var(--ink2)', margin: '6px 0 8px' }}>EventPilot reads the expiry date from {g.expiry.platform} for you.</div>
@@ -169,19 +184,21 @@ export default function RenewWizard({ c, startAt = 0, expiresOn, onClose, onDone
         {step === 3 && (
           <div>
             <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink)' }}>Step 4. Finish</div>
-            <div style={{ fontSize: 13, color: 'var(--ink2)', margin: '6px 0' }}>New key created, pasted, and the expiry is set ({expiryText || 'recorded'}).</div>
-            {(g.finish ?? ['Check the feature that uses it still works', 'Then delete the OLD key on the platform']).map(l => <div key={l} style={{ fontSize: 13, color: 'var(--ink)', margin: '4px 0' }}>• {l}</div>)}
-            <div style={{ marginTop: 12 }}><Button variant="teal" onClick={finish} disabled={busy}>{busy ? 'Saving…' : 'Mark rotated'}</Button></div>
+            <div style={{ fontSize: 13, color: 'var(--ink2)', margin: '6px 0' }}>The new key is in place and the expiry is recorded ({expiryText || 'recorded'}). Before you finish:</div>
+            {c.alsoSet && <Warn><strong>First change it here too, or that part stops working:</strong> {c.alsoSet}</Warn>}
+            {(g.finish ?? ['Check that the part of EventPilot that uses it works.', 'If this key replaces an older one, delete the old one on the platform now. If it is the first key, there is nothing to delete.']).map(l => <div key={l} style={{ fontSize: 13, color: 'var(--ink)', margin: '4px 0' }}>• {l}</div>)}
           </div>
         )}
 
-        {msg && <div style={{ fontSize: 13, marginTop: 12, color: msg.ok ? 'var(--teal)' : 'var(--amber)' }}>{msg.text}</div>}
+        {msg && <div role={msg.ok ? 'status' : 'alert'} style={{ fontSize: 13, marginTop: 12, color: msg.ok ? 'var(--teal)' : 'var(--amber)' }}>{msg.text}</div>}
+        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 22px', borderTop: '1px solid var(--border)' }}>
           <Button variant="ghost" onClick={() => { setMsg(null); setStep(s => Math.max(startAt === 2 ? 2 : 0, s - 1)) }} disabled={step === (startAt === 2 ? 2 : 0)}>Back</Button>
           {startAt === 2
             ? <Button variant="teal" onClick={() => onDone({ expiresOn: expiryOk ?? null, never: expiryOk === null })} disabled={expiryOk === undefined}>Done</Button>
-            : step < 3 && <Button variant="teal" onClick={() => { setMsg(null); setStep(s => s + 1) }} disabled={!canNext}>Next</Button>}
+            : step < 3 ? <Button variant="teal" onClick={() => { setMsg(null); setStep(s => s + 1) }} disabled={!canNext}>Next</Button>
+            : <Button variant="teal" onClick={finish} disabled={busy}>{busy ? 'Saving…' : 'Finish'}</Button>}
         </div>
       </div>
     </div>

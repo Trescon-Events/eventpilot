@@ -5,11 +5,20 @@
 
 ---
 
+## Keys & Credentials redesigned (2 Jan 2027) — Claude Code with Madhu (branch `feat/keys-redesign`)
+
+- **What:** the one long page (`/admin/settings/keys`) is now a small module in the style of Domains: Overview, All keys (table), one page per key (`all/<id>`), Paid subscriptions, How to renew a key, Retired names. Access, APIs, stored data and the lists in the code are unchanged.
+- **Code:** `app/lib/registry/keys-view.ts` (pure, tested: states, filters, what needs attention, which keys have no Renew button), `app/components/keys/` (left panel, shared dates, small parts), `RenewWizard.tsx` (title, steps and buttons stay in place; a click beside it no longer closes it).
+- A failed read of the dates is shown as such, never as "no date". Four entries have no Renew button because they must not simply be changed: Railway, KonfHub, the mailbox vault key and the token encryption key.
+
+---
+
 ## Who may edit a website's code (2 Jan 2027) — Claude Code with Madhu (branch `feat/website-code-access`)
 
 - **What:** a card in the setup (People step) and under Code access, for websites of a series: where the code is, which GitHub accounts have access, whether the protected parts are locked. **Show only for now.** DFS and DFWS keep their own way (`github-access.ts`).
 - **Code:** `website-code.ts` (rules, words), `website-code-store.ts` (finding the code through Cloudflare Pages, reading, changing, daily check), `website-code-link.ts` (address and the `GIVE` switch), `website-code-rules.json` (protected files; the same file is in the Worker as `rules.json`, keep both equal), `CodeCard.tsx`.
 - **The key for GitHub is never in EventPilot.** It is in a small Cloudflare Worker, `website-code-access` (Trescon account), which only accepts three requests, for the one shared account and for repositories named like a website. EventPilot has a key for that Worker: Keys & Credentials, "website code access".
+- **The GitHub App `eventpilot-website-code` needs Members: read** besides Administration and Metadata read; without it GitHub leaves out everybody whose membership is private. The Worker refuses a list without an administrator. Its code: private repo `website-code-access`; deploy with wrangler.
 - **Before giving access is switched on:** test the lock on a throwaway private repository, raise the GitHub App to Administration read and write, switch GIVE on in the Worker and here. Needs Madhu's word.
 - Same release: "Who is told about problems" in the setup links to the page where the people are changed; "Who runs this website" is now "The brand behind this website".
 
