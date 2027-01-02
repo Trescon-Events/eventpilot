@@ -16,7 +16,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 const label = (s: string) => s.replace(/_/g, ' ')
 
 export default function Governance({ eventId, mayManage, show }: { eventId: string; mayManage: boolean; show: 'access' | 'activity' | 'history' }) {
-  const [approvers, setApprovers] = useState<Approver[]>([])
+  const [approvers, setApprovers] = useState<Approver[]>([]), [got, setGot] = useState<'no' | 'yes' | 'failed'>('no')
   const [mine, setMine] = useState<{ id: string; name: string }[] | null>(null)
   const [keeps, setKeeps] = useState<'all' | 'look' | null>(null), [adding, setAdding] = useState<Person | null>(null)
   const [audit, setAudit] = useState<Audit[]>([])
@@ -34,10 +34,10 @@ export default function Governance({ eventId, mayManage, show }: { eventId: stri
       fetch(`/api/events/website-admin/activity?event_id=${eventId}`).then(r => r.json()),
     ]).then(([b, c]) => {
       if (!live) return
-      setApprovers(b.approvers ?? []); setMine(b.mine ?? null); setKeeps(b.keeps ?? null)
+      setGot(Array.isArray(b.approvers) ? 'yes' : 'failed'); setApprovers(b.approvers ?? []); setMine(b.mine ?? null); setKeeps(b.keeps ?? null)
       setAudit(c.audit ?? [])
       setVersions(c.versions ?? [])
-    }).catch(() => {})
+    }).catch(() => { if (live) setGot('failed') })
     return () => { live = false }
   }, [eventId, reload])
 
@@ -73,7 +73,8 @@ export default function Governance({ eventId, mayManage, show }: { eventId: stri
             <Card padded>
               <div style={{ fontWeight: 700, marginBottom: '4px' }}>Who puts changes live on this website</div>
               <div style={{ fontSize: '13px', color: 'var(--ink3)', marginBottom: '12px' }}>The approvers of this website and administrators change tracking, the cookie banner and redirects themselves: it goes live when they confirm it. {mayManage ? 'What an editor changes there waits for one of them.' : 'You are an editor, so your changes there go to one of them first.'} Nobody can change the wording of the cookie banner or the policies here. Approvers can add and remove each other here, but one always stays. An approver can also decide who may edit the website’s code.</div>
-              {approvers.length === 0 && <div style={{ fontSize: '13px', marginBottom: '10px' }}><Badge color="amber">No approver set</Badge> Only administrators can put changes live until you add one.</div>}
+              {approvers.length === 0 && got !== 'yes' && <div style={{ fontSize: '13px', marginBottom: '10px' }}>{got === 'no' ? 'Loading…' : 'The list could not be loaded. Reload the page.'}</div>}
+              {approvers.length === 0 && got === 'yes' && <div style={{ fontSize: '13px', marginBottom: '10px' }}><Badge color="amber">No approver set</Badge> Only administrators can put changes live until you add one.</div>}
               {approvers.map(a => (
                 <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 0', borderBottom: '1px solid var(--border-light)' }}>
                   <div style={{ flex: 1 }}><strong>{a.staff?.name ?? 'Unknown'}</strong> <span style={{ color: 'var(--ink3)', fontSize: '12px' }}>{a.staff?.email} {a.staff?.department ? `· ${a.staff.department}` : ''}</span></div>

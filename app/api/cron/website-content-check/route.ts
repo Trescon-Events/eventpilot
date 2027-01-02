@@ -9,12 +9,14 @@ import { liveRegister } from '@/app/lib/website-admin/tracking-register'
 import { DEFAULT_ALERTS, evaluate, fetchDaily, REMIND, reminderDue, TODO } from '@/app/lib/website-admin/visit-alerts'
 import { alertsStart, liveAlerts } from '@/app/lib/website-admin/visit-alerts-store'
 import { dubaiNow } from '@/app/lib/website-admin/daily-summary-time'
+import { checkCodeLock } from '@/app/lib/website-admin/website-code-store'
 import { siteProfile } from '@/app/lib/website-admin/profiles'
 import { siteUrl } from '@/app/lib/badges/client-approval'
 import { homeUrl, scopeOf } from '@/app/lib/website-admin/scope'
 
 /* GET /api/cron/website-content-check   Auth: Authorization: Bearer <CRON_SECRET>   Scheduled daily by .github/workflows/website-content-check.yml.
    It also compares each site's live tracking with its approved register (Tracking tab) and tells the same people about tags that are NEW and not approved.
+   For a World AI Show website it also tells them when the shared GitHub account can edit the code while its protected parts are not locked.
    For every registered, non-archived site that has people chosen to be told: re-check pages whose text changed and tell them ONLY about findings that are new since the last scan. */
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -29,6 +31,7 @@ export async function GET(req: NextRequest) {
     if (!site || site.commissioning_state === 'archived') continue
     try { out[eventId + ':tracking'] = await trackingDrift(eventId) } catch (e) { out[eventId + ':tracking'] = `failed: ${e instanceof Error ? e.message : 'unknown'}` }
     try { out[eventId + ':visits'] = await visitCheck(eventId) } catch (e) { out[eventId + ':visits'] = `failed: ${e instanceof Error ? e.message : 'unknown'}` }
+    try { out[eventId + ':code'] = await checkCodeLock(eventId, siteUrl()) } catch (e) { out[eventId + ':code'] = `failed: ${e instanceof Error ? e.message : 'unknown'}` }
     const r = await scanSite(eventId)
     if (r.error) { out[eventId] = `skipped: ${r.error}`; continue }
     const fresh = (r.results ?? []).filter(p => p.isNew.length)

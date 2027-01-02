@@ -16,7 +16,7 @@ import { leaveSetup, markInSetup, markLaunched, quietWebsites, websitesInSetup }
 const now = (o: Partial<Now> = {}): Now => ({
   details: { link: 'worldaishow.com/indonesia/', place: 'Indonesia', country: 'Indonesia', googlePlace: 'Jakarta, Indonesia' }, banner: { on: false, since: null }, tools: null, seo: { event: false, org: false, titles: [], redirects: [] },
   facts: { name: 'World AI Show Indonesia 2027', place: 'Jakarta, Indonesia', start: '2027-06-15', end: '2027-06-16' }, factsWhy: '', org: { name: 'World AI Show', url: 'https://worldaishow.com/' }, ads: { prefix: '', account: '1', others: [{ name: 'World AI Show Philippines', prefix: 'WAIS_PH' }], suggested: 'WAIS_ID', connected: true },
-  alerts: { saved: false, on: false, from: null }, baseline: null, inSetup: true, email: { on: true, to: ['team@example.test'], time: '08:00' }, approvers: [{ id: 'l', name: 'Lohith' }], told: [{ id: 'f', name: 'Fouzan' }], team: [{ id: 'l', name: 'Lohith' }], code: null, ...o,
+  alerts: { saved: false, on: false, from: null }, baseline: null, inSetup: true, email: { on: true, to: ['team@example.test'], time: '08:00' }, approvers: [{ id: 'l', name: 'Lohith' }], told: [{ id: 'f', name: 'Fouzan' }], team: [{ id: 'l', name: 'Lohith' }], ...o,
 })
 const looks: Looks = {
   cookies: { at: '', note: '', tools: [{ key: 'ga4|G-1', type: 'ga4', id: 'G-1', label: 'Google Analytics', purpose: '', consent: 'analytics', status: 'series' }, { key: 'meta|9', type: 'meta', id: '9', label: 'Meta', purpose: '', consent: 'marketing', status: 'ask' }] },

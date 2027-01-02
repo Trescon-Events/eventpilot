@@ -64,6 +64,7 @@ const API_KEY_HOWTO: Record<string, { where: string; choose: string[] }> = {
   photoroom: { where: 'PhotoRoom > API dashboard > API keys', choose: ['Create a new key', 'Copy the key'] },
   cloudconvert: { where: 'CloudConvert > Dashboard > API > API v2 Keys > Create API Key', choose: ['Scopes: the same as the old key (task.read, task.write)', 'Copy the key (shown once)'] },
   fal: { where: 'fal.ai > Dashboard > Keys > Add key', choose: ['Scope: API', 'Copy the key (shown once)'] },
+  'website-code': { where: 'Cloudflare (Trescon account) > Workers & Pages > the website code Worker > Settings > Variables and secrets', choose: ['Make a new random value of at least 40 letters and numbers', 'Save it as the secret of the Worker', 'Copy the same value'] },
   audo: { where: 'Audo AI > Keys', choose: ['Create a new key', 'Copy the key'] },
 }
 

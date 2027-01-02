@@ -9,7 +9,7 @@ test('cleanKey accepts one key, strips Bearer, rejects junk', () => {
   assert.equal(cleanKey('short'), null)
   assert.equal(cleanKey('abc123def456\nghi789'), null)
 })
-test('nine keys, unique env names and secret ids', () => {
-  assert.equal(MANAGED_KEYS.length, 9)
-  assert.equal(new Set(MANAGED_KEYS.map(k => secretIdOf(k))).size, 9)
+test('ten keys, unique env names and secret ids', () => {
+  assert.equal(MANAGED_KEYS.length, 10)
+  assert.equal(new Set(MANAGED_KEYS.map(k => secretIdOf(k))).size, 10)
 })

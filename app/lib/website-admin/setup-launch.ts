@@ -153,7 +153,7 @@ export async function runJob(req: NextRequest, c: Ctx, s: SetupState, job: Job, 
       if (home.status !== 200) return notYet('The home page did not open.', 'Open it in a browser. If it works, press “Check again”.')
       const facts = parsePage(home.body, null)
       if (live.event && now.facts && !facts.ldEvents.some(e => e.start === now.facts!.start)) missing.push('the event details')
-      if (live.organization && !facts.ldTypes.some(t => /Organization$/.test(t))) missing.push('who runs the website')
+      if (live.organization && !facts.ldTypes.some(t => /Organization$/.test(t))) missing.push('the brand behind the website')
       // Everything that is live is looked at. What this setup put there is counted as offered in the steps; what was there before, or came from a colleague, is named separately.
       const g = looks.google, p = choices.google, mine = new Set(g && p?.items.titles === 'use' ? g.titles.map(t => t.path) : []), moved = new Set(g && p?.items.old === 'use' ? g.old.map(o => sameAddress(o.from)) : [])
       const titles = Object.entries(live.pages).filter(([, v]) => v.title).sort(([a], [b]) => Number(mine.has(b)) - Number(mine.has(a))).slice(0, 40), olds = [...live.redirects].sort((a, b) => Number(moved.has(sameAddress(b.from))) - Number(moved.has(sameAddress(a.from)))).slice(0, 60), addresses = [...new Set(olds.map(o => sameAddress(o.from)))], badOld = new Set<string>(); let k = 0, badTitles = 0
@@ -161,7 +161,7 @@ export async function runJob(req: NextRequest, c: Ctx, s: SetupState, job: Job, 
       await Promise.all(Array.from({ length: 8 }, async () => { while (k < work.length) await work[k++]() }))
       if (badTitles) missing.push(many(badTitles, 'page title')); if (badOld.size) missing.push(many(badOld.size, 'old address', 'old addresses'))
       const list = (t: number, a: number) => [t ? many(t, 'page title') : '', a ? many(a, 'old address', 'old addresses') : ''], ownTitles = titles.filter(([path]) => mine.has(path)).length, ownOld = addresses.filter(a => moved.has(a)).length
-      const all = [live.event && now.facts ? 'event details' : '', live.organization ? 'who runs the website' : '', ...list(ownTitles, ownOld)].filter(Boolean), others = list(titles.length - ownTitles, addresses.length - ownOld).filter(Boolean)
+      const all = [live.event && now.facts ? 'event details' : '', live.organization ? 'the brand behind the website' : '', ...list(ownTitles, ownOld)].filter(Boolean), others = list(titles.length - ownTitles, addresses.length - ownOld).filter(Boolean)
       if (missing.length) return notYet(`Not seen yet: ${missing.join(', ')}.`, `Check that ${router}.`)
       return { state: 'done', detail: [all.length ? `Seen: ${all.join(', ')}.` : '', others.length ? `Also there, set outside this setup run: ${others.join(', ')}.` : ''].filter(Boolean).join(' ') }
     },

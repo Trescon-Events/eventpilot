@@ -1,7 +1,8 @@
 import { getGlobalSecret, setGlobalSecret } from './global-secrets'
+import { codeLink } from '@/app/lib/website-admin/website-code-link'
 import { supabaseAdmin } from '@/app/lib/supabase'
 
-/* Pasteable API keys (2026-12-27). For these 9 keys a value saved in EventPilot (encrypted, table global_integration_secrets) overrides the Railway
+/* Pasteable API keys (2026-12-27). For these 10 keys a value saved in EventPilot (encrypted, table global_integration_secrets) overrides the Railway
    variable of the same name at runtime, so rotating one is: paste in Keys & Credentials, Save and check. No Railway access, no redeploy.
    The ~130 places that read process.env.X are unchanged: hydrateManagedKeys() writes the stored value into process.env at server start and again
    every minute (see instrumentation.ts), so every instance converges. The Railway variable stays as the fallback when nothing is stored.
@@ -35,6 +36,8 @@ export const MANAGED_KEYS: ManagedKey[] = [
   { id: 'photoroom', env: 'PHOTOROOM_API_KEY', label: 'PhotoRoom', test: v => probe('https://image-api.photoroom.com/v1/account', { headers: { 'x-api-key': v } }) },
   { id: 'cloudconvert', env: 'CLOUDCONVERT_API_KEY', label: 'CloudConvert', test: v => probe('https://api.cloudconvert.com/v2/users/me', { headers: { Authorization: `Bearer ${v}` } }) },
   { id: 'fal', env: 'FAL_API_KEY', label: 'fal.ai', test: async () => 'unknown' },     // no free, side-effect-free check exists
+  // Opens the small Worker that shows and gives access to the code of a website. The Worker has no test call of its own; it answers 401 to a wrong key.
+  { id: 'website-code', env: 'WEBSITE_CODE_KEY', label: 'Website code access', test: v => (codeLink().url ? probe(codeLink().url, { method: 'POST', headers: { Authorization: `Bearer ${v}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'show', repo: 'worldaishow-philippines' }) }, [401]) : Promise.resolve('unknown')) },
   { id: 'audo', env: 'AUDO_API_KEY', label: 'Audo AI', test: async () => 'unknown' },
 ]
 export const managedKey = (id: string) => MANAGED_KEYS.find(k => k.id === id)

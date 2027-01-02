@@ -87,7 +87,7 @@ export type Now = {
   ads: { prefix: string; account: string; others: { name: string; prefix: string }[]; suggested: string; connected: boolean }
   alerts: { saved: boolean; on: boolean; from: string | null }
   baseline: string | null; inSetup: boolean; email: { on: boolean; to: string[]; time: string }      // email = the daily email of the series, as it is set now
-  approvers: Person[]; told: Person[]; team: Person[]; code: string | null
+  approvers: Person[]; told: Person[]; team: Person[]
 }
 export type Person = { id: string; name: string }
 
@@ -187,8 +187,8 @@ export function plan(s: Pick<SetupState, 'looks' | 'choices' | 'tasks' | 'doers'
   const fm = line(3, 'Forms'); if (l.forms) { const good = goodForms(l.forms).length; if (good) fm.now.push(`${words(good, 'form')} correct`)
     for (const i of formItems(l.forms)) { const x = c.forms?.items[i.key]; if (x?.do === 'team') fm[s.tasks[i.key] ? 'now' : 'changes'].push(`Task for ${s.doers?.[i.key] ?? now.team.find(p => p.id === x.who)?.name ?? 'the web team'}: ${i.title}`); else if (x?.do === 'self') fm.later.push(x.name && x.name !== me ? `${x.name} looks after: ${i.title}` : `You look after: ${i.title}`); else if (x?.do === 'hidden') fm.now.push(`${i.title} stays hidden`) } }
   out.push(fm)
-  const g = line(4, 'Google'); if (now.seo.event || l.google?.ownEvent) g.now.push('Google already knows the event'); if (now.seo.org || l.google?.ownOrg) g.now.push('Google already knows who runs the website')
-  if (l.google) for (const k of googleItems(l.google, now)) { const text = { event: 'Event details for Google', org: 'Who runs the website', titles: `New titles for ${words(l.google.titles.length, 'page')}`, old: `${words(l.google.old.length, 'old address leads', 'old addresses lead')} to the right page` }[k]; if (c.google?.items[k] === 'use') g.changes.push(text); else g.later.push(`Left for later: ${text[0].toLowerCase()}${text.slice(1)}`) }
+  const g = line(4, 'Google'); if (now.seo.event || l.google?.ownEvent) g.now.push('Google already knows the event'); if (now.seo.org || l.google?.ownOrg) g.now.push('Google already knows the brand behind the website')
+  if (l.google) for (const k of googleItems(l.google, now)) { const text = { event: 'Event details for Google', org: 'The brand behind this website, for Google', titles: `New titles for ${words(l.google.titles.length, 'page')}`, old: `${words(l.google.old.length, 'old address leads', 'old addresses lead')} to the right page` }[k]; if (c.google?.items[k] === 'use') g.changes.push(text); else g.later.push(`Left for later: ${text[0].toLowerCase()}${text.slice(1)}`) }
   out.push(g)
   const a = line(5, 'Ads'); if (!c.ads?.use) a[now.ads.prefix ? 'now' : 'later'].push(now.ads.prefix ? `Campaign names start with ${now.ads.prefix}` : 'Campaign names are left for later'); else if (c.ads.prefix === now.ads.prefix) a.now.push(`Campaign names already start with ${now.ads.prefix}`); else a.changes.push(`Campaign names start with ${c.ads.prefix}`)
   out.push(a)
@@ -223,7 +223,7 @@ export function openPoints(s: SetupState, now: Now, site: string): OpenPoint[] {
   for (const t of toRemove(s)) out.push({ what: `Remove ${t.label} from the website`, who: `${s.doers?.[toolKey(t.key)] ?? remover(now, s.launch?.by ?? '')?.name ?? 'The web team'}${s.tasks[toolKey(t.key)] ? ', task created' : ''}`, href: `${site}/tracking` })
   for (const t of tooEarly(s)) out.push({ what: `${t.label} is written straight into the page, so it runs before a visitor has agreed. It should be moved into Tag Manager.`, who: remover(now, s.launch?.by ?? '')?.name ?? 'An administrator', href: `${site}/tracking` })
   if (l.forms) for (const i of formItems(l.forms)) { const x = c.forms?.items[i.key]; if (x && x.do !== 'hidden') out.push({ what: i.hidden ? `Add a link to “${i.title}”` : `Correct the form “${i.title}”`, who: x.do === 'team' ? `${s.doers?.[i.key] ?? team(x.who)}${s.tasks[i.key] ? ', task created' : ''}` : x.name ?? me, href: `${site}/forms` }) }
-  if (l.google) for (const k of googleItems(l.google, now)) if (c.google?.items[k] !== 'use') out.push({ what: { event: 'Event details for Google', org: 'Tell Google who runs the website', titles: 'Pages with the same title', old: 'Old addresses that no longer work' }[k], who: `${me}, under SEO`, href: `${site}/seo` })
+  if (l.google) for (const k of googleItems(l.google, now)) if (c.google?.items[k] !== 'use') out.push({ what: { event: 'Event details for Google', org: 'Tell Google the brand behind this website', titles: 'Pages with the same title', old: 'Old addresses that no longer work' }[k], who: `${me}, under SEO`, href: `${site}/seo` })
   if (!now.facts && !now.seo.event && !l.google?.ownEvent) out.push({ what: `Event details for Google: ${now.factsWhy}`, who: me, href: `${site}/seo` })
   if (c.ads && !c.ads.use && !now.ads.prefix) out.push({ what: 'Start of the campaign names', who: 'Before the first campaign', href: `${site}/ads` })
   if (!now.told.length) out.push({ what: 'Choose who is told about problems', who: me, href: `${site}/access` })
