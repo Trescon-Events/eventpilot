@@ -4,6 +4,7 @@ import { buildDailyEmail } from './series-summary'
 import { dubaiNow, isDue } from './daily-summary-time'
 import { liveSummary } from './daily-summary-store'
 import { notifyWebsiteAdmins } from './notify'
+import { SENDER } from '@/app/lib/email/sender-names'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
 
 /* Sends each website's daily summary once a day, at or after the chosen Dubai time. Called by the app's own timer (instrumentation-node.ts) and, as a backup, by the GitHub schedule through
@@ -42,7 +43,7 @@ export async function runDueSummaries(): Promise<Record<string, string>> {
       if (!b.hubspot && !b.ga4) throw new Error(b.problems.join(' ') || 'No figures were available.')   // never send an empty email
       claimed = await claimDay(eventId, today)
       if (!claimed) { out[eventId] = 'already sent today'; continue }
-      await sendSystemMail({ to: s.recipients, subject: b.subject, html: b.html })
+      await sendSystemMail({ to: s.recipients, subject: b.subject, html: b.html, sender: SENDER.dailySummary })
       await state().update({ findings: { ok: true, problems: b.problems }, checked_at: new Date().toISOString() }).eq('event_id', eventId).eq('path', PATH)
       out[eventId] = `sent to ${s.recipients.length}${b.problems.length ? ' (with gaps)' : ''}`
     } catch (e) {

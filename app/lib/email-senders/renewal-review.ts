@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/app/lib/supabase'
+import { SENDER } from '@/app/lib/email/sender-names'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
 import { notifyStaff } from '@/app/lib/notify'
 import { SUPER_ADMIN_EMAIL } from '@/app/lib/access/super-admin'
@@ -28,7 +29,7 @@ export async function peopleByIds(ids: string[]): Promise<Person[]> {
 async function mail(people: Person[], subject: string, html: string, bellTitle: string, bellBody: string): Promise<boolean> {
   const to = people.filter(p => p.email); if (!to.length) return false
   await notifyStaff(to.map(p => p.id), { type: 'email_sender_renewal', title: bellTitle, body: bellBody, link: '/admin/domains/review' })
-  try { await sendSystemMail({ to: to.map(p => p.email!), subject, html }); return true } catch (e) { console.error('[renewal-review] email failed:', e instanceof Error ? e.message : e); return false }
+  try { await sendSystemMail({ to: to.map(p => p.email!), subject, html, sender: SENDER.domain }); return true } catch (e) { console.error('[renewal-review] email failed:', e instanceof Error ? e.message : e); return false }
 }
 const line = (d: Dom, usage: Map<string, Usage>) => { const u = usage.get(d.id); return `<b>${esc(d.domain)}</b>, expires ${d.expiry_date}, cost ${costLabel(d) ?? 'not entered'} a year, auto-renew ${d.auto_renew === null ? 'unknown' : d.auto_renew ? 'on' : 'OFF'}, ${esc(usageText(u, d))}${inActiveUse(u) ? ' <b style="color:#b91c1c">(ASSIGNED TO EVENT SENDING: discarding it would stop that sending)</b>' : ''}` }
 

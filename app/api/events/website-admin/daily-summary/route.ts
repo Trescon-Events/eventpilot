@@ -10,6 +10,7 @@ import { defaultSummary, validateSummary, type SummarySettings } from '@/app/lib
 import { buildDailyEmail } from '@/app/lib/website-admin/series-summary'
 import { liveSummary, SUMMARY_KIND } from '@/app/lib/website-admin/daily-summary-store'
 import { getGlobalSecretStatus, setGlobalSecret, GLOBAL_SECRET_IDS } from '@/app/lib/integrations/global-secrets'
+import { SENDER } from '@/app/lib/email/sender-names'
 import { sendSystemMail } from '@/app/lib/email/system-mail'
 
 /* Daily summary email settings (moved from the Cloudflare Worker). Anyone with Website Admin access can edit and preview; SWITCHING IT ON (or saving while on) needs an approver, because it
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest) {
     if (b.action === 'preview') return NextResponse.json({ subject: built.subject, html: built.html, problems: built.problems })
     const to = await sessionEmail(sid)
     if (!to) return NextResponse.json({ error: 'Your account has no email address to send the test to.' }, { status: 400 })
-    try { await sendSystemMail({ to: [to], subject: `[TEST] ${built.subject}`, html: built.html }) } catch { return NextResponse.json({ error: 'The test email could not be sent.' }, { status: 502 }) }
+    try { await sendSystemMail({ to: [to], subject: `[TEST] ${built.subject}`, html: built.html, sender: SENDER.dailySummary }) } catch { return NextResponse.json({ error: 'The test email could not be sent.' }, { status: 502 }) }
     await logWebsiteAudit(req, { eventId, action: 'daily_summary_test_sent', targetType: 'event', targetId: eventId, note: 'to the signed-in person only' })
     return NextResponse.json({ ok: true, message: `Test sent to ${to}.` })
   }

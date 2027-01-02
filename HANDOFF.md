@@ -5,6 +5,13 @@
 
 ---
 
+## Sender names for automatic emails (2 Jan 2027) — Claude Code with Madhu
+
+- Names live in `app/lib/email/sender-names.ts`: **Website Daily Summary** (daily figures, test emails too), **Website Alerts** (`notifyWebsiteAdmins`, daily website check), **Domain Alerts** (renewal reviews and every `email_sender_*` alert). The no-reply address is unchanged. Everything else still says "EventPilot".
+- New kind of alert: give it a `sender` in `app/lib/alerts/types.ts`, or pass `sender` to `sendSystemMail`. Website alerts always name the website in the subject (`subjectFor`).
+
+---
+
 ## Guided website setup, no approval step for approvers, one task reminder a day (2 Jan 2027) — Claude Code with Madhu. LIVE since 2 Jan 2027 (branch `feat/website-setup-flow`)
 
 - **Setup (`/admin/websites/new`):** seven steps (Website, Cookies, Forms, Google, Ads, People, Go live) for an edition of a series whose website is already published. No approval: an approver does all of it; an editor can only ask. Nothing changes on the website before the last step. The finish page says "Confirmed" only for what was read back from the live pages.

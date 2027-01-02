@@ -22,14 +22,15 @@ export async function alertRecipients(type: string): Promise<{ id: string; email
 }
 
 export async function sendAlert(type: string, c: AlertContent): Promise<boolean> {
-  if (!alertTypeByKey(type)) throw new Error(`Unknown alert type: ${type}`)
+  const kind = alertTypeByKey(type)
+  if (!kind) throw new Error(`Unknown alert type: ${type}`)
   const to = await alertRecipients(type)
   if (!to.length) return false
   const bell = to.filter(r => r.wantsBell).map(r => r.id)
   if (bell.length) await notifyStaff(bell, { type, title: c.bellTitle, body: c.bellBody, link: c.link, eventId: c.eventId ?? null })
   const mail = to.filter(r => r.wantsEmail).map(r => r.email)
   if (mail.length) {
-    try { await sendSystemMail({ to: mail, subject: c.subject, html: c.html }) } catch (e) { console.error('[alert] email failed:', e instanceof Error ? e.message : e); return bell.length > 0 }
+    try { await sendSystemMail({ to: mail, subject: c.subject, html: c.html, sender: kind.sender }) } catch (e) { console.error('[alert] email failed:', e instanceof Error ? e.message : e); return bell.length > 0 }
   }
   return bell.length > 0 || mail.length > 0
 }
