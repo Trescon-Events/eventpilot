@@ -5,9 +5,9 @@ import { DELETE, GET, POST } from '@/app/api/events/website-admin/code-access/ro
 import { encodeSession } from '@/app/lib/access/session'
 import { encryptToken } from '@/app/lib/security/token-crypto'
 import { fakeSupabase } from './testing/fake-supabase'
-import { isWebsiteRepo, readShow, rowsOf, type CodeView } from './website-code'
+import { isWebsiteRepo, readChanges, readShow, rowsOf, type CodeView } from './website-code'
 import rules from './website-code-rules.json'
-import { checkCodeLock, MISSED, whereIsCode } from './website-code-store'
+import { checkCodeChanges, checkCodeLock, MISSED, whereIsCode } from './website-code-store'
 
 /* A simulated Worker (show, give, take), a simulated Cloudflare with its projects, and the websites they publish. Nothing outside is reached. */
 Object.assign(process.env, { SESSION_SECRET: 'unit-test', OAUTH_TOKEN_ENCRYPTION_KEY: 'a'.repeat(64) })
@@ -28,6 +28,7 @@ function world(more: { give?: boolean } = {}) {
   const web: Record<string, string> = { 'https://worldaishow.com/indonesia/': page('indonesia'), 'https://00000001.wais-indonesia.pages.dev/': page('indonesia').replace('<title>indonesia', '<title>Another title'), 'https://00000002.wais-malaysia.pages.dev/': page('malaysia') }
   const cf = { status: 200, list: [project('wais-indonesia', 1, 'worldaishow-indonesia'), project('wais-malaysia', 2, 'worldaishow-malaysia')] as object[] }
   const gh = { private: true, locked: false, branch: 'main', passSeen: true, accounts: [{ login: 'khalifa-branding', level: 'view' }, { login: 'Bclohith', level: 'full' }, { login: 'tresconevents', level: 'full' }, { login: 'somebody-new', level: 'edit' }] as Acc[], invited: [] as (Acc & { at: string; expired: boolean })[] }
+  const changed = { old: false, head: 'h1', complete: true, found: [] as object[] }
   const w = { mode: 'ok' as 'ok' | 'silent' | 'wrong key' | 'odd' | 'not_locked' | 'github' | 'gives, then silence', asked: [] as Record<string, string>[], auth: '' }, inner = globalThis.fetch, json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status })
   globalThis.fetch = (async (i: RequestInfo | URL, n?: RequestInit) => {
     const url = String(i instanceof Request ? i.url : i)
@@ -37,6 +38,7 @@ function world(more: { give?: boolean } = {}) {
     const b = JSON.parse(String(n?.body)); w.asked.push(b); w.auth = String((n?.headers as Record<string, string>).Authorization)
     if (w.mode === 'silent') throw new Error('timeout'); if (w.mode === 'wrong key') return json({ error: 'no' }, 401); if (w.mode === 'odd') return json({ ok: true, private: true, accounts: [], invited: [], locked: false })
     if (b.op === 'show') return json({ ok: true, ...gh })
+    if (b.op === 'changes') return changed.old ? json({ ok: false, code: 'not_allowed', text: 'Unknown request.' }, 400) : json({ ok: true, head: changed.head, complete: changed.complete, found: changed.found })
     if (b.op === 'give' && (w.mode === 'not_locked' || w.mode === 'github')) return json({ ok: false, code: w.mode, text: 'internal text' })
     gh.invited = gh.invited.filter(x => x.login !== 'trescon-marketing'); const had = gh.accounts.find(x => x.login === 'trescon-marketing')
     if (b.op === 'take') { gh.accounts = gh.accounts.filter(x => x !== had); return json({ ok: true }) }
@@ -45,7 +47,7 @@ function world(more: { give?: boolean } = {}) {
     if (w.mode === 'gives, then silence') { w.mode = 'ok'; throw new Error('timeout') }
     return json({ ok: true, state: had ? 'given' : 'invited', locked: gh.locked })
   }) as typeof fetch
-  return { f, cf, gh, w, web, project, audit: () => f.db.website_admin_audit.map(a => a.action) }
+  return { f, cf, gh, w, web, changed, project, audit: () => f.db.website_admin_audit.map(a => a.action) }
 }
 const call = async (fn: typeof GET, who: string, body?: object, extra = '') => { const r = await fn(new NextRequest(`http://localhost/x?event_id=${IDN}${extra}`, { method: fn === GET ? 'GET' : fn === POST ? 'POST' : 'DELETE', headers: { cookie: `tcs_session=${encodeSession({ sid: who, adm: who === ADMIN })}` }, ...(body ? { body: JSON.stringify(body) } : {}) })); return { status: r.status, data: await r.json() as CodeView & { error: string; message: string } } }
 const words = (v: CodeView) => v.access!.rows.map(r => `${r.who}: ${r.state}`), writes = (w: { asked: Record<string, string>[] }) => w.asked.filter(a => a.op !== 'show')
@@ -57,8 +59,8 @@ test('only repositories of websites', () => {
 test('the protected list fits into GitHub and covers what matters, also files that do not exist yet; daily files stay free', () => {
   const all = rules.protected.flatMap(p => p.paths); assert.ok(all.length <= 200 && all.every(p => p.length <= 200)); assert.equal(new Set(all).size, all.length)
   const rx = all.map(p => new RegExp(`^${p.replace(/[.+^${}()|]/g, '\\$&').replace(/\*\*\/\*$/, '\u0001').replace(/\*\*\//g, '\u0002').replace(/\*/g, '[^/]*').replace(/\u0001/g, '.+').replace(/\u0002/g, '(?:.*/)?')}$`)), caught = (f: string) => rx.some(r => r.test(f))
-  for (const f of ['next.config.ts', 'src/app/layout.tsx', 'app/layout.js', 'src/app/agenda/template.tsx', 'src/instrumentation-client.ts', 'instrumentation.ts', 'middleware.ts', 'src/proxy.ts', 'src/app/api/x/route.ts', 'pages/_document.tsx', 'functions/a/b.js', 'public/_worker.js', 'public/_headers', 'public/_redirects', 'wrangler.toml', 'scripts/a.mjs', 'package.json', 'package-lock.json', '.npmrc', '.env.production', 'tsconfig.json', 'postcss.config.mjs', '.github/workflows/x.yml', 'src/app/components/HubspotForm.tsx', 'AGENTS.md', 'GEMINI.md', 'CLAUDE.md', 'public/a/b.html', 'public/tag.js', 'src/app/privacy-policy/page.tsx', 'src/components/CookieConsent.tsx']) assert.ok(caught(f), f)
-  for (const f of ['HANDOFF.md', 'src/app/page.tsx', 'src/app/agenda/page.tsx', 'src/app/speakers/data.ts', 'src/app/components/sections/Header.tsx', 'src/app/globals.css', 'public/images/agenda/Policy.webp', 'public/assets/media/analytics-insight.png', 'src/app/components/GlobalPopup.tsx', 'src/data/x.json', 'src/app/articles/data.ts']) assert.ok(!caught(f), f)
+  for (const f of ['next.config.ts', 'src/app/layout.tsx', 'app/layout.js', 'src/app/agenda/template.tsx', 'src/instrumentation-client.ts', 'instrumentation.ts', 'middleware.ts', 'src/proxy.ts', 'src/app/api/x/route.ts', 'pages/_document.tsx', 'functions/a/b.js', 'public/_worker.js', 'public/_headers', 'public/_redirects', 'wrangler.toml', 'scripts/a.mjs', 'package.json', 'package-lock.json', '.npmrc', '.env.production', 'tsconfig.json', 'postcss.config.mjs', '.github/workflows/x.yml', 'src/app/components/HubspotForm.tsx', 'AGENTS.md', 'GEMINI.md', 'CLAUDE.md', 'zz/next.config.ts', 'zz/scripts/a.mjs', '.postcssrc.json', 'public/robots.txt', 'public/a/b.html', 'public/tag.js', 'src/app/privacy-policy/page.tsx', 'src/components/CookieConsent.tsx']) assert.ok(caught(f), f)
+  for (const f of ['HANDOFF.md', 'src/app/page.tsx', 'src/app/agenda/page.tsx', 'src/app/speakers/data.ts', 'src/app/components/sections/Header.tsx', 'src/app/globals.css', 'public/images/agenda/Policy.webp', 'public/assets/media/analytics-insight.png', 'src/app/components/GlobalPopup.tsx', 'src/data/x.json', 'public/images/layout.png', 'public/images/template.pdf', 'src/app/articles/data.ts']) assert.ok(!caught(f), f)
 })
 test('an answer that is not complete is no answer', () => {
   const good = { ok: true, private: true, locked: true, accounts: [{ login: 'a', level: 'full' }], invited: [] }; assert.ok(readShow(good)); assert.equal(readShow({ ...good, private: false })!.locked, false, 'public code is never locked')
@@ -120,4 +122,13 @@ test('a search without a result is not repeated with every look at the page, onl
 })
 test('a lock on another branch than the live one counts as no lock; a lock nobody could check fully says so', async () => {
   const x = world(); Object.assign(x.gh, { locked: true, branch: 'old' }); assert.equal((await call(GET, LOHITH)).data.access!.locked, false); Object.assign(x.gh, { branch: 'main', passSeen: false }); const { data } = await call(GET, LOHITH); assert.equal(data.access!.locked, true); assert.equal(data.access!.passSeen, false)
+})
+test('daily check: protected files that changed without an administrator are told once; an older Worker, silence or half an answer is no "nothing found"', async () => {
+  const x = world(), run = () => checkCodeChanges(IDN, 'https://ep.test'), asked = () => x.w.asked.at(-1)!.since, one = (id: string, more = {}) => ({ id, at: '2027-01-02T09:30:00Z', by: 'trescon-marketing', count: 1, files: ['next.config.ts'], ...more })
+  assert.equal(await run(), 'nothing found'); assert.equal(asked(), undefined); x.changed.head = 'h2'; x.changed.found = [one('c1')]
+  for (const [set, want] of [[() => { x.changed.old = true }, 'skipped: not_allowed'], [() => { x.changed.old = false; x.w.mode = 'silent' }, 'skipped: unread'], [() => { x.w.mode = 'ok'; x.changed.found = [{ id: 'x' }] }, 'skipped: unread']] as const) { set(); assert.equal(await run(), want); assert.equal(asked(), 'h1', 'the same changes are looked at again') }
+  x.changed.found = [one('c1')]; assert.equal(await run(), '1 found, 1 told'); x.changed.found = []; assert.equal(await run(), 'nothing found'); assert.equal(asked(), 'h2'); assert.equal(x.f.db.notifications.length, 1)
+  x.changed.complete = false; assert.equal(await run(), '0 found, 1 told, not everything was checked'); x.changed.found = [one('c2', { by: null, at: null })]; assert.match(await run(), /^1 found, 1 told, not/)
+  x.f.db.website_admin_recipients = []; x.f.db.website_admin_approvers = []; x.changed.head = 'h3'; const r = await run(); if (/ 0 told/.test(r)) { await run(); assert.equal(asked(), 'h2', 'nobody was told: looked at again') }
+  x.f.fail('website_content_state'); assert.ok(!/told$|nothing/.test(await run())); assert.equal(readChanges({ ok: true, complete: true, found: [] }), null)
 })
