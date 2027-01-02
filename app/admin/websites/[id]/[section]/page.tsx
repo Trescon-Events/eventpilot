@@ -16,6 +16,8 @@ import Governance from '../Governance'
 import SeoPanel from '../SeoPanel'
 import TrackingPanel from '../TrackingPanel'
 import VisitAlertsPanel from '../VisitAlertsPanel'
+import CodeCard from '@/app/components/websites/CodeCard'
+import { codeSeries } from '@/app/lib/website-admin/website-code'
 import { hasSharedBanner } from '@/app/lib/website-admin/site-setup'
 import { useOverview } from '../useOverview'
 
@@ -35,7 +37,7 @@ export default function SiteSection({ params }: { params: Promise<{ id: string; 
       case 'traffic-alerts': return <VisitAlertsPanel eventId={id} />
       case 'daily-summary': return <DailySummaryPanel eventId={id} />
       case 'content-check': return <ContentCheck eventId={id} />
-      case 'code-access': return <CodeAccessPanel eventId={id} />
+      case 'code-access': return codeSeries(ov?.site?.live_url) ? <CodeCard eventId={id} /> : <CodeAccessPanel eventId={id} />
       case 'access': case 'activity': case 'history': return <Governance eventId={id} mayManage={ov?.role === 'admin' || ov?.role === 'approver'} show={s.slug} />
     }
   }

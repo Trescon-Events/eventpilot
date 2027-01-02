@@ -456,12 +456,22 @@ export const CREDENTIALS: Credential[] = [
   },
   {
     id: 'websites-cloudflare-pages', platform: 'Cloudflare: Pages read token (Websites > Post-event)', group: 'Hosting & database',
-    what: 'Scoped Cloudflare API token (Cloudflare Pages: Read only, Trescon account). EventPilot uses it to find the permanent address of the website version that is live, when a finished edition is archived. It cannot change or publish anything. Stored encrypted in the database (global_integration_secrets), pasted at Websites > Post-event.',
+    what: 'Scoped Cloudflare API token (Cloudflare Pages: Read only, Trescon account). EventPilot uses it to find the permanent address of the website version that is live, when a finished edition is archived, and from which GitHub repository a website is published (Websites > Code access). It cannot change or publish anything. Stored encrypted in the database (global_integration_secrets), pasted at Websites > Post-event.',
     vars: [], stores: ['database'],
     consoleUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     login: 'md@tresconglobal.com',
     rotate: 'Cloudflare > My Profile > API Tokens > roll the token, then paste the new value at Websites > Post-event.',
     mode: 'old-stays',
+  },
+  {
+    id: 'website-code', platform: 'Cloudflare Worker: website code access', group: 'Source control & CI',
+    what: 'Opens the small Worker that shows who may edit the code of a World AI Show website in GitHub, and gives or takes the access of the shared marketing account (Websites > Code access). The key for GitHub itself is only in that Worker, never in EventPilot. Stored encrypted in the database, pasted on this page.',
+    vars: ['WEBSITE_CODE_KEY'], stores: ['database'],
+    alsoSet: 'The same value is a secret of the Worker',
+    consoleUrl: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
+    login: 'md@tresconglobal.com',
+    rotate: 'Make a new long random value, save it as the secret of the Worker, then paste the same value here.',
+    mode: 'must-match',
   },
   {
     id: 'signals-cloudflare-difc', platform: 'Cloudflare: Signals redirect token (DIFC IH Events account)', group: 'Hosting & database',
@@ -633,6 +643,8 @@ export const CREDENTIALS: Credential[] = [
 /** Env vars the CI check ignores because they are not secrets, with the reason. */
 export const NOT_SECRET_VARS: Record<string, string> = {
   GITHUB_REPOSITORY: 'public repo name set by GitHub Actions',
+  WEBSITE_CODE_URL: 'address of the website code Worker, only set for tests on a computer',
+  WEBSITE_CODE_GIVE: 'switch for giving access to website code, only set for tests on a computer',
   RAILWAY_GIT_COMMIT_SHA: 'public commit id set by Railway',
 }
 

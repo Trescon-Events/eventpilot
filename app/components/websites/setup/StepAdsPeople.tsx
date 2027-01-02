@@ -1,6 +1,7 @@
 'use client'
 import { Badge, Card, Input } from '@/app/components/ui'
 import type { AdsLook, Choices } from '@/app/lib/website-admin/setup-flow'
+import CodeCard from '../CodeCard'
 import { Choice, Dim, Head, Line, Row, Title, day } from './parts'
 import type { View } from './useSetup'
 
@@ -20,19 +21,17 @@ export function StepAds({ view, look, value, choose, locked }: { view: View; loo
   </>
 }
 
-const GITHUB_MAIL = 'mktg-github@tresconglobal.com'
 export function StepPeople({ view, value, choose, locked }: { view: View; value: Choices['people']; choose: (c: Choices['people']) => void; locked: boolean }) {
   const { now, series } = view, id = view.event.id, names = (xs: { name: string }[]) => xs.map(p => p.name).join(', ')
+  const access = (what: string) => <a href={`/admin/websites/${id}/access`} aria-label={`Access: ${what}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal-mid)' }}>Access</a>
   return <>
     <Title sub="Who hears about problems, and who looks after this website.">Alerts and people</Title>
     <Card padded>
       <Line first name="Traffic alerts" state={<Row><Choice disabled={locked} on={value.alerts} onClick={() => choose({ alerts: true })}>On</Choice><Choice disabled={locked} on={!value.alerts} onClick={() => choose({ alerts: false })}>Off</Choice></Row>}>{value.alerts ? <>EventPilot tells you when visits or enquiries drop or jump. {now.banner.on && now.alerts.from ? `First comparison on ${day(now.alerts.from)}.` : 'The first comparison is about 30 days after the banner goes live, because visits are counted differently from then on.'}</> : 'Nobody is told when visits drop or jump.'}</Line>
       <Line name="Daily checks" state={<Badge color="teal">Always on</Badge>}>Pages, forms, tools, words and figures, every day.</Line>
-      <Line name="Who is told about problems" state={now.told.length ? null : <Badge color="amber">Nobody yet</Badge>}>{names(now.told) || 'Choose somebody under Access after the setup.'}</Line>
-      <Line name="Who looks after it">{names(now.approvers) || 'Administrators only'}<Dim>They can change the settings of this website and approve what others send in. {now.inSetup ? `Taken over from ${series.name}. ` : ''}Change it any time under <a href={`/admin/websites/${id}/access`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--teal-mid)' }}>Access</a>.</Dim></Line>
+      <Line name="Who is told about problems" state={now.told.length ? null : <Badge color="amber">Nobody yet</Badge>}>{names(now.told) || 'So far nobody hears about a problem.'}<Dim>They get an email and a notification when something is wrong. {now.told.length ? 'Change it any time' : 'Choose somebody'} under {access('Who is told about problems')}.</Dim></Line>
+      <Line name="Who looks after it">{names(now.approvers) || 'Administrators only'}<Dim>They can change the settings of this website and approve what others send in. {now.inSetup ? `Taken over from ${series.name}. ` : ''}Change it any time under {access('Who looks after it')}.</Dim></Line>
     </Card>
-    <Card padded><Head title="Who may edit the website’s code" state={<Badge color="grey">Not checked</Badge>} />
-      <Dim>The marketing managers share one GitHub account ({GITHUB_MAIL}). This account is given access to each website separately in GitHub. EventPilot does not check here whether it has access to this one.</Dim>
-      <Dim>{now.code ? `The code is in ${now.code}.` : 'EventPilot does not know yet where the code of this website is.'}</Dim></Card>
+    <CodeCard eventId={id} />
   </>
 }

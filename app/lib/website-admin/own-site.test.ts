@@ -117,7 +117,7 @@ test('GitHub and errors: nothing is called saved or rejected that the website al
 })
 test('logo, social links and the text of a pop-up are shown, each with what it was before', () => {
   const org = { name: 'DFS', url: `${O}/`, logo: `${O}/a.png`, sameAs: ['https://x.com/a'] }, pop = { id: 'pop-1', name: 'Early bird', type: 'popup' as const, enabled: true, title: 'Save', text: 'Until Friday', pages: 'all' as const, dismiss_days: 7 }, was = { ...EMPTY, organization: org, banners: [pop] }
-  assert.deepEqual(seoChanges(was, { ...was, organization: { ...org, logo: `${O}/b.png`, sameAs: ['https://x.com/b'] } }), [`Organization for Google: logo “${O}/b.png”, before “${O}/a.png”`, 'Organization for Google: adds the social link https://x.com/b', 'Organization for Google: removes the social link https://x.com/a'])
+  assert.deepEqual(seoChanges(was, { ...was, organization: { ...org, logo: `${O}/b.png`, sameAs: ['https://x.com/b'] } }), [`Brand for Google: logo “${O}/b.png”, before “${O}/a.png”`, 'Brand for Google: adds the social link https://x.com/b', 'Brand for Google: removes the social link https://x.com/a'])
   assert.deepEqual(seoChanges(was, { ...was, banners: [{ ...pop, text: 'Until Monday', button: 'Book', link: '/register/' }] }), ['Pop-up “Early bird”: message “Until Monday”, before “Until Friday”', 'Pop-up “Early bird”: button “Book”', 'Pop-up “Early bird”: button leads to “/register/”'])
   assert.equal(seoChanges(EMPTY, was).filter(x => /Until Friday|Save|a\.png|x\.com/.test(x)).length, 4)
 })

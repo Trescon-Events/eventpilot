@@ -23,8 +23,9 @@ export async function removedArchives(id: string, current: Archive[]): Promise<A
   return out
 }
 
-type Project = { name: string; canonical_deployment: { url?: string } | null }
-async function projects(account: string, token: string): Promise<Project[]> {
+/** source = the repository Cloudflare publishes the website from, when it is connected to one. */
+export type Project = { name: string; canonical_deployment: { url?: string } | null; source?: { type?: string; config?: { owner?: string; repo_name?: string; production_branch?: string } } | null }
+export async function projects(account: string, token: string): Promise<Project[]> {
   const out: Project[] = []
   for (let page = 1; page <= 30; page++) {
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects?page=${page}&per_page=10`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) })

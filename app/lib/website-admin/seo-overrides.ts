@@ -61,8 +61,8 @@ export function validateOverrides(input: unknown, mine?: (path: string) => boole
   const o = i.organization as { name?: unknown; url?: unknown; logo?: unknown; sameAs?: unknown } | null
   if (o && (o.name || o.url)) {
     const name = clean(o.name, 120)
-    if (!name || !isHttps(o.url)) return { ok: false, error: 'Organization needs a name and an https:// website address.' }
-    if (o.logo && !isHttps(o.logo)) return { ok: false, error: 'Organization logo must be an https:// image address.' }
+    if (!name || !isHttps(o.url)) return { ok: false, error: 'The brand needs a name and an https:// website address.' }
+    if (o.logo && !isHttps(o.logo)) return { ok: false, error: 'The logo must be an https:// image address.' }
     const sameAs = (Array.isArray(o.sameAs) ? o.sameAs : []).map(x => clean(x, 300)).filter(Boolean)
     if (sameAs.some(u => !isHttps(u)) || sameAs.length > 15) return { ok: false, error: 'Social profile links must be https:// addresses (max 15).' }
     organization = { name, url: String(o.url), ...(o.logo ? { logo: String(o.logo) } : {}), ...(sameAs.length ? { sameAs } : {}) }

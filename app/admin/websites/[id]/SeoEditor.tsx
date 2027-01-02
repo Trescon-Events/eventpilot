@@ -149,14 +149,14 @@ export default function SeoEditor({ eventId, children }: { eventId: string; chil
       </Card>
 
       <Card padded>
-        <div style={{ fontWeight: 700, marginBottom: '4px' }}>Organization (brand name &amp; logo for Google)</div>
+        <div style={{ fontWeight: 700, marginBottom: '4px' }}>The brand behind this website</div>
         <div style={{ fontSize: '12px', color: 'var(--ink3)', marginBottom: '8px' }}>Helps Google show the right name and logo for the brand.{needs} Leave empty to remove.</div>
         <div style={{ display: 'grid', gap: '8px' }}>
           <input style={inp} placeholder="Name, e.g. Dubai FinTech Summit" value={org.name} onChange={e => setOrg({ name: e.target.value })} />
           <input style={inp} placeholder="Website, e.g. https://dubaifintechsummit.com/" value={org.url} onChange={e => setOrg({ url: e.target.value })} />
           <input style={inp} placeholder="Logo image address (https://…)" value={org.logo ?? ''} onChange={e => setOrg({ logo: e.target.value })} />
           <textarea style={{ ...inp, minHeight: '54px' }} placeholder="Social profile links, one per line (https://…)" value={(org.sameAs ?? []).join('\n')} onChange={e => setOrg({ sameAs: e.target.value.split('\n') })} />
-          {draft.organization && <div><Button variant="ghost" onClick={() => setDraft(d => ({ ...d, organization: null }))}>Remove Organization data</Button></div>}
+          {draft.organization && <div><Button variant="ghost" onClick={() => setDraft(d => ({ ...d, organization: null }))}>Remove the brand</Button></div>}
         </div>
       </Card>
 

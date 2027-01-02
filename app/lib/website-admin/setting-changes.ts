@@ -19,8 +19,8 @@ function listChanges(name: string, was: FeaturedItem[] | undefined, next: Featur
 const fields = (name: string, xs: [what: string, was: unknown, now: unknown][]) => xs.filter(([, a, b]) => !same(a ?? '', b ?? '')).map(([what, a, b]) => `${name}: ${what} ${b === undefined || b === '' ? `removed, before “${a}”` : `“${b}”${a === undefined || a === '' ? '' : `, before “${a}”`}`}`)
 type Org = NonNullable<SeoOverrides['organization']>
 function orgChanges(a: Org | null, b: Org | null): string[] {
-  if (!b) return a ? [`Google is no longer told who runs the website (before: ${a.name}, ${a.url}${a.logo ? `, logo ${a.logo}` : ''}${a.sameAs?.length ? `, social links ${a.sameAs.join(', ')}` : ''})`] : []
-  const name = 'Organization for Google', was = new Set(a?.sameAs ?? []), now = new Set(b.sameAs ?? [])
+  if (!b) return a ? [`Google is no longer told the brand behind this website (before: ${a.name}, ${a.url}${a.logo ? `, logo ${a.logo}` : ''}${a.sameAs?.length ? `, social links ${a.sameAs.join(', ')}` : ''})`] : []
+  const name = 'Brand for Google', was = new Set(a?.sameAs ?? []), now = new Set(b.sameAs ?? [])
   return [...fields(name, [['name', a?.name, b.name], ['website', a?.url, b.url], ['logo', a?.logo, b.logo]]), ...[...now].filter(x => !was.has(x)).map(x => `${name}: adds the social link ${x}`), ...[...was].filter(x => !now.has(x)).map(x => `${name}: removes the social link ${x}`)]
 }
 const pagesOf = (p: SeoOverrides['banners'][number]['pages'] | undefined) => (p === undefined ? undefined : p === 'all' ? 'all pages' : p === 'home' ? 'home page only' : p.join(', '))

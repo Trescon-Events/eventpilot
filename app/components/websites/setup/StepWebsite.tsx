@@ -38,7 +38,6 @@ export default function StepWebsite({ setup, form, setForm, look, setLook, locke
           <Input id="setup-link" value={form.link} disabled={locked} placeholder={`https://${series.key}/…`} onChange={x => { setForm({ ...form, link: x.target.value }); setLook(null); setErr('') }} style={{ width: '100%' }} />
           {look && <Dim><Link2 href={`https://${site}`}>{site}</Link2>{look.title ? ` “${look.title}”` : ''}</Dim>}{err && <Dim role="alert">{err}</Dim>}</Line>
       </form>
-      <Line name="Website code" state={now.code ? <Badge color="teal">Found</Badge> : <Badge color="grey">Not connected</Badge>}>{now.code ?? 'EventPilot can’t open the code of this website yet. Nothing in this setup needs it.'}</Line>
     </Card>
     <Card padded style={{ overflow: 'visible' }}>
       <Line first name={<label htmlFor="setup-place">Name of this website</label>}><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><span style={{ whiteSpace: 'nowrap' }}>{series.name}</span><Input id="setup-place" value={form.place} disabled={locked} maxLength={60} onChange={x => setForm({ ...form, place: x.target.value })} style={{ flex: 1, minWidth: 0 }} /></div><Dim>EventPilot uses this name in its lists, tasks and emails. Visitors don’t see it.</Dim></Line>

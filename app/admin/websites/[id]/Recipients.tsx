@@ -7,7 +7,8 @@ type Person = { id: string; name: string; email: string; department: string | nu
 type Rec = { id: string; staff_id: string; staff: { name: string; email: string; department: string | null } | null }
 
 export default function Recipients({ eventId, mayManage }: { eventId: string; mayManage: boolean }) {
-  const [list, setList] = useState<Rec[]>([])
+  const [list, setList] = useState<Rec[] | null>(null)
+  const [failed, setFailed] = useState(false)
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Person[]>([])
   const [toast, setToast] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
@@ -16,7 +17,7 @@ export default function Recipients({ eventId, mayManage }: { eventId: string; ma
 
   useEffect(() => {
     let live = true
-    fetch(`/api/events/website-admin/recipients?event_id=${eventId}`).then(r => r.json()).then(d => { if (live) setList(d.recipients ?? []) }).catch(() => {})
+    fetch(`/api/events/website-admin/recipients?event_id=${eventId}`).then(r => r.json()).then(d => { if (live) { setFailed(!Array.isArray(d.recipients)); if (Array.isArray(d.recipients)) setList(d.recipients) } }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [eventId, reload])
   useEffect(() => {
@@ -41,8 +42,8 @@ export default function Recipients({ eventId, mayManage }: { eventId: string; ma
       {toast && <Toast message={toast.text} type={toast.type} onClose={() => setToast(null)} />}
       <div style={{ fontWeight: 700 }}>Who is told about website problems</div>
       <div style={{ fontSize: '13px', color: 'var(--ink3)', margin: '4px 0 10px' }}>These people get a notification and an email when the daily content check finds a new guideline issue on this site. Add as many as you want. They don&apos;t need to be approvers.</div>
-      {list.length === 0 && <div style={{ fontSize: '13px', marginBottom: '8px' }}>Nobody chosen yet, so nobody is told.</div>}
-      {list.map(r => (
+      {!list?.length && <div style={{ fontSize: '13px', marginBottom: '8px' }}>{failed ? 'The list could not be loaded. Reload the page.' : list ? 'Nobody chosen yet, so nobody is told.' : 'Loading…'}</div>}
+      {list?.map(r => (
         <div key={r.id} style={{ display: 'flex', gap: '10px', alignItems: 'center', fontSize: '13px', padding: '4px 0' }}>
           <strong>{r.staff?.name ?? 'Unknown'}</strong><span style={{ color: 'var(--ink3)' }}>{r.staff?.email} · {r.staff?.department ?? ''}</span>
           {mayManage && <Button variant="ghost" onClick={() => remove(r)}>Remove</Button>}

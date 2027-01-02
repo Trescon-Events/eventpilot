@@ -154,7 +154,7 @@ export function runChecks(i: AuditInput): Check[] {
   else if (!ed.start) set(mEvent, 'na', 'Not yet: EventPilot has no confirmed event days, and this data needs exact days.')
   else if (!daysOnSite && !soon) set(mEvent, 'na', `Not yet: the home page does not give the exact days (${ed.publicDates ?? ed.start}). Add this data when they are announced on the site.`)
   else judge(mEvent, [f(i.base, 'no Event structured data', 'missing')], '')
-  const mOrg: Meta = { key: 'org_data', group: G3, label: 'Google is told who runs the site', severity: 'medium', fix: 'Fill in Organization data below.' }
+  const mOrg: Meta = { key: 'org_data', group: G3, label: 'Google is told the brand behind the site', severity: 'medium', fix: 'Fill in “The brand behind this website” below.' }
   if (!home) set(mOrg, 'unknown', 'The home page could not be read.')
   else judge(mOrg, home.facts.ldTypes.some(t => /Organization$/.test(t)) ? [] : [f(i.base, 'no Organization structured data on the home page', 'missing')], 'Present on the home page.')
   const mLd: Meta = { key: 'data_broken', group: G3, label: 'Structured data can be read', severity: 'medium', fix: 'Web team: correct the JSON-LD block; Google ignores one with an error.' }

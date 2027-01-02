@@ -5,6 +5,16 @@
 
 ---
 
+## Who may edit a website's code (2 Jan 2027) — Claude Code with Madhu (branch `feat/website-code-access`)
+
+- **What:** a card in the setup (People step) and under Code access, for websites of a series: where the code is, which GitHub accounts have access, whether the protected parts are locked. **Show only for now.** DFS and DFWS keep their own way (`github-access.ts`).
+- **Code:** `website-code.ts` (rules, words), `website-code-store.ts` (finding the code through Cloudflare Pages, reading, changing, daily check), `website-code-link.ts` (address and the `GIVE` switch), `website-code-rules.json` (protected files; the same file is in the Worker as `rules.json`, keep both equal), `CodeCard.tsx`.
+- **The key for GitHub is never in EventPilot.** It is in a small Cloudflare Worker, `website-code-access` (Trescon account), which only accepts three requests, for the one shared account and for repositories named like a website. EventPilot has a key for that Worker: Keys & Credentials, "website code access".
+- **Before giving access is switched on:** test the lock on a throwaway private repository, raise the GitHub App to Administration read and write, switch GIVE on in the Worker and here. Needs Madhu's word.
+- Same release: "Who is told about problems" in the setup links to the page where the people are changed; "Who runs this website" is now "The brand behind this website".
+
+---
+
 ## Sender names for automatic emails (2 Jan 2027) — Claude Code with Madhu
 
 - Names live in `app/lib/email/sender-names.ts`: **Website Daily Summary** (daily figures, test emails too), **Website Alerts** (`notifyWebsiteAdmins`, daily website check), **Domain Alerts** (renewal reviews and every `email_sender_*` alert). The no-reply address is unchanged. Everything else still says "EventPilot".

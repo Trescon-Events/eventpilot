@@ -6,7 +6,6 @@ import { websiteRole, type WebsiteRole } from './access'
 import { validateSummary } from './daily-summary'
 import { SUMMARY_KIND } from './daily-summary-store'
 import { adsConnectionStatus } from '@/app/lib/google-ads/reports'
-import { siteProfile } from './profiles'
 import { SERIES, type Series } from './profiles-list'
 import { clash, suggestPrefix, toRemove, type Now, type Person, type SetupState } from './setup-flow'
 import { scopeOf, siteKey } from './scope'
@@ -98,9 +97,9 @@ const adsOf = (x: unknown) => { const s = x as { prefixes?: unknown; customerId?
 
 /** Everything the setup compares with. Throws when something cannot be read, so "not readable" is never shown as "not there yet". */
 export async function liveNow(c: Pick<Ctx, 'series' | 'homeId' | 'event'>): Promise<Now> {
-  const id = c.event.id, [site, sites, details, banner, tools, seo, homeSeo, ads, homeAds, alerts, start, inSetup, base, profile, connection, mail] = await Promise.all([
+  const id = c.event.id, [site, sites, details, banner, tools, seo, homeSeo, ads, homeAds, alerts, start, inSetup, base, connection, mail] = await Promise.all([
     siteByAnchor(id), allSites(), liveDetails(), liveVersion(id, BANNER_KIND), liveVersion(id, TRACKING_KIND), liveVersion(id, SEO_KIND), liveVersion(c.homeId, SEO_KIND), liveVersion(id, ADS_KIND), liveVersion(c.homeId, ADS_KIND), liveVersion(id, ALERTS_KIND),
-    alertsStart(id), websitesInSetup(), table().select('checked_at').eq('event_id', id).eq('path', '__pages__').maybeSingle(), siteProfile(id), adsConnectionStatus().catch(() => ({ client: false, connected: false })), liveVersion(c.homeId, SUMMARY_KIND),
+    alertsStart(id), websitesInSetup(), table().select('checked_at').eq('event_id', id).eq('path', '__pages__').maybeSingle(), adsConnectionStatus().catch(() => ({ client: false, connected: false })), liveVersion(c.homeId, SUMMARY_KIND),
   ])
   if (base.error) throw new Error('The saved starting point could not be read.')
   const d = details.get(id), registered = !!site?.siteUrl && !!d, source = registered ? id : c.homeId      // before it is registered, the people of the series are shown: they are copied
@@ -118,6 +117,6 @@ export async function liveNow(c: Pick<Ctx, 'series' | 'homeId' | 'event'>): Prom
     facts, factsWhy: facts ? '' : !c.event.actual_start_date ? 'the exact days are not in the Staff Portal yet' : !where.place && !where.country && !c.event.public_venue_display ? 'the place is missing' : 'the event is over', org,
     ads: { prefix: mine.prefixes[0] ?? '', account: mine.account || adsOf(homeAds?.snapshot).account, others: taken, connected: connection.connected, suggested: d ? (p => (p && !clash(p, taken) ? p : ''))(suggestPrefix(c.series.short, d.place, d.country, taken)) : '' },
     alerts: { saved: v.ok, on: v.ok && v.value.enabled, from: start.from ?? fairFrom(new Date().toISOString()) }, baseline: (base.data?.checked_at as string | undefined) ?? null, inSetup: inSetup.has(id), email,
-    approvers: plain(approvers), told: plain(told), team, code: profile?.repo ? `${profile.repo.owner}/${profile.repo.repo}` : null,
+    approvers: plain(approvers), told: plain(told), team,
   }
 }

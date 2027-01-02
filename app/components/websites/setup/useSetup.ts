@@ -38,6 +38,12 @@ export function useSetup(eventId: string) {
   }, [eventId, take])
   useEffect(() => { const t = setTimeout(() => void load(), 0); return () => clearTimeout(t) }, [load])
 
+  // Coming back from another tab, for example after changing the people under Access: show what is true now.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible' && state.current) void load() }
+    document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back)
+  }, [load])
+
   const save = useCallback((part: PartKey): Promise<boolean> => {
     const run = async () => {
       const value = typed.current[part]; if (!value) return true
